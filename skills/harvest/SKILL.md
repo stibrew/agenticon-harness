@@ -23,10 +23,10 @@ skill) and pull upgrades (`tools/bin/harness upgrade`).
 3. Edit only the root content: `AGENTS.md`, `skills/`, `agents/`,
    `tools/`, `tests/`, `tools/harness/policy.py`. Never the generated
    adapters (`.claude/settings.json`, `.opencode/opencode.json`,
-   `.openhands/hooks.json`, `.opencode/agents/*`); `tools/bin/harness sync`
+   `.opencode/agents/*`); `tools/bin/harness sync`
    regenerates them and `tests/test_adapters.py` fails if they drift. A
    policy change (a new denied command, a new hook event) is one edit in
-   `policy.py` and reaches all three runtimes.
+   `policy.py` and reaches both runtimes.
 4. `python3 -m unittest discover -s tests -t .` after every applied item.
 5. A skill taken from an instance keeps the Agent Skills frontmatter
    (`name` equal to its directory, a `description` that says when to use

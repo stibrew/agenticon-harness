@@ -299,7 +299,7 @@ def _frontmatter(path):
 
 def harness_sync(argv):
     p = _parser('harness sync', 'Render the runtime adapters (.claude, '
-                '.opencode, .openhands, symlinks) from tools/harness/'
+                '.opencode, symlinks) from tools/harness/'
                 'policy.py.')
     p.add_argument('--check', action='store_true',
                    help='report drift without writing')

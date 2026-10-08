@@ -1,7 +1,7 @@
 # ICON long-horizon harness
 
-Instructions for any agent working in this repository. Claude Code, opencode
-and OpenHands load this file on their own; API-based agents get it from
+Instructions for any agent working in this repository. Claude Code and
+opencode load this file on their own; API-based agents get it from
 `tools/bin/harness prompt`.
 
 ## What this is
@@ -18,7 +18,7 @@ conversation.
 |---|---|
 | `solve.json` | The task: goal, scope, definition of done, ICON source and build paths, git identity. Read it first; `README.md` explains each field. |
 | `AGENTS.md` | This file. |
-| `skills/` | Procedures. Claude Code loads them through `.claude/skills`, OpenHands and opencode through `.agents/skills` (both symlinks). |
+| `skills/` | Procedures. Claude Code loads them through `.claude/skills`, opencode through `.agents/skills` (both symlinks). |
 | `agents/` | Subagent definitions: `verifier`, `plan-review`. |
 | `tools/bin/` | Two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | Machine-specific ICON build and run scripts the CLIs wrap. |
@@ -143,7 +143,7 @@ record. Three rules keep the two in step:
   (`solve.json`, `lab_record/`, `session_stats.csv`, `workspace/`). It
   refuses while boilerplate-owned paths have uncommitted changes.
 - The generated adapters (`.claude/settings.json`, `.opencode/opencode.json`,
-  `.openhands/hooks.json`, `.opencode/agents/*`) are never edited by hand:
+  `.opencode/agents/*`) are never edited by hand:
   `tools/harness/policy.py` is the source and `harness sync` renders it
   for every runtime. Maintenance sessions in the boilerplate follow the
   `harvest` skill.
@@ -160,13 +160,7 @@ apply before acting; they are short.
 
 - Claude Code: `.claude/settings.json` holds the permission rules and the
   hooks (session start and end, prompt guard, command guard, stop gate).
-- OpenHands: `.openhands/setup.sh` runs at session start, `.openhands/hooks.json`
-  wires the same five hooks to `tools/bin/harness hook` (OpenHands dialect),
-  skills come from `.agents/skills`. `harness session end` writes the stats
-  row itself; token counts are not available to it.
 - opencode: reads this file; `.opencode/opencode.json` denies sudo and git
   push; there are no hooks, so the session protocol is on you.
-- Claude API / OpenHands SDK: `tools/bin/harness prompt` prints the system
-  prompt (the OpenHands SDK's `load_project_skills()` finds `AGENTS.md` and
-  `.agents/skills` itself); expose `tools/bin/*` as tools; call
-  `harness session start` and `end`.
+- Claude API: `tools/bin/harness prompt` prints the system prompt; expose
+  `tools/bin/*` as tools; call `harness session start` and `end`.

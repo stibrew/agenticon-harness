@@ -205,7 +205,7 @@ def append_tasks(root, items, stamp):
 # lab_record/, session_stats.csv, workspace/) belongs to the instance and
 # an upgrade never touches it; tests/baseline/ is the instance's too.
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'VERSION', '.gitignore',
-                     '.claude', '.opencode', '.openhands', '.agents',
+                     '.claude', '.opencode', '.agents',
                      'skills', 'agents', 'tools', 'tests')
 INSTANCE_KEEP = ('tests/baseline/',)
 # The upstream commit an instance was last synced to, written by init and
