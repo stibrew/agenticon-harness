@@ -1,7 +1,7 @@
 """Permission policy and hook wiring, rendered into the runtime adapters.
 
-harness sync writes .claude/settings.json, .opencode/opencode.json,
-.openhands/hooks.json, the .opencode/agents stubs and the skill symlinks
+harness sync writes .claude/settings.json, .opencode/opencode.json, the
+.opencode/agents stubs and the skill symlinks
 from the tables below; tests/test_adapters.py fails when they drift. Edit
 this file, never the generated ones.
 """
@@ -32,14 +32,9 @@ READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**',
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
 TOOL_MATCHERS = {'PreToolUse': 'Bash'}
-OPENHANDS_EVENTS = {'SessionStart': 'session_start',
-                    'UserPromptSubmit': 'user_prompt_submit',
-                    'PreToolUse': 'pre_tool_use', 'Stop': 'stop',
-                    'SessionEnd': 'session_end'}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
-OPENHANDS_HOOK = '.openhands/hooks/harness-hook.sh'
 
 
 def _bash_rule(command):
@@ -87,12 +82,6 @@ def opencode_config():
             'instructions': ['AGENTS.md'], 'permission': {'bash': bash}}
 
 
-def openhands_hooks():
-    return {OPENHANDS_EVENTS[event]: [{'matcher': '*', 'hooks': [
-        {'command': OPENHANDS_HOOK, 'timeout': timeout}]}]
-        for event, timeout in HOOK_EVENTS}
-
-
 def agent_description(path):
     m = re.search(r'^description:\s*(.+)$', Path(path).read_text(), re.M)
     return m.group(1).strip() if m else ''
@@ -114,8 +103,7 @@ def rendered(root=ROOT):
     """{relative path: text} of every generated adapter file."""
     root = Path(root)
     files = {'.claude/settings.json': _json(claude_settings()),
-             '.opencode/opencode.json': _json(opencode_config()),
-             '.openhands/hooks.json': _json(openhands_hooks())}
+             '.opencode/opencode.json': _json(opencode_config())}
     for agent in sorted((root / 'agents').glob('*.md')):
         files[f'.opencode/agents/{agent.name}'] = opencode_agent(
             agent.stem, agent_description(agent))

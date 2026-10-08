@@ -64,7 +64,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 
 `AGENTS.md` is the reference: layout, hard rules, session protocol, every
 tool, how the boilerplate and its instances stay in step, and what each
-runtime (Claude Code, OpenHands, opencode, API) gets. Agents load it on
+runtime (Claude Code, opencode, API) gets. Agents load it on
 their own; it reads fine for humans too.
 
 ## Third-party content

@@ -1,10 +1,8 @@
-"""Hook handlers for Claude Code and OpenHands. One entry point.
+"""Claude Code hook handlers. One entry point.
 
-Both runtimes pipe a JSON event to the hook on stdin and read exit code 2
-as "block". Claude Code names the event in `hook_event_name`, takes context
-as plain stdout and the block reason on stderr; OpenHands names it in
-`event_type` (snake_case), takes `{"additionalContext": ...}` or
-`{"decision": "deny", "reason": ...}` as JSON on stdout.
+Claude Code pipes a JSON event to the hook on stdin, names the event in
+`hook_event_name`, takes context as plain stdout and reads exit code 2 as
+"block", with the reason on stderr.
 """
 import json
 import os
@@ -23,28 +21,8 @@ PROMPT_REMINDER = (
     'activate every relevant one with the Skill tool, then proceed. sudo and '
     'git push are human-only (hard rule 1); builds and runs go through '
     'tools/bin (hard rule 2).')
-EVENTS = {'pretooluse': 'PreToolUse', 'posttooluse': 'PostToolUse',
-          'userpromptsubmit': 'UserPromptSubmit', 'stop': 'Stop',
-          'sessionstart': 'SessionStart', 'sessionend': 'SessionEnd'}
-CONTEXT_EVENTS = ('SessionStart', 'UserPromptSubmit')
-
-
-def detect(payload, environ=None):
-    """(protocol, canonical event name) from either runtime's payload."""
-    environ = os.environ if environ is None else environ
-    if (environ.get('HARNESS_HOOK_PROTOCOL') == 'openhands'
-            or 'event_type' in payload or 'OPENHANDS_EVENT_TYPE' in environ):
-        protocol = 'openhands'
-    else:
-        protocol = 'claude-code'
-    raw = (payload.get('hook_event_name') or payload.get('event_type')
-           or environ.get('OPENHANDS_EVENT_TYPE', ''))
-    key = ''.join(ch for ch in str(raw).lower() if ch.isalnum())
-    return protocol, EVENTS.get(key, str(raw))
-
-
-def handle(payload, root=ROOT, protocol='claude-code'):
-    """Returns (exit_code, stdout_text, stderr_text), runtime-neutral."""
+def handle(payload, root=ROOT):
+    """Returns (exit_code, stdout_text, stderr_text)."""
     event = payload.get('hook_event_name', '')
     handler = {'SessionStart': session_start, 'UserPromptSubmit': prompt,
                'PreToolUse': pre_tool_use, 'Stop': stop,
@@ -52,7 +30,7 @@ def handle(payload, root=ROOT, protocol='claude-code'):
     if handler is None:
         return 0, '', ''
     try:
-        return handler(payload, Path(root), protocol)
+        return handler(payload, Path(root))
     except Exception as e:  # a broken hook must never take the agent down
         _log_error(root, event, e)
         return 0, '', ''
@@ -66,19 +44,19 @@ def _log_error(root, event, error):
         pass
 
 
-def session_start(payload, root, protocol):
+def session_start(payload, root):
     text = session.start(root, payload.get('session_id', ''),
                          payload.get('transcript_path', ''))
     return 0, text, ''
 
 
-def prompt(payload, root, protocol):
+def prompt(payload, root):
     if guard.is_shutdown(root):
         return 2, '', guard.shutdown_message()
     return 0, PROMPT_REMINDER, ''
 
 
-def pre_tool_use(payload, root, protocol):
+def pre_tool_use(payload, root):
     command = (payload.get('tool_input') or {}).get('command')
     if not isinstance(command, str):
         return 0, '', ''
@@ -88,7 +66,7 @@ def pre_tool_use(payload, root, protocol):
     return 0, '', ''
 
 
-def stop(payload, root, protocol):
+def stop(payload, root):
     if guard.is_shutdown(root):
         return 0, '', ''
     current = session.current(root)
@@ -129,19 +107,16 @@ def stop(payload, root, protocol):
     return 2, '', message
 
 
-def session_end(payload, root, protocol):
+def session_end(payload, root):
     current = session.current(root)
     if not current.get('id'):
         return 0, '', ''
     session_id = payload.get('session_id') or current.get('id', '')
     usage = stats.transcript_usage(payload.get('transcript_path')
                                    or current.get('transcript', ''))
-    if protocol == 'openhands':
-        runtime = 'openhands'
-    else:
-        runtime = stats.runtime_label(usage['model'])
     row = session.finish_row(
-        root, session_id, current.get('started', ''), runtime,
+        root, session_id, current.get('started', ''),
+        stats.runtime_label(usage['model']),
         usage['tokens_in'], usage['tokens_out'],
         max(0, usage['human_messages'] - 1))
     _commit_stats(root)
@@ -158,30 +133,13 @@ def _commit_stats(root):
         pass
 
 
-def run(payload, root=ROOT, environ=None):
-    """(exit_code, stdout, stderr) in the dialect of the calling runtime."""
-    environ = os.environ if environ is None else environ
-    protocol, event = detect(payload, environ)
-    payload = {**payload, 'hook_event_name': event}
-    if protocol == 'openhands' and not payload.get('session_id'):
-        payload['session_id'] = environ.get('OPENHANDS_SESSION_ID', '')
-    code, out, err = handle(payload, root, protocol)
-    if protocol != 'openhands':
-        return code, out, err
-    if code == 2:
-        return code, json.dumps({'decision': 'deny', 'reason': err}), ''
-    if out and event in CONTEXT_EVENTS:
-        return code, json.dumps({'additionalContext': out}), ''
-    return code, '', err
-
-
 def main():
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, OSError):
         payload = {}
     root = os.environ.get('HARNESS_ROOT') or ROOT
-    code, out, err = run(payload, root)
+    code, out, err = handle(payload, root)
     if out:
         sys.stdout.write(out + '\n')
     if err:

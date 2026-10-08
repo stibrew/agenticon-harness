@@ -20,10 +20,8 @@ class PolicyTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(guard.check_command(sample))
 
-    def test_every_runtime_gets_every_hook_event(self):
+    def test_claude_gets_every_hook_event(self):
         claude = set(policy.claude_settings()['hooks'])
-        openhands = {policy.OPENHANDS_EVENTS[e] for e in claude}
-        self.assertEqual(set(policy.openhands_hooks()), openhands)
         self.assertEqual(claude, {e for e, _ in policy.HOOK_EVENTS})
 
     def test_opencode_denies_win_over_allows(self):

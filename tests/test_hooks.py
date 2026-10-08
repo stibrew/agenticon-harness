@@ -3,7 +3,7 @@ import os
 import time
 import unittest
 
-from harness import gitutil, guard, hooks, labrecord, registry, session
+from harness import gitutil, guard, hooks, labrecord, session
 from tests import support
 
 
@@ -137,51 +137,6 @@ class HookTest(unittest.TestCase):
     def test_broken_payload_never_fails(self):
         self.assertEqual(hooks.handle({'hook_event_name': 'SessionEnd'},
                                       self.root / 'missing')[0], 0)
-
-    def test_openhands_dialect(self):
-        env = {'OPENHANDS_SESSION_ID': 'oh1'}
-        code, out, err = hooks.run({'event_type': 'session_start'},
-                                   self.root, env)
-        self.assertEqual(code, 0)
-        self.assertIn('task "test"', json.loads(out)['additionalContext'])
-        self.assertEqual(session.current(self.root)['id'], 'oh1')
-        code, out, _ = hooks.run({'event_type': 'pre_tool_use',
-                                  'tool_name': 'terminal',
-                                  'tool_input': {'command': 'sudo ls'}},
-                                 self.root, env)
-        self.assertEqual(code, 2)
-        self.assertEqual(json.loads(out)['decision'], 'deny')
-        self.assertIn('human-only', json.loads(out)['reason'])
-        code, out, _ = hooks.run({'event_type': 'pre_tool_use',
-                                  'tool_name': 'terminal',
-                                  'tool_input': {'command': 'ls'}},
-                                 self.root, env)
-        self.assertEqual((code, out), (0, ''))
-        (self.root / 'lab_record' / 'plan.md').write_text('# Plan\n')
-        code, out, _ = hooks.run({'event_type': 'Stop'}, self.root, env)
-        self.assertEqual(code, 2)
-        self.assertIn('cannot end yet', json.loads(out)['reason'])
-        os.environ['HARNESS_RUNTIME'] = 'openhands'
-        try:
-            session_id, row = session.end(self.root, 'done via openhands')
-        finally:
-            del os.environ['HARNESS_RUNTIME']
-        self.assertEqual(row['runtime'], 'openhands')
-        code, out, _ = hooks.run({'event_type': 'session_end'}, self.root,
-                                 env)
-        self.assertEqual((code, out), (0, ''))
-        rows = [r for r in registry.rows(self.root / 'session_stats.csv')
-                if r['session_id'] == 'oh1']
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]['new-outcome'], 'done via openhands')
-
-    def test_claude_code_detection_unaffected_by_env(self):
-        protocol, event = hooks.detect({'hook_event_name': 'PreToolUse'}, {})
-        self.assertEqual((protocol, event), ('claude-code', 'PreToolUse'))
-        protocol, event = hooks.detect({'event_type': 'PreToolUse'}, {})
-        self.assertEqual((protocol, event), ('openhands', 'PreToolUse'))
-        protocol, event = hooks.detect({}, {'OPENHANDS_EVENT_TYPE': 'stop'})
-        self.assertEqual((protocol, event), ('openhands', 'Stop'))
 
 
 if __name__ == '__main__':
