@@ -109,7 +109,7 @@ def stop(payload, root, protocol):
     if labrecord.state_mtime(root) < started_ts:
         problems.append('lab_record/STATE.md was not rewritten this session')
     if not session.outcome_file(root, current.get('id', '')).is_file():
-        problems.append('tools/bin/harness-session end was not run')
+        problems.append('tools/bin/harness session end was not run')
     if not problems:
         return 0, '', ''
     blocks = current.get('stop_blocks', 0) + 1
@@ -123,8 +123,8 @@ def stop(payload, root, protocol):
                + '\n- '.join(problems)
                + '\nDo, in order: 1) append a [session] entry to '
                'lab_record/log.md with evidence; 2) rewrite '
-               'lab_record/STATE.md; 3) tools/bin/harness-session end '
-               '--outcome "<one line>"; 4) tools/bin/harness-commit -m '
+               'lab_record/STATE.md; 3) tools/bin/harness session end '
+               '--outcome "<one line>"; 4) tools/bin/harness commit -m '
                '"<subject>" lab_record session_stats.csv. Then stop.')
     return 2, '', message
 

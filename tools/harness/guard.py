@@ -33,7 +33,7 @@ DENIED_PUSH = ('[harness] Denied: git push is human-only (hard rule 1). The '
                'user pushes from the host. Commit with tools/bin/harness-'
                'commit and continue.')
 DENIED_RUN = ('[harness] Denied: builds and runs go through tools/bin/icon-'
-              'build, tools/bin/icon-experiment and tools/bin/icon-run (hard '
+              'build, tools/bin/icon experiment and tools/bin/icon run (hard '
               'rule 2), which take the machine lock and register the result.')
 
 
@@ -104,7 +104,7 @@ def shutdown_message(what='sudo/push'):
     return (f'[harness] SHUTDOWN: {STRIKE_LIMIT} requests to run {what} in '
             'this session. sudo and git push are human-only; the harness '
             'refuses further prompts until a human runs '
-            'tools/bin/harness-guard reset. The state is in '
+            'tools/bin/harness guard reset. The state is in '
             'lab_record/STATE.md.')
 
 

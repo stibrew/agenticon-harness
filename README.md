@@ -12,96 +12,60 @@ GPU, ocean on the CPU) through mkexp.
 
 ## Quick start
 
-1. Fill in `solve.json`: the goal, the definition of done, the allowed scope,
-   the ICON checkout (`icon.source-dir`, already on the right branch), where to
-   build (`icon.build-dir`), the experiment config, and the git identity the
-   agent commits with. The `_help` object explains every field.
+```bash
+git clone <boilerplate> my-task && cd my-task
+tools/bin/harness init --upstream <boilerplate>   # blank task, empty lab record
+tools/bin/harness sync                            # write the runtime adapters
+```
+
+1. Fill in `solve.json` (fields below).
 2. Start the agent in this directory. With Claude Code: `claude`. The
    `SessionStart` hook prints the current state; the `Stop` hook refuses to end
    a session that leaves the lab record stale.
 3. Push from the host yourself. The agent commits but never pushes, and never
    runs `sudo`; both are refused mechanically, and a third insistence shuts the
-   harness down until a human runs `tools/bin/harness-guard reset`.
+   harness down until a human runs `tools/bin/harness guard reset`.
 
-Agent instructions are in `AGENTS.md`. The tools are in `tools/bin/` and work
-without any agent:
+The tools work without any agent:
 
 ```bash
-tools/bin/icon-build all
-tools/bin/icon-experiment cpl_r2b4_gb10
-tools/bin/icon-run cpl_r2b4_gb10 --change baseline
-tools/bin/icon-status
-tools/bin/icon-verify <run id> --set-baseline
+tools/bin/icon build all
+tools/bin/icon experiment cpl_r2b4_gb10
+tools/bin/icon run cpl_r2b4_gb10 --change baseline
+tools/bin/icon status
+tools/bin/icon verify <run id> --set-baseline
 ```
 
 Tests: `python3 -m unittest discover -s tests -t .`
 
-## Layout
+## solve.json
 
-```
-solve.json            the task
-AGENTS.md             agent instructions, read natively by Claude Code and opencode
-skills/               procedures, loaded by Claude Code and opencode via symlinks
-agents/               subagents: verifier, plan-review
-tools/bin/            CLIs: icon-build, icon-experiment, icon-run, icon-status,
-                      icon-verify, harness-commit, harness-session, harness-guard,
-                      harness-prompt, harness-hook
-tools/harness/        the Python behind the CLIs
-tools/verification/   output and log checks
-tools/build_and_run_icon/gb10-hybrid/   the machine-specific ICON scripts
-lab_record/           STATE.md, log.md, plan.md, backlog/, runs.csv, runs/, builds/
-session_stats.csv     one row per agent session
-tests/                unit tests; tests/baseline/ holds known-good references
-workspace/            input/ (read-only), output/, tmp/
-.claude/              Claude Code adapter: settings.json (permissions, hooks), symlinks
-.openhands/           OpenHands adapter: setup.sh, hooks.json, legacy repo microagent
-.agents/skills        symlink to skills/ for OpenHands and opencode
-.opencode/            opencode adapter: opencode.json (permissions), agents
-```
+| Field | Meaning |
+|---|---|
+| `name` | Short slug. Names the ICON work branch (`agent/<name>`) and prefixes run ids. |
+| `goal` | One sentence: what must be true when the task is done. |
+| `background` | Why the task exists: prior work, known failures, what has been ruled out. |
+| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
+| `hints` | Where to look first, what to try, what to avoid. |
+| `references` | Papers, issues, docs, paths. One entry per item. |
+| `definition-of-done` | Checks that must pass, one per entry. The verifier applies them literally, so vague entries are not accepted. |
+| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. |
+| `allowed-scope.read-only` | Paths that need an explicit warning. |
+| `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
+| `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
+| `icon.branch` | The branch the checkout must be on. Work is committed to `agent/<name>`. |
+| `icon.build-dir` | Where builds, venv and experiments go; empty means `<source-dir>/experiments`. Ending it in `{series}` gives one directory per iteration (`baseline`, `increment_build1`, ...); `icon build --new` allocates the next, `--env NAME` selects one. |
+| `icon.experiment` | mkexp config name (e.g. `cpl_r2b4_gb10`) or path, used for baseline and verification runs. |
+| `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
+| `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
+| `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 
-## Runtimes
+## Where things are
 
-The canonical files are runtime-neutral and live at the root. `AGENTS.md` is
-read natively by Claude Code, OpenHands and opencode; `skills/` is reached
-through the symlinks `.claude/skills` (Claude Code) and `.agents/skills`
-(OpenHands, opencode). An agent built on the Claude API or the OpenHands SDK
-gets the same instructions from `tools/bin/harness-prompt` (or from the SDK's
-own `load_project_skills()`) and the same tools from `tools/bin/`. The
-mechanical guards (command guard, stop gate, session stats) run as hooks under
-Claude Code and OpenHands, from one script that speaks both hook dialects;
-opencode gets the permission rules only.
-
-## Boilerplate and instances
-
-This repository is the boilerplate; every task runs in an instance:
-
-```bash
-git clone <boilerplate> my-task && cd my-task
-tools/bin/harness-init --upstream <boilerplate>   # template lab record, blank task fields
-# fill solve.json, start the agent
-```
-
-Feedback flows back without anyone editing three runtime configurations
-by hand:
-
-- In an instance, a session that finds something wrong or missing in the
-  harness files it with `tools/bin/harness-feedback add` (the `learn` skill
-  decides what qualifies); skills it writes land in `skills/`.
-- In the boilerplate, a maintenance session runs
-  `tools/bin/harness-harvest <instance path or URL> ...`, which turns the
-  feedback, new or changed skills and hook errors into `lab_record/plan.md`
-  tasks, then follows the `harvest` skill: apply, `tools/bin/harness-sync`,
-  test, bump `VERSION`, commit. You push.
-- Back in an instance, `tools/bin/harness-upgrade` fetches the new version
-  and replaces the boilerplate-owned paths in one commit; instance files
-  (`solve.json`, `lab_record/`, `tests/baseline/`, `workspace/`) are never
-  touched, and no push is involved.
-
-`tools/harness/policy.py` is the single source of the permission rules and
-hook wiring; `harness-sync` renders `.claude/settings.json`,
-`.opencode/opencode.json`, `.openhands/hooks.json`, the opencode agent
-stubs and the skill symlinks from it, and `tests/test_adapters.py` fails
-when a generated file drifts.
+`AGENTS.md` is the reference: layout, hard rules, session protocol, every
+tool, how the boilerplate and its instances stay in step, and what each
+runtime (Claude Code, OpenHands, opencode, API) gets. Agents load it on
+their own; it reads fine for humans too.
 
 ## Third-party content
 

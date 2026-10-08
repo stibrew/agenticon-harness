@@ -1,7 +1,7 @@
 """Session markers, start context and end-of-session bookkeeping.
 
 Claude Code drives this through hooks; other runtimes call
-`harness-session start` and `harness-session end` themselves.
+`harness session start` and `harness session end` themselves.
 """
 import os
 import shutil
@@ -64,7 +64,7 @@ def context(root, session=None):
     strikes = guard.strike_count(root, session.get('id'))
     if guard.is_shutdown(root):
         lines.append('[harness] SHUTDOWN flag is set: a human must run '
-                     'tools/bin/harness-guard reset before work continues.')
+                     'tools/bin/harness guard reset before work continues.')
     elif strikes:
         lines.append(f'[harness] sudo/push strikes this session: {strikes} '
                      f'of {guard.STRIKE_LIMIT}')
@@ -77,14 +77,14 @@ def context(root, session=None):
                  or '(clean)')
     if solve is not None:
         from harness import icon  # avoids an import cycle at module load
-        lines.append('--- icon-status ---')
+        lines.append('--- icon status ---')
         try:
             lines.append(icon.status_text(solve, runs=RUNS_SHOWN))
         except HarnessError as e:
             lines.append(str(e))
     lines.append('[harness] end the session with: log.md [session] entry, '
-                 'rewrite STATE.md, tools/bin/harness-session end --outcome '
-                 '"...", tools/bin/harness-commit -m "..." lab_record '
+                 'rewrite STATE.md, tools/bin/harness session end --outcome '
+                 '"...", tools/bin/harness commit -m "..." lab_record '
                  'session_stats.csv (AGENTS.md, Session protocol).')
     return '\n'.join(lines)
 

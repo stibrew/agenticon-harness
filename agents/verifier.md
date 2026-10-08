@@ -14,12 +14,12 @@ verifiable.
 Procedure:
 1. Read `solve.json` (`definition-of-done`, `allowed-scope`) and the relevant
    lines of `lab_record/plan.md`.
-2. `tools/bin/icon-status`; then `tools/bin/icon-verify <RUN> --json` for
+2. `tools/bin/icon status`; then `tools/bin/icon verify <RUN> --json` for
    every run named, with `--baseline` when a baseline exists, and
    `--ref <previous_run>` for a performance claim.
 3. Read `lab_record/runs/<RUN>/summary.json` and `meta.json`. Check
    `source_dirty`, `git_commit`, `status`, timers, `gpu_busy_frac`, the
-   output path. Open `run.log` around errors if `icon-verify` reports any.
+   output path. Open `run.log` around errors if `icon verify` reports any.
 4. Compare the numbers to the claim. A claim of "faster" needs the same
    experiment and length as `previous_run` and a difference larger than the
    run-to-run noise (two runs of the same thing, if they exist).

@@ -17,13 +17,13 @@ would otherwise have to rediscover.
   way to read a diagnostic, a verification method. Frontmatter `name` must
   equal the directory name, lowercase with hyphens; `description` says when
   to use it. Record the path with
-  `harness-session end --skills-gained skills/<name>`.
+  `harness session end --skills-gained skills/<name>`.
 - `AGENTS.md`: a project-wide convention or layout fact every session needs
   on day one. Rare; keep that file short.
 - `lab_record/log.md` as a `[learned]` entry: a fact specific to this task
   (a variable name, a namelist limit, a timing).
 - `lab_record/harness-feedback/<slug>.md`, through
-  `tools/bin/harness-feedback add --target <skills/x | AGENTS.md | tools/...
+  `tools/bin/harness feedback add --target <skills/x | AGENTS.md | tools/...
   | policy> --kind <fix | addition | removal> --title ... --body ...
   --evidence <run/session ids>`: something wrong or missing in the harness
   itself (a tool that misparsed a log, a skill step that does not hold on

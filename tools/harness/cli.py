@@ -1,4 +1,5 @@
-"""Command-line entry points; tools/bin/<name> calls main('<name>')."""
+"""Command-line entry points; tools/bin/icon and tools/bin/harness call
+main('<group>'), which dispatches on the first argument."""
 import argparse
 import json
 import os
@@ -7,25 +8,22 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, gitutil, guard, icon, labrecord
-from harness import maintenance, policy, session
+from harness import hooks, maintenance, policy, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
 
-def main(tool, argv=None):
+def main(group, argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    func = {'icon-build': icon_build, 'icon-experiment': icon_experiment,
-            'icon-run': icon_run, 'icon-status': icon_status,
-            'icon-verify': icon_verify, 'harness-commit': harness_commit,
-            'harness-session': harness_session,
-            'harness-guard': harness_guard,
-            'harness-prompt': harness_prompt, 'harness-sync': harness_sync,
-            'harness-feedback': harness_feedback,
-            'harness-harvest': harness_harvest,
-            'harness-upgrade': harness_upgrade,
-            'harness-init': harness_init}[tool]
+    commands = COMMANDS[group]
+    if not argv or argv[0] not in commands:
+        asked = bool(argv) and argv[0] in ('-h', '--help')
+        print(f"usage: {group} {{{','.join(commands)}}} ...\n"
+              f'Each command has --help.',
+              file=sys.stdout if asked else sys.stderr)
+        sys.exit(0 if asked else 2)
     try:
-        sys.exit(func(argv) or 0)
+        sys.exit(commands[argv[0]](argv[1:]) or 0)
     except HarnessError as e:
         print(f'[harness] {e}', file=sys.stderr)
         sys.exit(1)
@@ -35,10 +33,10 @@ def _parser(prog, description):
     return argparse.ArgumentParser(prog=prog, description=description)
 
 
-# --- icon-* ----------------------------------------------------------------
+# --- icon <command> ------------------------------------------------------
 
 def icon_build(argv):
-    p = _parser('icon-build', 'Build ICON through build-icon.sh under the '
+    p = _parser('icon build', 'Build ICON through build-icon.sh under the '
                 'machine lock; paths from solve.json.')
     p.add_argument('step', nargs='?', default='all',
                    choices=['all', 'source', 'gpu', 'cpu', 'venv', 'yac',
@@ -49,7 +47,7 @@ def icon_build(argv):
     p.add_argument('--skip-hiopy', action='store_true')
     p.add_argument('--skip-source', action='store_true')
     p.add_argument('--detach', action='store_true',
-                   help='return at once; poll with icon-status')
+                   help='return at once; poll with icon status')
     p.add_argument('--new', action='store_true',
                    help='build into the next directory of the build series '
                         '(baseline, increment_build1, ...)')
@@ -75,7 +73,7 @@ def icon_build(argv):
 
 
 def icon_experiment(argv):
-    p = _parser('icon-experiment', 'Generate mkexp run scripts for an '
+    p = _parser('icon experiment', 'Generate mkexp run scripts for an '
                 'experiment config against the current build.')
     p.add_argument('config', nargs='?', help='config name or path; default '
                    'solve.json icon.experiment')
@@ -100,7 +98,7 @@ def icon_experiment(argv):
 
 
 def icon_run(argv):
-    p = _parser('icon-run', 'Launch an experiment run (detached by default), '
+    p = _parser('icon run', 'Launch an experiment run (detached by default), '
                 'sample the GPU, parse timers and register it in runs.csv.')
     p.add_argument('exp_id')
     p.add_argument('--change', required=True,
@@ -130,8 +128,8 @@ def icon_run(argv):
         return rc
     pid, status = icon.spawn(run_dir)
     print(f"[harness] detached (pid {pid}) state={status.get('state')} "
-          f"log={run_dir / 'run.log'}; poll with icon-status, then "
-          f"icon-verify {job['run_id']}")
+          f"log={run_dir / 'run.log'}; poll with icon status, then "
+          f"icon verify {job['run_id']}")
     if status.get('state') != 'running':
         print(f"[harness] runner log: {run_dir / 'runner.log'}")
         return 1
@@ -139,7 +137,7 @@ def icon_run(argv):
 
 
 def icon_status(argv):
-    p = _parser('icon-status', 'Lock, running jobs, ICON checkout state, '
+    p = _parser('icon status', 'Lock, running jobs, ICON checkout state, '
                 'last runs and builds.')
     p.add_argument('--runs', type=int, default=5)
     a = p.parse_args(argv)
@@ -148,7 +146,7 @@ def icon_status(argv):
 
 
 def icon_verify(argv):
-    p = _parser('icon-verify', 'Check a registered run: completion, log, '
+    p = _parser('icon verify', 'Check a registered run: completion, log, '
                 'timers, GPU use, outputs against a reference.')
     p.add_argument('run_id')
     p.add_argument('--ref', default='', help='compare against this run')
@@ -175,10 +173,10 @@ def icon_verify(argv):
     return 0 if result['passed'] else 1
 
 
-# --- harness-* -------------------------------------------------------------
+# --- harness <command> ---------------------------------------------------
 
 def harness_commit(argv):
-    p = _parser('harness-commit', 'Path-scoped commit with the solve.json '
+    p = _parser('harness commit', 'Path-scoped commit with the solve.json '
                 'identity; subject plus at most two detail lines.')
     p.add_argument('-m', '--subject', required=True)
     p.add_argument('-l', '--line', action='append', default=[],
@@ -195,7 +193,7 @@ def harness_commit(argv):
 
 
 def harness_session(argv):
-    p = _parser('harness-session', 'Session ritual: start context, end '
+    p = _parser('harness session', 'Session ritual: start context, end '
                 'record, needs-human items, status.')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('start', help='mark a session start, print context')
@@ -233,7 +231,7 @@ def harness_session(argv):
 
 
 def harness_guard(argv):
-    p = _parser('harness-guard', 'sudo/push policy: record a refused '
+    p = _parser('harness guard', 'sudo/push policy: record a refused '
                 'request (three shut the harness down), check a command, '
                 'show or reset the state.')
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -268,7 +266,7 @@ def harness_guard(argv):
 
 
 def harness_prompt(argv):
-    p = _parser('harness-prompt', 'Print the agent instructions and the '
+    p = _parser('harness prompt', 'Print the agent instructions and the '
                 'skill index (or full skills) for API-based agents.')
     p.add_argument('--full', action='store_true', help='include skill bodies')
     p.add_argument('--skill', default='', help='print one skill only')
@@ -300,7 +298,7 @@ def _frontmatter(path):
 # --- boilerplate loop ------------------------------------------------------
 
 def harness_sync(argv):
-    p = _parser('harness-sync', 'Render the runtime adapters (.claude, '
+    p = _parser('harness sync', 'Render the runtime adapters (.claude, '
                 '.opencode, .openhands, symlinks) from tools/harness/'
                 'policy.py.')
     p.add_argument('--check', action='store_true',
@@ -318,7 +316,7 @@ def harness_sync(argv):
 
 
 def harness_feedback(argv):
-    p = _parser('harness-feedback', 'Feedback about the harness itself, '
+    p = _parser('harness feedback', 'Feedback about the harness itself, '
                 'written in an instance for the boilerplate to harvest.')
     sub = p.add_subparsers(dest='cmd', required=True)
     add = sub.add_parser('add')
@@ -343,7 +341,7 @@ def harness_feedback(argv):
 
 
 def harness_harvest(argv):
-    p = _parser('harness-harvest', 'Collect harness feedback, changed and '
+    p = _parser('harness harvest', 'Collect harness feedback, changed and '
                 'new skills and hook errors from instances into plan.md '
                 'tasks of this boilerplate.')
     p.add_argument('sources', nargs='+',
@@ -362,7 +360,7 @@ def harness_harvest(argv):
 
 
 def harness_upgrade(argv):
-    p = _parser('harness-upgrade', 'Fetch the boilerplate and merge it into '
+    p = _parser('harness upgrade', 'Fetch the boilerplate and merge it into '
                 'this instance (never pushes).')
     p.add_argument('--remote', default='upstream')
     p.add_argument('--branch', default='main')
@@ -379,7 +377,7 @@ def harness_upgrade(argv):
 
 
 def harness_init(argv):
-    p = _parser('harness-init', 'Turn a clone of the boilerplate into a '
+    p = _parser('harness init', 'Turn a clone of the boilerplate into a '
                 'fresh instance: template lab record, empty registries, '
                 'blank task fields in solve.json.')
     p.add_argument('--upstream', default='',
@@ -391,3 +389,17 @@ def harness_init(argv):
     print('[harness] instance initialised; fill solve.json and start a '
           'session')
     return 0
+
+
+def harness_hook(argv):
+    hooks.main()
+
+
+COMMANDS = {
+    'icon': {'build': icon_build, 'experiment': icon_experiment,
+             'run': icon_run, 'status': icon_status, 'verify': icon_verify},
+    'harness': {'commit': harness_commit, 'session': harness_session,
+                'guard': harness_guard, 'prompt': harness_prompt,
+                'feedback': harness_feedback, 'hook': harness_hook,
+                'sync': harness_sync, 'harvest': harness_harvest,
+                'upgrade': harness_upgrade, 'init': harness_init}}
