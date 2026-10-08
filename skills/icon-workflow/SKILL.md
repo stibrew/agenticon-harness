@@ -12,38 +12,38 @@ never cloned), `branch`, `build-dir`, `experiment` (a config name such as
 `build-dir` ending in `{series}` is a build series: `baseline` first, then
 `increment_build1`, `increment_build2`, ... Each member holds its own builds,
 venv and experiments, so the baseline binaries survive every later change.
-`icon-build --new` allocates the next member; `icon-build`, `icon-experiment`
-and `icon-run` use the newest member unless `--env NAME` says otherwise.
-`icon-status` lists the members. Rule: a source change gets a new member;
+`icon build --new` allocates the next member; `icon build`, `icon experiment`
+and `icon run` use the newest member unless `--env NAME` says otherwise.
+`icon status` lists the members. Rule: a source change gets a new member;
 a rebuild of the same source reuses the current one.
 
 ## Sequence
 
-1. `tools/bin/icon-status`: is the lock free, is something running, what
+1. `tools/bin/icon status`: is the lock free, is something running, what
    were the last runs and builds.
-2. `tools/bin/icon-build [all|source|gpu|cpu|venv|yac|hiopy]` wraps
+2. `tools/bin/icon build [all|source|gpu|cpu|venv|yac|hiopy]` wraps
    `build-icon.sh`. A hybrid run needs both the GPU and the CPU build; `all`
    does everything (10-60 minutes). Options: `--jobs`, `--unified-mem`,
    `--gpu-target`, `--skip-hiopy`, `--skip-source`. Use `--detach` for a full
-   build and poll with `icon-status`.
-3. `tools/bin/icon-experiment [config] [KEY=VALUE ...]` generates the mkexp
+   build and poll with `icon status`.
+3. `tools/bin/icon experiment [config] [KEY=VALUE ...]` generates the mkexp
    run scripts under `<build-dir>/<EXP_ID>/scripts/`, with executable, venv
    and launcher paths rewritten to this build. `FINAL_DATE=...` style
    overrides pass straight to mkexp.
-4. `tools/bin/icon-run <EXP_ID> --change "<what differs>" [--previous RUN]
+4. `tools/bin/icon run <EXP_ID> --change "<what differs>" [--previous RUN]
    [--pre]` launches detached and prints the run id. `--pre` runs the hiopy
    `pre --destructive` job first (required after output variable changes).
    `--wait` blocks instead.
-5. `tools/bin/icon-status` until the run has finished, then
-   `tools/bin/icon-verify <RUN> [--baseline | --ref RUN]`.
+5. `tools/bin/icon status` until the run has finished, then
+   `tools/bin/icon verify <RUN> [--baseline | --ref RUN]`.
 6. Record: a `[run]` entry in `log.md` with the verify summary, and
    `STATE.md`.
 
 ## Before a run that changes ICON source
 
-Commit in the ICON tree first (`harness-commit --repo icon`) on
-`agent/<name>`, then rebuild the affected build (`icon-build gpu` or `cpu`).
-`icon-build` and `icon-run` record the commit and whether the tree was dirty.
+Commit in the ICON tree first (`harness commit --repo icon`) on
+`agent/<name>`, then rebuild the affected build (`icon build gpu` or `cpu`).
+`icon build` and `icon run` record the commit and whether the tree was dirty.
 
 ## Reading results
 
@@ -53,12 +53,12 @@ Commit in the ICON tree first (`harness-commit --repo icon`) on
   the `integrate_nh` timer (dynamics only). Compare with `previous_run` only
   for the same experiment and length.
 - `gpu_busy_frac` far below the baseline means the atmosphere ran on the
-  host: a failure that reports success. `icon-verify` flags it.
+  host: a failure that reports success. `icon verify` flags it.
 - `source_dirty=yes` disqualifies a run as evidence.
 
 ## Baseline
 
-`icon-verify <RUN> --set-baseline` stores a checked run as
+`icon verify <RUN> --set-baseline` stores a checked run as
 `tests/baseline/<EXP_ID>.json` (metrics, output path, tolerances).
 `--baseline` compares against it. Set it once, from a run the human has
 looked at.

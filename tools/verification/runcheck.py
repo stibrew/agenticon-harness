@@ -1,4 +1,4 @@
-"""The checks icon-verify applies to a registered run."""
+"""The checks icon verify applies to a registered run."""
 from pathlib import Path
 
 from harness import HarnessError, registry, util
@@ -39,7 +39,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
         else None
     if baseline and not base:
         raise HarnessError(f'no baseline for {job["exp_id"]}; set one with '
-                           'icon-verify <run> --set-baseline')
+                           'icon verify <run> --set-baseline')
     rtol = rtol if rtol is not None else (base or {}).get(
         'rtol', compare.DEFAULT_RTOL)
     atol = atol if atol is not None else (base or {}).get(

@@ -39,7 +39,7 @@ One entry per event, newest last:
 ```
 ## 2026-10-08T12:00Z [run] cpl-20261008T120000Z
 Change: ocean nproma 8 -> 16 (previous cpl-20261008T100000Z)
-Evidence: icon-verify pass; sdpd_total 41.2 vs 39.6; gpu_busy_frac 0.93
+Evidence: icon verify pass; sdpd_total 41.2 vs 39.6; gpu_busy_frac 0.93
 Result: keep.
 ```
 
@@ -59,7 +59,7 @@ Definition of done: <copied from solve.json, one item per line>
 
 ### Task 1: <specific name>
 - [ ] <action>
-- [ ] <verification: icon-verify, test, or comparison>
+- [ ] <verification: icon verify, test, or comparison>
 ```
 
 Tick boxes as soon as an item is done. A task discovered on the way gets a
@@ -73,7 +73,7 @@ One file per deferred item. The `backlog` skill owns the format.
 
 ## runs.csv and runs/<id>/
 
-Written only by `icon-run`. The columns you influence: `change`, which says
+Written only by `icon run`. The columns you influence: `change`, which says
 what differs from `previous_run` and is the scientific content of the row,
 and `notes`. `record` is the run directory. `source_dirty=yes` means the ICON
 tree had uncommitted changes; the diff is in `runs/<id>/source.diff`, and the
@@ -83,9 +83,9 @@ run is not evidence for a conclusion.
 
 1. `log.md` entry `[session]`: what happened, what is proven, what failed.
 2. Rewrite `STATE.md`.
-3. `tools/bin/harness-session end --outcome "<one line>" [--comment "..."]
+3. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]
    [--skills-gained skills/<name>] [--task-complete]`.
-4. `tools/bin/harness-commit -m "<subject>" lab_record session_stats.csv`,
+4. `tools/bin/harness commit -m "<subject>" lab_record session_stats.csv`,
    and ICON commits in the ICON tree.
 
 The Claude Code `Stop` hook refuses to end a session that changed files or
@@ -94,12 +94,12 @@ registered a run without steps 2 and 3.
 ## Needs human
 
 Anything that needs `sudo`, `git push`, credentials or data outside the
-container: `tools/bin/harness-session needs-human "<command>" "<why>"` adds
+container: `tools/bin/harness session needs-human "<command>" "<why>"` adds
 it to `STATE.md` and logs `[needs-human]`. Then continue with what does not
 depend on it.
 
 ## tmp
 
 `solve.json` `tmp.path` (default `workspace/tmp`) is scratch. With
-`tmp.persist = no`, `harness-session end --task-complete` empties it. A
+`tmp.persist = no`, `harness session end --task-complete` empties it. A
 session boundary never empties it.

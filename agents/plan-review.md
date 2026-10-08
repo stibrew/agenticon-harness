@@ -29,7 +29,7 @@ change, a baseline before a comparison); dependencies between tasks are
 real and ordered.
 
 **Verification (critical)**: every task ends with a check the harness can
-run (`icon-verify`, a unit test, a comparison with a named reference), not
+run (`icon verify`, a unit test, a comparison with a named reference), not
 "confirm it works". A performance task names the `previous_run` it will
 compare against and the same experiment length.
 

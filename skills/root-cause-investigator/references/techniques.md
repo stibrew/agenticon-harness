@@ -59,7 +59,7 @@ df -h /dev/shm
 free -g
 nproc
 nvidia-smi
-tools/bin/icon-status
+tools/bin/icon status
 ```
 
 ## Quick Reference

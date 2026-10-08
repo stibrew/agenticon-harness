@@ -82,7 +82,7 @@ class HookTest(unittest.TestCase):
         blocked = hooks.handle({'hook_event_name': 'Stop'}, self.root)
         self.assertEqual(blocked[0], 2)
         self.assertIn('STATE.md was not rewritten', blocked[2])
-        self.assertIn('harness-session end was not run', blocked[2])
+        self.assertIn('harness session end was not run', blocked[2])
         time.sleep(0.01)
         state = self.root / 'lab_record' / 'STATE.md'
         state.write_text(state.read_text() + '\nupdated\n')

@@ -1,6 +1,6 @@
 """Permission policy and hook wiring, rendered into the runtime adapters.
 
-harness-sync writes .claude/settings.json, .opencode/opencode.json,
+harness sync writes .claude/settings.json, .opencode/opencode.json,
 .openhands/hooks.json, the .opencode/agents stubs and the skill symlinks
 from the tables below; tests/test_adapters.py fails when they drift. Edit
 this file, never the generated ones.
@@ -38,7 +38,7 @@ OPENHANDS_EVENTS = {'SessionStart': 'session_start',
                     'SessionEnd': 'session_end'}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
-CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness-hook"'
+CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
 OPENHANDS_HOOK = '.openhands/hooks/harness-hook.sh'
 
 

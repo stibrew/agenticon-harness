@@ -186,7 +186,7 @@ def append_tasks(root, items, stamp):
             f"- [ ] review the copy against the current {item['target']}\n"
             '- [ ] apply it, or decide against it with a [decision] entry in '
             'log.md\n'
-            '- [ ] tools/bin/harness-sync && python3 -m unittest discover -s '
+            '- [ ] tools/bin/harness sync && python3 -m unittest discover -s '
             'tests -t .\n'
             '- [ ] log.md [learned] entry naming the instance and the '
             'evidence\n')
@@ -194,8 +194,8 @@ def append_tasks(root, items, stamp):
     blocks.append(
         f'### Task {n}: [harvest {stamp}] release\n'
         '- [ ] bump VERSION and note the changes in log.md\n'
-        '- [ ] tools/bin/harness-commit -m "Harvest <date>" <paths>\n'
-        '- [ ] tools/bin/harness-session needs-human "git push" "release"\n')
+        '- [ ] tools/bin/harness commit -m "Harvest <date>" <paths>\n'
+        '- [ ] tools/bin/harness session needs-human "git push" "release"\n')
     path.write_text(text.rstrip('\n') + '\n\n' + '\n'.join(blocks))
 
 

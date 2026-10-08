@@ -76,7 +76,7 @@ class FeedbackAndHarvestTest(unittest.TestCase):
         self.assertIn('### Task 2: [harvest', plan)
         self.assertIn('### Task 6: [harvest', plan)
         self.assertIn('release', plan)
-        self.assertIn('harness-sync', plan)
+        self.assertIn('harness sync', plan)
 
     def test_harvest_with_nothing_new(self):
         self._skill(self.instance, 'git', 'rules v1')

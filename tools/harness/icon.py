@@ -149,7 +149,7 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
     build_dir = mkexp.find_build(env_dir, build)
     if build_dir is None:
         raise HarnessError(f'no {build} build under {env_dir}/build_dir; '
-                           'run icon-build first')
+                           'run icon build first')
     setup = build_dir / 'run' / 'SETUP.config'
     if not setup.is_file():
         raise HarnessError(f'{setup} missing; that build was never configured')
@@ -212,7 +212,7 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
     scripts = Path(values.get('scripts_dir') or env_dir / exp / 'scripts')
     run_start = scripts / f'{exp}.run_start'
     if not run_start.is_file():
-        raise HarnessError(f'{run_start} not found; run icon-experiment '
+        raise HarnessError(f'{run_start} not found; run icon experiment '
                            f'{exp} first')
     state = source_state(src)
     _check_branch(solve, state)

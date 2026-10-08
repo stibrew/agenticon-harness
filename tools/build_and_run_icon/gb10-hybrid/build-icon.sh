@@ -287,8 +287,4 @@ if [ -x "${PY_ENV_DIR}/bin/python" ];       then echo "  python env       : ${PY
 echo
 echo "Sanity check that the GPU build really carries device code:"
 echo "    cuobjdump --list-elf ${ICON_BUILD_DIR_GPU}/bin/icon | head"
-echo
-echo "Run a hybrid job with:"
-echo "    ATM_EXE=${ICON_BUILD_DIR_GPU}/bin/icon OCE_EXE=${ICON_BUILD_DIR_CPU}/bin/icon \\"
-echo "        run-hybrid.sh <experiment-dir>"
 exit 0

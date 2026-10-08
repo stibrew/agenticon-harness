@@ -7,7 +7,7 @@ LOG = Path('lab_record') / 'log.md'
 STATE = Path('lab_record') / 'STATE.md'
 NEEDS_HUMAN = '## Needs human'
 
-# What a fresh instance starts with (harness-init writes these).
+# What a fresh instance starts with (harness init writes these).
 TEMPLATES = {
     'STATE.md': """# State
 Task: (not started) - fill solve.json, then rewrite this file at the end of the first session
@@ -18,7 +18,7 @@ No session has run yet. The harness is set up; ICON source and build paths
 are to be provided in solve.json.
 
 ## Next step
-Read solve.json. If icon.source-dir is set, run tools/bin/icon-status and
+Read solve.json. If icon.source-dir is set, run tools/bin/icon status and
 write lab_record/plan.md from the definition of done.
 
 ## Open questions
@@ -39,7 +39,7 @@ lab-record skill.
 Definition of done: (copy from solve.json)
 
 ### Task 1: (write the plan from solve.json)
-- [ ] read solve.json and tools/bin/icon-status
+- [ ] read solve.json and tools/bin/icon status
 - [ ] write the tasks, each ending in a verification
 - [ ] have the plan-review agent check it
 """,
