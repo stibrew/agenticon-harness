@@ -1,0 +1,165 @@
+"""The checks icon-verify applies to a registered run."""
+from pathlib import Path
+
+from harness import HarnessError, registry, util
+from verification import compare, logcheck
+
+DEFAULT_MIN_GPU_BUSY = 0.5
+
+
+def baseline_path(solve, exp_id):
+    return solve.root / 'tests' / 'baseline' / f'{exp_id}.json'
+
+
+def load_run(solve, run_id):
+    run_dir = solve.runs_dir / run_id
+    summary = util.read_json(run_dir / 'summary.json')
+    job = util.read_json(run_dir / 'job.json')
+    if not job:
+        raise HarnessError(f'unknown run {run_id}: no {run_dir}/job.json')
+    if not summary:
+        status = util.read_json(run_dir / 'status.json', {})
+        raise HarnessError(f'run {run_id} has no summary yet (state '
+                           f"{status.get('state', 'unknown')})")
+    return run_dir, job, summary
+
+
+def run_row(solve, run_id):
+    for row in registry.rows(solve.registry):
+        if row.get('run_id') == run_id:
+            return row
+    return {}
+
+
+def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
+           min_gpu_busy=None, variables=None):
+    """Returns {'passed': bool, 'checks': [(name, ok, detail)], ...}."""
+    run_dir, job, summary = load_run(solve, run_id)
+    base = util.read_json(baseline_path(solve, job['exp_id'])) if baseline \
+        else None
+    if baseline and not base:
+        raise HarnessError(f'no baseline for {job["exp_id"]}; set one with '
+                           'icon-verify <run> --set-baseline')
+    rtol = rtol if rtol is not None else (base or {}).get(
+        'rtol', compare.DEFAULT_RTOL)
+    atol = atol if atol is not None else (base or {}).get(
+        'atol', compare.DEFAULT_ATOL)
+    min_busy = min_gpu_busy if min_gpu_busy is not None else (
+        base or {}).get('min_gpu_busy', DEFAULT_MIN_GPU_BUSY)
+    checks = []
+
+    def check(name, ok, detail):
+        checks.append((name, bool(ok), detail))
+
+    check('finished', summary.get('status') == 'finished',
+          f"status={summary.get('status')} rc={summary.get('rc')}")
+    check('completion marker', summary.get('finished_marker'),
+          'found' if summary.get('finished_marker') else 'not in run.log')
+    check('no abort', not summary.get('aborted'),
+          '; '.join(summary.get('abort_lines') or []) or 'none')
+    check('no NaN', not summary.get('nan_lines'),
+          '; '.join(summary.get('nan_lines') or []) or 'none')
+    check('timer report', summary.get('timer_total_s') is not None,
+          f"total={summary.get('timer_total_s')} "
+          f"integrate_nh={summary.get('timer_integrate_nh_s')}")
+    check('source clean', job.get('source_dirty') == 'no',
+          f"commit {job.get('git_commit')} dirty={job.get('source_dirty')}")
+    busy = summary.get('gpu_busy_frac')
+    check('gpu busy', busy is not None and busy >= min_busy,
+          f'gpu_busy_frac={busy} (min {min_busy}, peak '
+          f"{summary.get('gpu_peak_pct')}%, {summary.get('gpu_samples')} "
+          'samples)')
+    result = {'run_id': run_id, 'exp_id': job['exp_id'], 'checks': checks,
+              'sdpd_total': summary.get('sdpd_total'),
+              'sdpd_integrate': summary.get('sdpd_integrate'),
+              'output': summary.get('output', '')}
+    ref_output, ref_label = None, ''
+    if base:
+        ref_output, ref_label = base.get('output'), f"baseline {base.get('run_id')}"
+        _sdpd_check(check, summary, base.get('metrics', {}), ref_label)
+    if ref:
+        _, ref_job, ref_summary = load_run(solve, ref)
+        ref_output, ref_label = ref_summary.get('output'), f'run {ref}'
+        if ref_job['exp_id'] != job['exp_id']:
+            check('same experiment', False,
+                  f"{ref_job['exp_id']} vs {job['exp_id']}")
+        _sdpd_check(check, summary, ref_summary, ref_label)
+    if ref_output:
+        _output_check(check, result, summary.get('output'), ref_output,
+                      ref_label, rtol, atol, variables)
+    result['passed'] = all(ok for _, ok, _ in checks)
+    return result
+
+
+def _sdpd_check(check, summary, ref_metrics, label):
+    for key in ('sdpd_total', 'sdpd_integrate'):
+        a, b = summary.get(key), ref_metrics.get(key)
+        if a and b:
+            change = (a - b) / b * 100
+            check(f'{key} vs {label}', True,
+                  f'{a} vs {b} ({change:+.1f}%)')
+
+
+def _output_check(check, result, output, ref_output, label, rtol, atol,
+                  variables):
+    if not output or not Path(output).exists():
+        check(f'output vs {label}', False, f'run output missing: {output!r}')
+        return
+    if not ref_output or not Path(ref_output).exists():
+        check(f'output vs {label}', False,
+              f'reference output missing: {ref_output!r}')
+        return
+    try:
+        comparison = compare.compare_outputs(ref_output, output, rtol, atol,
+                                             variables)
+    except Exception as e:  # any reader failure is a failed check, not a crash
+        check(f'output vs {label}', False, f'comparison failed: {e!r}')
+        return
+    result['comparison'] = comparison
+    bad = [(g, v) for g, c in comparison['groups'].items()
+           for v, e in c.get('variables', {}).items() if not e.get('ok')]
+    missing = [(g, v) for g, c in comparison['groups'].items()
+               for v in c.get('missing', [])]
+    top = compare.worst(comparison)
+    detail = (f'rtol={rtol} atol={atol}; '
+              + (f'worst {top[0]}/{top[1]} max_rel={top[2].get("max_rel"):.3g}'
+                 if top else 'no numeric variables')
+              + (f'; {len(bad)} variable(s) outside tolerance: '
+                 + ', '.join(f'{g}/{v}' for g, v in bad[:5]) if bad else '')
+              + (f'; missing: ' + ', '.join(f'{g}/{v}' for g, v in missing[:5])
+                 if missing else ''))
+    check(f'output vs {label}', comparison['passed'], detail)
+
+
+def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None):
+    """Stores run_id as the known-good reference for its experiment."""
+    _, job, summary = load_run(solve, run_id)
+    if summary.get('status') != 'finished':
+        raise HarnessError(f'{run_id} did not finish; not a baseline')
+    data = {'exp_id': job['exp_id'], 'run_id': run_id,
+            'output': summary.get('output', ''),
+            'git_commit': job.get('git_commit'),
+            'source_dirty': job.get('source_dirty'),
+            'rtol': rtol if rtol is not None else compare.DEFAULT_RTOL,
+            'atol': atol if atol is not None else compare.DEFAULT_ATOL,
+            'min_gpu_busy': min_gpu_busy if min_gpu_busy is not None
+            else DEFAULT_MIN_GPU_BUSY,
+            'metrics': {k: summary.get(k) for k in (
+                'sdpd_total', 'sdpd_integrate', 'timer_total_s',
+                'timer_integrate_nh_s', 'gpu_busy_frac', 'gpu_peak_pct',
+                'wall_s')},
+            'set_at': util.utc_now()}
+    path = baseline_path(solve, job['exp_id'])
+    util.write_json(path, data)
+    return path
+
+
+def format_result(result):
+    lines = [f"{'PASS' if result['passed'] else 'FAIL'} {result['run_id']} "
+             f"({result['exp_id']}) sdpd_total={result.get('sdpd_total')} "
+             f"sdpd_integrate={result.get('sdpd_integrate')}"]
+    for name, ok, detail in result['checks']:
+        lines.append(f"  [{'ok' if ok else 'FAIL'}] {name}: {detail}")
+    if result.get('output'):
+        lines.append(f"  output: {result['output']}")
+    return '\n'.join(lines)

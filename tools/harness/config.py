@@ -1,0 +1,201 @@
+"""solve.json access and the paths derived from it."""
+import json
+import os
+from pathlib import Path
+
+from harness import HarnessError
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = ROOT / 'tools'
+GB10_DIR = TOOLS_DIR / 'build_and_run_icon' / 'gb10-hybrid'
+SOLVE_FILE = 'solve.json'
+# icon.build-dir may end in this token: one build directory per iteration,
+# named baseline, increment_build1, increment_build2, ...
+SERIES_TOKEN = '{series}'
+SERIES_FIRST = 'baseline'
+SERIES_PREFIX = 'increment_build'
+
+
+def series_members(parent):
+    """Existing build directories of a series, baseline first, then by N."""
+    parent = Path(parent)
+    if not parent.is_dir():
+        return []
+    members = [parent / SERIES_FIRST] if (parent / SERIES_FIRST).is_dir() \
+        else []
+    numbered = []
+    for child in parent.iterdir():
+        if child.is_dir() and child.name.startswith(SERIES_PREFIX):
+            try:
+                numbered.append((int(child.name[len(SERIES_PREFIX):]), child))
+            except ValueError:
+                continue
+    return members + [child for _, child in sorted(numbered)]
+
+
+def state_dir(root=None):
+    """Runtime state (locks, session markers, strikes); gitignored."""
+    path = Path(root or ROOT) / '.harness'
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def _expand(value):
+    if isinstance(value, str) and value:
+        return os.path.expandvars(os.path.expanduser(value))
+    return value
+
+
+class Solve:
+    """The task description in solve.json plus derived paths."""
+
+    def __init__(self, data, root=ROOT):
+        self.data = data
+        self.root = Path(root)
+
+    @classmethod
+    def load(cls, root=ROOT):
+        path = Path(root) / SOLVE_FILE
+        try:
+            with open(path) as f:
+                return cls(json.load(f), root)
+        except FileNotFoundError:
+            raise HarnessError(f'{path} not found')
+        except json.JSONDecodeError as e:
+            raise HarnessError(f'{path}: invalid JSON: {e}')
+
+    def get(self, *keys, default=''):
+        node = self.data
+        for key in keys:
+            if not isinstance(node, dict) or key not in node:
+                return default
+            node = node[key]
+        return _expand(node)
+
+    def path(self, *keys):
+        """A path value, relative ones resolved against the repo root."""
+        value = self.get(*keys)
+        return self._resolve(value) if value else None
+
+    def _resolve(self, value):
+        path = Path(value)
+        return path if path.is_absolute() else (self.root / path).resolve()
+
+    @property
+    def build_series_root(self):
+        """Parent of the build series, or None for a single build-dir."""
+        value = self.get('icon', 'build-dir')
+        if SERIES_TOKEN not in value:
+            return None
+        if not value.rstrip('/').endswith(SERIES_TOKEN):
+            raise HarnessError(f'solve.json icon.build-dir: {SERIES_TOKEN} '
+                               'must be the last path component')
+        return self._resolve(value.replace(SERIES_TOKEN, '').rstrip('/'))
+
+    def next_env_dir(self):
+        """The directory a new build of the series goes to."""
+        root = self.build_series_root
+        if root is None:
+            return self.icon_env_dir
+        members = series_members(root)
+        if not members:
+            return root / SERIES_FIRST
+        numbered = [m for m in members if m.name != SERIES_FIRST]
+        return root / f'{SERIES_PREFIX}{len(numbered) + 1}'
+
+    def env_dir_named(self, name):
+        root = self.build_series_root
+        if root is None:
+            raise HarnessError('--env needs a build series: put '
+                               f'{SERIES_TOKEN} at the end of icon.build-dir')
+        path = root / name
+        if not path.is_dir():
+            names = ', '.join(m.name for m in series_members(root)) or 'none'
+            raise HarnessError(f'no build {name!r} under {root}; have: '
+                               f'{names}')
+        return path
+
+    @property
+    def name(self):
+        return self.get('name') or 'task'
+
+    @property
+    def goal(self):
+        return self.get('goal')
+
+    @property
+    def icon_source_dir(self):
+        return self.path('icon', 'source-dir')
+
+    def require_icon(self):
+        src = self.icon_source_dir
+        if src is None:
+            raise HarnessError(
+                'solve.json icon.source-dir is empty; the human provides '
+                'the ICON checkout (hard rule 4: never clone it)')
+        if not (src / 'configure').is_file():
+            raise HarnessError(f'{src} is not an ICON source tree')
+        return src
+
+    @property
+    def icon_branch(self):
+        return self.get('icon', 'branch')
+
+    @property
+    def icon_env_dir(self):
+        """The current build directory: newest series member, the configured
+        build-dir, or ICON's own <source>/experiments."""
+        root = self.build_series_root
+        if root is not None:
+            members = series_members(root)
+            return members[-1] if members else root / SERIES_FIRST
+        build_dir = self.path('icon', 'build-dir')
+        if build_dir:
+            return build_dir
+        src = self.icon_source_dir
+        return src / 'experiments' if src else None
+
+    @property
+    def icon_experiment(self):
+        return self.get('icon', 'experiment')
+
+    @property
+    def tmp_dir(self):
+        return self.path('tmp', 'path') or self.root / 'workspace' / 'tmp'
+
+    @property
+    def tmp_persist(self):
+        value = str(self.get('tmp', 'persist', default='no')).lower()
+        return value in ('yes', 'true', '1')
+
+    @property
+    def run_root(self):
+        return self.path('run', 'path') or self.root / 'lab_record'
+
+    @property
+    def runs_dir(self):
+        return self.run_root / 'runs'
+
+    @property
+    def registry(self):
+        return self.run_root / 'runs.csv'
+
+    @property
+    def builds_dir(self):
+        return self.run_root / 'builds'
+
+    @property
+    def builds_registry(self):
+        return self.run_root / 'builds.csv'
+
+    @property
+    def git_identity(self):
+        return self.get('git', 'user-name'), self.get('git', 'user-email')
+
+    @property
+    def budget(self):
+        return self.get('allowed-scope', 'budget', default={}) or {}
+
+    @property
+    def definition_of_done(self):
+        return self.get('definition-of-done', default=[]) or []

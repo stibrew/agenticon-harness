@@ -1,0 +1,25 @@
+# Runtime state of the harness (locks, session markers, strikes).
+.harness/
+__pycache__/
+*.pyc
+.claude/settings.local.json
+
+# An ICON checkout placed inside the harness (solve.json icon.source-dir)
+# has its own git history and is never part of this repository.
+workspace/repo/
+# Builds, venvs and experiment output of the series under icon.build-dir.
+workspace/runtime/
+
+# Scratch and deliverables: keep the directories, not the contents.
+workspace/tmp/*
+!workspace/tmp/.gitkeep
+workspace/output/*
+!workspace/output/.gitkeep
+
+# Per-run artifacts that are large or reproducible; summaries and diffs stay.
+lab_record/runs/*/run.log
+lab_record/runs/*/runner.log
+lab_record/runs/*/gpu_samples.csv
+lab_record/runs/*/*.nc
+lab_record/runs/*/*.zarr
+lab_record/builds/*/build.log

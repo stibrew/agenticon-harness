@@ -1,0 +1,87 @@
+"""lab_record helpers: log entries, STATE.md needs-human items, outcomes."""
+from pathlib import Path
+
+from harness import util
+
+LOG = Path('lab_record') / 'log.md'
+STATE = Path('lab_record') / 'STATE.md'
+NEEDS_HUMAN = '## Needs human'
+
+# What a fresh instance starts with (harness-init writes these).
+TEMPLATES = {
+    'STATE.md': """# State
+Task: (not started) - fill solve.json, then rewrite this file at the end of the first session
+Updated: never
+
+## Status
+No session has run yet. The harness is set up; ICON source and build paths
+are to be provided in solve.json.
+
+## Next step
+Read solve.json. If icon.source-dir is set, run tools/bin/icon-status and
+write lab_record/plan.md from the definition of done.
+
+## Open questions
+- none
+
+## Needs human
+- none
+
+## Runs of note
+- none
+""",
+    'log.md': """# Log
+
+Append-only. One entry per event, newest last. Format and tags: see the
+lab-record skill.
+""",
+    'plan.md': """# Plan: (none yet)
+Definition of done: (copy from solve.json)
+
+### Task 1: (write the plan from solve.json)
+- [ ] read solve.json and tools/bin/icon-status
+- [ ] write the tasks, each ending in a verification
+- [ ] have the plan-review agent check it
+""",
+}
+
+
+def append_log(root, tag, title, body=''):
+    path = Path(root) / LOG
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, 'a') as f:
+        f.write(f'\n## {util.utc_now()[:16]}Z [{tag}] {title}\n')
+        if body:
+            f.write(body.rstrip() + '\n')
+
+
+def last_entries(root, n):
+    try:
+        text = (Path(root) / LOG).read_text()
+    except FileNotFoundError:
+        return ''
+    entries = text.split('\n## ')
+    return '\n## '.join(entries[-n:]) if len(entries) > 1 else ''
+
+
+def state_mtime(root):
+    try:
+        return (Path(root) / STATE).stat().st_mtime
+    except FileNotFoundError:
+        return 0.0
+
+
+def add_needs_human(root, command, why):
+    """Adds a bullet under '## Needs human' in STATE.md and logs it."""
+    path = Path(root) / STATE
+    text = path.read_text() if path.exists() else '# State\n'
+    if NEEDS_HUMAN not in text:
+        text = text.rstrip('\n') + f'\n\n{NEEDS_HUMAN}\n'
+    head, marker, rest = text.partition(NEEDS_HUMAN + '\n')
+    section, next_marker, tail = rest.partition('\n## ')
+    lines = [l for l in section.splitlines() if l.strip() != '- none']
+    lines.append(f'- `{command}` - {why}')
+    section = '\n'.join(lines).rstrip('\n') + '\n'
+    text = head + marker + section + (next_marker + tail if next_marker else '')
+    path.write_text(text)
+    append_log(root, 'needs-human', command, why)

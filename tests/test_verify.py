@@ -1,0 +1,77 @@
+import unittest
+
+import numpy as np
+
+from tests import support
+from verification import compare, logcheck
+
+LOG = """
+ atm_procs: 1
+ MPI_Init done
+ Timer report, rank 0
+ total   1   10s 10s 10s 10s
+ Script run successfully: OK
+"""
+BAD_LOG = """
+ value is NaN at step 3
+ MPI_ABORT was invoked on rank 0
+"""
+
+
+class LogCheckTest(unittest.TestCase):
+
+    def test_good(self):
+        result = logcheck.check_text(LOG)
+        self.assertTrue(result['finished_marker'])
+        self.assertTrue(result['has_timer_report'])
+        self.assertFalse(result['aborted'])
+        self.assertEqual(result['nan_lines'], [])
+
+    def test_bad(self):
+        result = logcheck.check_text(BAD_LOG)
+        self.assertFalse(result['finished_marker'])
+        self.assertTrue(result['aborted'])
+        self.assertEqual(len(result['nan_lines']), 1)
+
+
+class CompareTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.ref = self._write('ref.nc', 0.0)
+        self.close = self._write('close.nc', 1e-9)
+        self.far = self._write('far.nc', 1e-2)
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def _write(self, name, offset):
+        import netCDF4
+        path = self.root / name
+        with netCDF4.Dataset(path, 'w') as ds:
+            ds.createDimension('cell', 4)
+            ds.createDimension('lev', 2)
+            t = ds.createVariable('temp', 'f8', ('lev', 'cell'))
+            t[:] = np.arange(8.0).reshape(2, 4) + 270.0 + offset
+            s = ds.createVariable('label', str, ('cell',))
+            s[:] = np.array(['a', 'b', 'c', 'd'], dtype=object)
+        return path
+
+    def test_within_tolerance(self):
+        result = compare.compare_outputs(self.ref, self.close, rtol=1e-6)
+        self.assertTrue(result['passed'])
+        group = result['groups'][compare.ROOT_GROUP]
+        self.assertEqual(group['variables']['temp']['n_mismatch'], 0)
+        self.assertNotIn('label', group['variables'])
+
+    def test_outside_tolerance(self):
+        result = compare.compare_outputs(self.ref, self.far, rtol=1e-6)
+        self.assertFalse(result['passed'])
+        group, name, entry = compare.worst(result)
+        self.assertEqual(name, 'temp')
+        self.assertEqual(entry['n_mismatch'], 8)
+        self.assertAlmostEqual(entry['max_abs'], 1e-2)
+
+
+if __name__ == '__main__':
+    unittest.main()

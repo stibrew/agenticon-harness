@@ -1,0 +1,426 @@
+"""ICON build, experiment generation, runs and status on the GB10 scripts.
+
+Builds and runs are jobs: a directory with job.json, status.json and a log.
+A job runs in a detached process (harness.runner) so that it outlives the
+agent session that started it.
+"""
+import getpass
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from harness import HarnessError, gitutil, mkexp, registry, timers, util
+from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
+from harness.gpu import GpuSampler
+from harness.lock import Lock
+from verification import logcheck
+
+BUILD_COLUMNS = ['build_id', 'recorded_utc', 'step', 'git_commit',
+                 'source_dirty', 'branch', 'env_dir', 'duration_s', 'status',
+                 'log']
+SPAWN_WAIT_S = 15
+OUTPUT_GLOBS = ('outdata/*.zarr', 'outdata/*.nc', 'outdata/**/*.nc',
+                'work/*.nc')
+
+
+def lock(solve):
+    return Lock(state_dir(solve.root) / 'lock')
+
+
+def source_state(src):
+    return {'git_commit': gitutil.head(src),
+            'source_dirty': 'yes' if gitutil.is_dirty(src) else 'no',
+            'branch': gitutil.current_branch(src)}
+
+
+def _check_branch(solve, state):
+    wanted = solve.icon_branch
+    if wanted and state['branch'] != wanted:
+        print(f"[harness] warning: ICON checkout is on '{state['branch']}', "
+              f"solve.json names '{wanted}'", file=sys.stderr)
+
+
+def set_status(job_dir, state, **extra):
+    data = util.read_json(job_dir / 'status.json', {})
+    data.update({'state': state, 'updated': util.utc_now()}, **extra)
+    util.write_json(job_dir / 'status.json', data)
+
+
+def job_status(job_dir):
+    data = util.read_json(job_dir / 'status.json', {})
+    if data.get('state') == 'running' and not util.pid_alive(data.get('pid')):
+        data['state'] = 'stale'
+    return data
+
+
+# --- build -----------------------------------------------------------------
+
+def env_dir_for(solve, name=''):
+    return solve.env_dir_named(name) if name else solve.icon_env_dir
+
+
+def prepare_build(solve, step='all', jobs=None, unified_mem=False,
+                  gpu_target='', skip_hiopy=False, skip_source=False,
+                  env_dir=None):
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    state = source_state(src)
+    _check_branch(solve, state)
+    build_id = f'build-{util.stamp()}'
+    job_dir = solve.builds_dir / build_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    env = {'ICON_SRC': str(src), 'ICON_ENV_DIR': str(env_dir)}
+    if jobs:
+        env['BUILD_JOBS'] = str(jobs)
+    if unified_mem:
+        env['UNIFIED_MEM'] = '1'
+    if gpu_target:
+        env['GPU_TARGET'] = gpu_target
+    if skip_hiopy:
+        env['SKIP_HIOPY'] = '1'
+    if skip_source:
+        env['SKIP_SOURCE'] = '1'
+    job = {'kind': 'build', 'id': build_id, 'step': step, 'env': env,
+           'cwd': str(src), 'env_dir': str(env_dir),
+           'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
+           'created': util.utc_now(), **state}
+    util.write_json(job_dir / 'job.json', job)
+    return job_dir, job
+
+
+def execute_build(solve, job_dir):
+    job = util.read_json(job_dir / 'job.json')
+    lk = lock(solve)
+    lk.acquire(f"build:{job['id']}")
+    log = job_dir / 'build.log'
+    t0 = time.time()
+    try:
+        set_status(job_dir, 'running', pid=os.getpid(), log=str(log))
+        with open(log, 'w') as f:
+            rc = subprocess.call(job['cmd'], stdout=f,
+                                 stderr=subprocess.STDOUT,
+                                 env={**os.environ, **job['env']},
+                                 cwd=job['cwd'])
+    finally:
+        lk.release()
+    duration = round(time.time() - t0)
+    status = 'finished' if rc == 0 else 'failed'
+    set_status(job_dir, status, rc=rc, duration_s=duration)
+    registry.ensure_header(solve.builds_registry, BUILD_COLUMNS)
+    registry.append(solve.builds_registry, {
+        'build_id': job['id'], 'recorded_utc': util.utc_now(),
+        'step': job['step'], 'git_commit': job['git_commit'],
+        'source_dirty': job['source_dirty'], 'branch': job['branch'],
+        'env_dir': job['env_dir'], 'duration_s': duration, 'status': status,
+        'log': str(log)})
+    return rc
+
+
+# --- experiment ------------------------------------------------------------
+
+def resolve_config(solve, config=None):
+    """A config name or path -> the mkexp config file."""
+    name = config or solve.icon_experiment
+    if not name:
+        raise HarnessError('no experiment given and solve.json '
+                           'icon.experiment is empty')
+    path = Path(name)
+    if path.is_file():
+        return path.resolve()
+    src = solve.icon_source_dir
+    candidates = [GB10_DIR / f'{name}.config', GB10_DIR / name]
+    if src:
+        candidates += [src / 'config' / 'docker' / 'gb10' / f'{name}.config']
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise HarnessError(f'experiment config {name!r} not found; looked in '
+                       f'{GB10_DIR} and the ICON tree')
+
+
+def generate_experiment(solve, config=None, overrides=(), build='gpu',
+                        env_dir=None):
+    """Runs mkexp for the config against this build; returns (exp_id, scripts)."""
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    cfg_path = resolve_config(solve, config)
+    build_dir = mkexp.find_build(env_dir, build)
+    if build_dir is None:
+        raise HarnessError(f'no {build} build under {env_dir}/build_dir; '
+                           'run icon-build first')
+    setup = build_dir / 'run' / 'SETUP.config'
+    if not setup.is_file():
+        raise HarnessError(f'{setup} missing; that build was never configured')
+    setup_src = Path(mkexp.setup_value(setup, 'abs_top_srcdir') or src)
+    mkexp_bin = setup_src / 'utils' / 'mkexp' / 'mkexp'
+    if not os.access(mkexp_bin, os.X_OK):
+        raise HarnessError(f'{mkexp_bin} missing: the ICON tree needs '
+                           '`git submodule update --init utils/mkexp`')
+    overlay = env_dir / 'harness'
+    cfg = mkexp.prepare_config(cfg_path, env_dir, overlay)
+    mkexp.prepare_environment(GB10_DIR, overlay, GB10_DIR / 'mpmd-launch.sh')
+    ov = mkexp.parse_overrides(overrides)
+    exp = mkexp.exp_id(cfg, ov)
+    default_env = (src / 'experiments').resolve()
+    if env_dir.resolve() != default_env and 'MODEL_ROOT' not in ov:
+        ov['MODEL_ROOT'] = str(env_dir / exp)
+    env = {**os.environ,
+           'USER': os.environ.get('USER') or getpass.getuser(),
+           'MKEXP_PATH': f"{overlay}:{GB10_DIR}:{build_dir / 'run'}"}
+    cmd = [str(mkexp_bin), str(cfg)] + [f'{k}={v}' for k, v in ov.items()]
+    print('+ ' + ' '.join(cmd))
+    result = subprocess.run(cmd, cwd=build_dir / 'run', env=env,
+                            capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode:
+        raise HarnessError(f'mkexp failed with exit code {result.returncode}')
+    scripts = _find_scripts(exp, [env_dir / exp, env_dir / exp / exp,
+                                  src / 'experiments' / exp])
+    values = {**mkexp.top_level_values(cfg), **ov,
+              'scripts_dir': str(scripts) if scripts else '',
+              'config': str(cfg), 'generated': util.utc_now()}
+    util.write_json(overlay / f'{exp}.values.json', values)
+    if scripts is None:
+        raise HarnessError(f'mkexp ran but {exp}.run_start was not found '
+                           f'under {env_dir}; check its output above')
+    return exp, scripts
+
+
+def _find_scripts(exp, roots):
+    found = [r / 'scripts' for r in roots
+             if (r / 'scripts' / f'{exp}.run_start').is_file()]
+    if not found:
+        return None
+    return max(found, key=lambda p: (p / f'{exp}.run_start').stat().st_mtime)
+
+
+def experiment_values(solve, exp, env_dir=None):
+    env_dir = env_dir or solve.icon_env_dir
+    return util.read_json(env_dir / 'harness' / f'{exp}.values.json', {})
+
+
+# --- run -------------------------------------------------------------------
+
+def prepare_run(solve, exp, change, previous='', notes='', pre=False,
+                sample_interval=2.0, env_dir=None):
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    values = experiment_values(solve, exp, env_dir)
+    scripts = Path(values.get('scripts_dir') or env_dir / exp / 'scripts')
+    run_start = scripts / f'{exp}.run_start'
+    if not run_start.is_file():
+        raise HarnessError(f'{run_start} not found; run icon-experiment '
+                           f'{exp} first')
+    state = source_state(src)
+    _check_branch(solve, state)
+    run_id = registry.new_run_id(solve.get('name') or exp)
+    run_dir = solve.runs_dir / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    previous = previous or registry.last_run_id(solve.registry)
+    time_step = _try(mkexp.duration_seconds, values.get('ATMO_TIME_STEP', ''))
+    simulated = mkexp.simulated_seconds(values)
+    job = {'kind': 'run', 'run_id': run_id, 'exp_id': exp, 'change': change,
+           'previous_run': previous, 'notes': notes, **state,
+           'scripts_dir': str(scripts), 'run_start': str(run_start),
+           'pre_script': str(scripts / f'{exp}.pre') if pre else '',
+           'exp_root': str(scripts.parent), 'env_dir': str(env_dir),
+           'sim_start': values.get('INITIAL_DATE', ''),
+           'time_step_s': time_step, 'simulated_s': simulated,
+           'dataset': _dataset(values), 'sample_interval': sample_interval,
+           'created': util.utc_now()}
+    if state['source_dirty'] == 'yes':
+        (run_dir / 'source.diff').write_text(gitutil.diff(src))
+    util.write_json(run_dir / 'job.json', job)
+    return run_dir, job
+
+
+def _try(func, value):
+    try:
+        return func(value)
+    except ValueError:
+        return None
+
+
+def _dataset(values):
+    atm = values.get('ATMO_GRID_TYPE', '')
+    oce = values.get('OCEAN_GRID_TYPE', '')
+    return f'atm:{atm}/oce:{oce}' if atm or oce else ''
+
+
+def execute_run(solve, run_dir):
+    job = util.read_json(run_dir / 'job.json')
+    log = run_dir / 'run.log'
+    lk = lock(solve)
+    lk.acquire(f"run:{job['run_id']}")
+    sampler = GpuSampler(job.get('sample_interval', 2.0),
+                         run_dir / 'gpu_samples.csv')
+    t0 = time.time()
+    rc = None
+    try:
+        set_status(run_dir, 'running', pid=os.getpid(), log=str(log))
+        sampler.start()
+        with open(log, 'w') as f:
+            if job.get('pre_script'):
+                rc = subprocess.call([job['pre_script'], '--destructive'],
+                                     cwd=job['scripts_dir'], stdout=f,
+                                     stderr=subprocess.STDOUT)
+            if not rc:
+                rc = subprocess.call([job['run_start']],
+                                     cwd=job['scripts_dir'], stdout=f,
+                                     stderr=subprocess.STDOUT)
+    finally:
+        gpu = sampler.stop()
+        lk.release()
+    wall = round(time.time() - t0, 1)
+    text = log.read_text(errors='replace')
+    metrics = timers.atmosphere_metrics(text)
+    if metrics['timer_total_s'] is None:
+        metrics = _metrics_from_other_logs(Path(job['exp_root'])) or metrics
+    checks = logcheck.check_text(text)
+    status = 'finished' if rc == 0 and not checks['aborted'] else 'failed'
+    summary = {'run_id': job['run_id'], 'exp_id': job['exp_id'],
+               'status': status, 'rc': rc, 'wall_s': wall, **metrics, **gpu,
+               **checks, 'output': _find_output(Path(job['exp_root'])),
+               'simulated_s': job.get('simulated_s'),
+               'time_step_s': job.get('time_step_s'),
+               'sdpd_total': _sdpd(job.get('simulated_s'),
+                                   metrics['timer_total_s']),
+               'sdpd_integrate': _sdpd(job.get('simulated_s'),
+                                       metrics['timer_integrate_nh_s']),
+               'ended': util.utc_now()}
+    util.write_json(run_dir / 'summary.json', summary)
+    set_status(run_dir, status, rc=rc, wall_s=wall)
+    steps = None
+    if job.get('simulated_s') and job.get('time_step_s'):
+        steps = int(round(job['simulated_s'] / job['time_step_s']))
+    registry.append(solve.registry, {
+        'run_id': job['run_id'], 'recorded_utc': util.utc_now(),
+        'exp_id': job['exp_id'], 'status': status, 'change': job['change'],
+        'previous_run': job['previous_run'], 'git_commit': job['git_commit'],
+        'source_dirty': job['source_dirty'], 'sim_start': job['sim_start'],
+        'time_step_s': job.get('time_step_s'), 'steps': steps,
+        'simulated_s': job.get('simulated_s'),
+        'timer_total_s': metrics['timer_total_s'],
+        'timer_integrate_nh_s': metrics['timer_integrate_nh_s'],
+        'sdpd_total': summary['sdpd_total'],
+        'sdpd_integrate': summary['sdpd_integrate'], **gpu,
+        'dataset': job.get('dataset', ''),
+        'record': os.path.relpath(run_dir, solve.root),
+        'notes': job.get('notes', '')})
+    return rc
+
+
+def _sdpd(simulated_s, seconds):
+    if not simulated_s or not seconds:
+        return None
+    return round(simulated_s / seconds, 3)
+
+
+def _metrics_from_other_logs(exp_root):
+    candidates = sorted(exp_root.rglob('*.log'),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in candidates[:10]:
+        metrics = timers.atmosphere_metrics(path.read_text(errors='replace'))
+        if metrics['timer_total_s'] is not None:
+            return metrics
+    return None
+
+
+def _find_output(exp_root):
+    for pattern in OUTPUT_GLOBS:
+        found = sorted(exp_root.glob(pattern))
+        if found:
+            return str(found[-1])
+    return ''
+
+
+# --- detached execution and status ------------------------------------------
+
+def spawn(job_dir):
+    """Starts harness.runner on job_dir in its own session; returns the pid."""
+    runner_log = job_dir / 'runner.log'
+    env = {**os.environ,
+           'PYTHONPATH': str(TOOLS_DIR) + (
+               ':' + os.environ['PYTHONPATH']
+               if os.environ.get('PYTHONPATH') else '')}
+    with open(runner_log, 'a') as f:
+        proc = subprocess.Popen([sys.executable, '-m', 'harness.runner',
+                                 str(job_dir)], cwd=str(TOOLS_DIR), env=env,
+                                stdin=subprocess.DEVNULL, stdout=f,
+                                stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    deadline = time.time() + SPAWN_WAIT_S
+    while time.time() < deadline:
+        status = util.read_json(job_dir / 'status.json', {})
+        if status.get('state'):
+            return proc.pid, status
+        if proc.poll() is not None:
+            break
+        time.sleep(0.5)
+    return proc.pid, util.read_json(job_dir / 'status.json', {})
+
+
+def jobs(solve):
+    """All known jobs with their status, newest first."""
+    found = []
+    for base in (solve.runs_dir, solve.builds_dir):
+        if not base.is_dir():
+            continue
+        for job_dir in sorted(base.iterdir(), reverse=True):
+            if (job_dir / 'job.json').is_file():
+                found.append((job_dir, job_status(job_dir)))
+    return found
+
+
+def status_text(solve, runs=5):
+    lines = []
+    held = lock(solve).status()
+    lines.append(f"lock: held by {held['owner']} (pid {held['pid']}) since "
+                 f"{held['since']}" if held else 'lock: free')
+    active = [(d, s) for d, s in jobs(solve) if s.get('state') in
+              ('running', 'stale')]
+    for job_dir, status in active:
+        lines.append(f"{status['state']}: {job_dir.name} (pid "
+                     f"{status.get('pid')}, since {status.get('updated')}, "
+                     f"log {status.get('log')})")
+    src = solve.icon_source_dir
+    if src and (src / 'configure').is_file():
+        state = source_state(src)
+        lines.append(f"icon: {src} branch {state['branch']} commit "
+                     f"{state['git_commit']} dirty={state['source_dirty']}")
+    else:
+        lines.append(f'icon: source-dir {src or "(not set)"} is not a '
+                     'checkout')
+    env_dir = solve.icon_env_dir
+    series_root = solve.build_series_root
+    if series_root is not None:
+        names = ', '.join(m.name for m in series_members(series_root))
+        lines.append(f'build series: {series_root} [{names or "none"}]; '
+                     f'current {env_dir.name}; next '
+                     f'{solve.next_env_dir().name}')
+    elif env_dir:
+        lines.append(f'build dir: {env_dir}')
+    for kind in ('gpu', 'cpu') if env_dir else ():
+        build = mkexp.find_build(env_dir, kind)
+        binary = build / 'bin' / 'icon' if build else None
+        lines.append(f'build {kind}: '
+                     f"{binary if binary and binary.is_file() else 'none'}")
+    last_runs = registry.rows(solve.registry)[-runs:]
+    lines.append(f'last runs ({len(last_runs)}):')
+    for row in last_runs:
+        lines.append(f"  {row.get('run_id')} {row.get('status')} "
+                     f"{row.get('exp_id')} sdpd={row.get('sdpd_total') or '-'} "
+                     f"gpu_busy={row.get('gpu_busy_frac') or '-'} "
+                     f"dirty={row.get('source_dirty')} change={row.get('change')}")
+    last_builds = registry.rows(solve.builds_registry)[-runs:]
+    if last_builds:
+        lines.append(f'last builds ({len(last_builds)}):')
+        for row in last_builds:
+            lines.append(f"  {row.get('build_id')} {row.get('status')} "
+                         f"{row.get('step')} {row.get('duration_s')}s "
+                         f"commit={row.get('git_commit')} "
+                         f"dirty={row.get('source_dirty')}")
+    return '\n'.join(lines)

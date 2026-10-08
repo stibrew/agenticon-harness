@@ -1,0 +1,89 @@
+import unittest
+from pathlib import Path
+
+from harness import mkexp
+from tests import support
+
+CONFIG = """# comment
+VERSION_ = $$Id: x $$
+ENVIRONMENT = gb10_hybrid
+EXP_DESCRIPTION = Coupled R2B4 # trailing comment
+ATMO_GRID_TYPE = R02B04
+OCEAN_GRID_TYPE = R02B04
+ATMO_TIME_STEP = PT40S
+FINAL_DATE = 2014-01-20T03:00:00
+INITIAL_DATE = 2014-01-20
+
+[hiopy]
+  venv = $SRC_DIR/experiments/py_env
+[jobs]
+  [[pre]]
+    python3 = $SRC_DIR/experiments/py_env/bin/python
+  [[run]]
+    [[[hybrid]]]
+      [[[[atm]]]]
+        exec = $SRC_DIR/experiments/build_dir/icon_gpu_nvhpc-25.9/bin/icon
+      [[[[oce]]]]
+        exec = $SRC_DIR/experiments/build_dir/icon_cpu_nvhpc-25.9/bin/icon
+"""
+
+
+class ValuesTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.config = self.root / 'cpl_test.config'
+        self.config.write_text(CONFIG)
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_top_level_values(self):
+        values = mkexp.top_level_values(self.config)
+        self.assertEqual(values['EXP_DESCRIPTION'], 'Coupled R2B4')
+        self.assertEqual(values['ATMO_TIME_STEP'], 'PT40S')
+        self.assertNotIn('venv', values)
+
+    def test_durations_and_dates(self):
+        self.assertEqual(mkexp.duration_seconds('PT40S'), 40)
+        self.assertEqual(mkexp.duration_seconds('PT12M'), 720)
+        self.assertEqual(mkexp.duration_seconds('PT3H'), 10800)
+        self.assertEqual(mkexp.duration_seconds('P1D'), 86400)
+        values = mkexp.top_level_values(self.config)
+        self.assertEqual(mkexp.simulated_seconds(values), 10800)
+        self.assertIsNone(mkexp.simulated_seconds({}))
+
+    def test_overrides_and_exp_id(self):
+        ov = mkexp.parse_overrides(['FINAL_DATE=2014-01-21', 'X=a=b'])
+        self.assertEqual(ov['X'], 'a=b')
+        self.assertEqual(mkexp.exp_id(self.config, ov), 'cpl_test')
+        self.assertEqual(mkexp.exp_id(self.config, {'EXP_ID': 'z'}), 'z')
+        with self.assertRaises(ValueError):
+            mkexp.parse_overrides(['novalue'])
+
+    def test_prepare_config_rewrites_paths(self):
+        env = self.root / 'env'
+        for kind in ('gpu', 'cpu'):
+            (env / 'build_dir' / f'icon_{kind}_nvhpc-26.1' / 'bin').mkdir(
+                parents=True)
+        out = mkexp.prepare_config(self.config, env, env / 'harness')
+        text = out.read_text()
+        self.assertIn(f'exec = {env}/build_dir/icon_gpu_nvhpc-26.1/bin/icon',
+                      text)
+        self.assertIn(f'exec = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon',
+                      text)
+        self.assertIn(f'venv = {env}/py_env', text)
+        self.assertIn(f'python3 = {env}/py_env/bin/python', text)
+        self.assertNotIn('$SRC_DIR/experiments', text)
+
+    def test_prepare_environment_points_at_launcher(self):
+        gb10 = support.REPO / 'tools' / 'build_and_run_icon' / 'gb10-hybrid'
+        out = mkexp.prepare_environment(gb10, self.root / 'overlay',
+                                        '/x/mpmd-launch.sh')
+        text = (out / 'gb10_hybrid.config').read_text()
+        self.assertIn('command = /x/mpmd-launch.sh', text)
+        self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
+
+
+if __name__ == '__main__':
+    unittest.main()
