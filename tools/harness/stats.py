@@ -1,0 +1,76 @@
+"""session_stats.csv: one row per agent session."""
+import json
+import subprocess
+from pathlib import Path
+
+from harness import gitutil, registry
+
+STATS = 'session_stats.csv'
+
+
+def transcript_usage(path):
+    """Token totals, human message count and model from a Claude Code
+    transcript (JSONL). Missing or unreadable transcript -> zeros."""
+    usage = {'tokens_in': 0, 'tokens_out': 0, 'human_messages': 0,
+             'model': ''}
+    try:
+        lines = Path(path).read_text(errors='replace').splitlines()
+    except (FileNotFoundError, TypeError, OSError):
+        return usage
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = entry.get('message') or {}
+        if entry.get('type') == 'assistant':
+            u = message.get('usage') or {}
+            usage['tokens_in'] += (u.get('input_tokens', 0)
+                                   + u.get('cache_creation_input_tokens', 0)
+                                   + u.get('cache_read_input_tokens', 0))
+            usage['tokens_out'] += u.get('output_tokens', 0)
+            usage['model'] = message.get('model') or usage['model']
+        elif entry.get('type') == 'user' and not entry.get('isMeta'):
+            if _is_human_text(message.get('content')):
+                usage['human_messages'] += 1
+    return usage
+
+
+def _is_human_text(content):
+    if isinstance(content, str):
+        return not content.startswith('<')
+    if isinstance(content, list):
+        return any(block.get('type') == 'text' for block in content
+                   if isinstance(block, dict))
+    return False
+
+
+def runtime_label(model=''):
+    try:
+        version = subprocess.run(['claude', '--version'], capture_output=True,
+                                 text=True, timeout=10).stdout.split()[0]
+    except (OSError, IndexError, subprocess.TimeoutExpired):
+        version = 'unknown'
+    label = f'claude-code/{version}'
+    return f'{label}+{model}' if model else label
+
+
+def previous_checkpoint(root):
+    found = registry.rows(Path(root) / STATS)
+    return found[-1].get('checkpoint-path', '') if found else ''
+
+
+def state_diff(root, previous):
+    """'+added/-deleted' lines of STATE.md since the previous checkpoint."""
+    if not previous:
+        return ''
+    out = gitutil.git(root, 'diff', '--numstat', previous, '--',
+                      'lab_record/STATE.md', check=False).strip()
+    if not out:
+        return '+0/-0'
+    added, deleted = out.split('\t')[:2]
+    return f'+{added}/-{deleted}'
+
+
+def append_row(root, row):
+    registry.append(Path(root) / STATS, row)

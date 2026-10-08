@@ -1,0 +1,2 @@
+# columns from the 5th onwards are optional; rows are appended by the harness at session end
+session_id,started,ended,runtime,tokens-in,tokens-out,checkpoint-path,diff-to-previous-state,comments,new-outcome,path-to-skills-gained,human-interventions

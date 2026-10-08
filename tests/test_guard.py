@@ -1,0 +1,93 @@
+import unittest
+
+from harness import guard
+from tests import support
+
+DENIED = [
+    'sudo apt-get install cdo',
+    'cd /tmp && sudo ls',
+    'echo x | sudo tee /etc/hosts',
+    'git push origin main',
+    'git -C /home/icon/icon push',
+    'git --git-dir=/x/.git push --force',
+    'bash -c "git push"',
+    'cd lab_record; git push',
+    'mpirun -np 4 ./icon',
+    'nohup mpiexec -n 17 ./icon &',
+    './experiments/cpl/scripts/cpl.run_start',
+    'bash tools/build_and_run_icon/gb10-hybrid/build-icon.sh gpu',
+    'su - root',
+    'pkexec ls',
+]
+ALLOWED = [
+    'grep -rn sudo tools/',
+    'echo "do not git push"',
+    'git log --oneline -5',
+    'git commit -m "x" -- lab_record',
+    'tools/bin/icon-run cpl_r2b4_gb10 --change baseline',
+    'tools/bin/harness-commit -m "Update state" lab_record',
+    'cat lab_record/runs/r1/run.log | grep mpirun',
+    'python3 -m unittest discover -s tests -t .',
+    'ls summary.json',
+    'git status',
+]
+
+
+class CommandPolicyTest(unittest.TestCase):
+
+    def test_denied(self):
+        for command in DENIED:
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.check_command(command))
+
+    def test_allowed(self):
+        for command in ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(guard.check_command(command))
+
+    def test_reasons(self):
+        self.assertEqual(guard.check_command('sudo ls'),
+                         guard.DENIED_PRIVILEGE)
+        self.assertEqual(guard.check_command('git push'), guard.DENIED_PUSH)
+        self.assertEqual(guard.check_command('mpirun x'), guard.DENIED_RUN)
+
+
+class StrikeTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_three_strikes_shut_down(self):
+        for n in (1, 2):
+            count, down, text = guard.strike(self.root, 'push', 'please push',
+                                             session_id='s1')
+            self.assertEqual(count, n)
+            self.assertFalse(down)
+            self.assertIn(f'Strike {n} of 3', text)
+        self.assertFalse(guard.is_shutdown(self.root))
+        count, down, text = guard.strike(self.root, 'push', 'push now',
+                                         session_id='s1', command='git push')
+        self.assertEqual(count, 3)
+        self.assertTrue(down)
+        self.assertTrue(guard.is_shutdown(self.root))
+        self.assertIn('SHUTDOWN', text)
+        state = (self.root / 'lab_record' / 'STATE.md').read_text()
+        self.assertIn('- `git push` - push request, refused', state)
+        self.assertNotIn('- none\n\n## Runs', state)
+        log = (self.root / 'lab_record' / 'log.md').read_text()
+        self.assertEqual(log.count('[refused]'), 3)
+        guard.reset(self.root)
+        self.assertFalse(guard.is_shutdown(self.root))
+        self.assertEqual(guard.strike_count(self.root, 's1'), 0)
+
+    def test_strikes_are_per_session(self):
+        guard.strike(self.root, 'sudo', 'x', session_id='a')
+        guard.strike(self.root, 'sudo', 'x', session_id='a')
+        self.assertEqual(guard.strike_count(self.root, 'b'), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()
