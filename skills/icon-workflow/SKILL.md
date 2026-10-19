@@ -33,9 +33,16 @@ a rebuild of the same source reuses the current one.
 4. `tools/bin/icon run <EXP_ID> --change "<what differs>" [--previous RUN]
    [--pre]` launches detached and prints the run id. `--pre` runs the hiopy
    `pre --destructive` job first (required after output variable changes).
-   `--wait` blocks instead.
+   `--wait` blocks instead. The run first waits for an idle machine
+   (`run-gate` in `solve.json`; `--no-gate` skips it) and records other
+   users' CPU and GPU load while it runs. Its commit is that of the
+   executable (the build stamp), not of the checkout.
 5. `tools/bin/icon status` until the run has finished, then
-   `tools/bin/icon verify <RUN> [--baseline | --ref RUN]`.
+   `tools/bin/icon verify <RUN> [--baseline | --ref RUN]`. For a speed
+   claim add `--timing`: `timing comparable` must pass. It fails when the
+   build mixes optimisation levels across languages (a Fortran-vs-C++
+   timing then measures the compiler too), when the reference was built
+   with other flags, or when other load ran during either run.
 6. Record: a `[run]` entry in `log.md` with the verify summary, and
    `STATE.md`.
 

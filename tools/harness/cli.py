@@ -114,14 +114,21 @@ def icon_run(argv):
     p.add_argument('--sample-interval', type=float, default=2.0)
     p.add_argument('--env', default='',
                    help='series member whose scripts to run (default: current)')
+    gate = p.add_mutually_exclusive_group()
+    gate.add_argument('--gate', dest='gate', action='store_true', default=None,
+                      help='wait for an idle machine before starting (default '
+                           'unless solve.json run-gate.enabled is false)')
+    gate.add_argument('--no-gate', dest='gate', action='store_false',
+                      help='start at once; the run still records other load')
     a = p.parse_args(argv)
     solve = Solve.load()
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,
                                     a.notes, a.pre, a.sample_interval,
-                                    icon.env_dir_for(solve, a.env))
+                                    icon.env_dir_for(solve, a.env), a.gate)
     print(f"[harness] run {job['run_id']} (exp {a.exp_id}, commit "
           f"{job['git_commit']}, dirty={job['source_dirty']}, previous "
-          f"{job['previous_run'] or '-'})")
+          f"{job['previous_run'] or '-'}, gate "
+          f"{'on' if job['gate'] else 'off'})")
     if a.wait:
         rc = icon.execute_run(solve, run_dir)
         print(runcheck.format_result(runcheck.verify(solve, job['run_id'])))
@@ -159,6 +166,10 @@ def icon_verify(argv):
     p.add_argument('--min-gpu-busy', type=float)
     p.add_argument('--vars', default='', help='comma-separated variables')
     p.add_argument('--json', action='store_true')
+    p.add_argument('--timing', action='store_true',
+                   help='the run is evidence for a speed claim: timing '
+                        'warnings (mixed optimisation levels, other load, '
+                        'flags differing from the reference) fail it')
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.set_baseline:
@@ -167,7 +178,8 @@ def icon_verify(argv):
         print(f'[harness] baseline written: {path}')
     variables = [v for v in a.vars.split(',') if v] or None
     result = runcheck.verify(solve, a.run_id, a.ref or None, a.baseline,
-                             a.rtol, a.atol, a.min_gpu_busy, variables)
+                             a.rtol, a.atol, a.min_gpu_busy, variables,
+                             a.timing)
     print(json.dumps(result, indent=2, default=str) if a.json
           else runcheck.format_result(result))
     return 0 if result['passed'] else 1

@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-from harness import HarnessError
+from harness import HarnessError, machine
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = ROOT / 'tools'
@@ -187,6 +187,11 @@ class Solve:
     @property
     def builds_registry(self):
         return self.run_root / 'builds.csv'
+
+    @property
+    def run_gate(self):
+        """solve.json run-gate over the defaults in harness.machine."""
+        return {**machine.GATE_DEFAULTS, **(self.get('run-gate') or {})}
 
     @property
     def git_identity(self):
