@@ -101,8 +101,11 @@ and short; `log.md` is append-only, dated and tagged (`[run]`, `[build]`,
 A run counts as working when `icon verify` reports: finished, no NaN or abort
 in the log, timer report present, GPU busy fraction above the threshold for a
 GPU run, and outputs within tolerance of the baseline in `tests/baseline/`.
-For a performance change, SDPD against `previous_run` as well. Use the
-`verifier` agent for a fresh-context check before calling a milestone done.
+For a performance change, SDPD against `previous_run` as well, and
+`icon verify --timing`: a speed claim needs `timing comparable` to pass (same
+optimisation level per language, no other load on the shared machine). Use
+the `verifier` agent for a fresh-context check before calling a milestone
+done.
 
 ## Tools
 
