@@ -59,6 +59,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
 | `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
+| `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
 
 ## Where things are
 

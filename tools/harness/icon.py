@@ -11,7 +11,8 @@ import sys
 import time
 from pathlib import Path
 
-from harness import HarnessError, gitutil, mkexp, registry, timers, util
+from harness import (HarnessError, gitutil, machine, mkexp, registry, timers,
+                     util)
 from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
 from harness.gpu import GpuSampler
 from harness.lock import Lock
@@ -21,6 +22,8 @@ BUILD_COLUMNS = ['build_id', 'recorded_utc', 'step', 'git_commit',
                  'source_dirty', 'branch', 'env_dir', 'duration_s', 'status',
                  'log']
 SPAWN_WAIT_S = 15
+# Build steps that (re)link the executable of a build kind.
+STEP_KINDS = {'all': ('cpu', 'gpu'), 'cpu': ('cpu',), 'gpu': ('gpu',)}
 OUTPUT_GLOBS = ('outdata/*.zarr', 'outdata/*.nc', 'outdata/**/*.nc',
                 'work/*.nc')
 
@@ -86,6 +89,8 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
            'cwd': str(src), 'env_dir': str(env_dir),
            'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
            'created': util.utc_now(), **state}
+    if state['source_dirty'] == 'yes':
+        (job_dir / 'source.diff').write_text(gitutil.diff(src))
     util.write_json(job_dir / 'job.json', job)
     return job_dir, job
 
@@ -115,7 +120,38 @@ def execute_build(solve, job_dir):
         'source_dirty': job['source_dirty'], 'branch': job['branch'],
         'env_dir': job['env_dir'], 'duration_s': duration, 'status': status,
         'log': str(log)})
+    if rc == 0:
+        _stamp_builds(job_dir, job)
     return rc
+
+
+def stamp_path(env_dir, kind):
+    return Path(env_dir) / 'harness' / f'build-{kind}.json'
+
+
+def _stamp_builds(job_dir, job):
+    """Records which source and flags each rebuilt executable comes from.
+
+    Runs take their provenance from this stamp, not from the checkout: with
+    --env an older member's binary runs while another commit is checked out
+    (icon-land-port: runs ...20261015T134156Z ff. recorded 12ff504, binary
+    d9f6e26).
+    """
+    diff = job_dir / 'source.diff'
+    for kind in STEP_KINDS.get(job['step'], ()):
+        build = mkexp.find_build(job['env_dir'], kind)
+        if build is None or not (build / 'bin' / 'icon').is_file():
+            continue
+        util.write_json(stamp_path(job['env_dir'], kind), {
+            'build_id': job['id'], 'kind': kind, 'build_dir': str(build),
+            'git_commit': job['git_commit'],
+            'source_dirty': job['source_dirty'], 'branch': job['branch'],
+            'source_diff': str(diff) if diff.is_file() else '',
+            'flags': machine.build_flags(build), 'stamped': util.utc_now()})
+
+
+def build_stamp(env_dir, kind):
+    return util.read_json(stamp_path(env_dir, kind), {}) if kind else {}
 
 
 # --- experiment ------------------------------------------------------------
@@ -181,7 +217,8 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
                                   src / 'experiments' / exp])
     values = {**mkexp.top_level_values(cfg), **ov,
               'scripts_dir': str(scripts) if scripts else '',
-              'config': str(cfg), 'generated': util.utc_now()}
+              'config': str(cfg), 'build_kind': build,
+              'generated': util.utc_now()}
     util.write_json(overlay / f'{exp}.values.json', values)
     if scripts is None:
         raise HarnessError(f'mkexp ran but {exp}.run_start was not found '
@@ -205,7 +242,7 @@ def experiment_values(solve, exp, env_dir=None):
 # --- run -------------------------------------------------------------------
 
 def prepare_run(solve, exp, change, previous='', notes='', pre=False,
-                sample_interval=2.0, env_dir=None):
+                sample_interval=2.0, env_dir=None, gate=None):
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
     values = experiment_values(solve, exp, env_dir)
@@ -214,7 +251,7 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
     if not run_start.is_file():
         raise HarnessError(f'{run_start} not found; run icon experiment '
                            f'{exp} first')
-    state = source_state(src)
+    state, build = _run_provenance(src, env_dir, values.get('build_kind'))
     _check_branch(solve, state)
     run_id = registry.new_run_id(solve.get('name') or exp)
     run_dir = solve.runs_dir / run_id
@@ -230,11 +267,37 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
            'sim_start': values.get('INITIAL_DATE', ''),
            'time_step_s': time_step, 'simulated_s': simulated,
            'dataset': _dataset(values), 'sample_interval': sample_interval,
+           'build': build,
+           'gate': solve.run_gate['enabled'] if gate is None else gate,
            'created': util.utc_now()}
-    if state['source_dirty'] == 'yes':
+    if build.get('source_diff') and Path(build['source_diff']).is_file():
+        (run_dir / 'source.diff').write_text(
+            Path(build['source_diff']).read_text())
+    elif state['source_dirty'] == 'yes' and not build:
         (run_dir / 'source.diff').write_text(gitutil.diff(src))
     util.write_json(run_dir / 'job.json', job)
     return run_dir, job
+
+
+def _run_provenance(src, env_dir, kind):
+    """(commit state, build record) of the executable the run will use."""
+    checkout = source_state(src)
+    stamp = build_stamp(env_dir, kind)
+    if not stamp:
+        print(f'[harness] warning: no build stamp for {kind or "this"} build '
+              f'in {env_dir}; provenance taken from the checkout. Rebuild, '
+              'or regenerate the experiment with icon experiment, to record '
+              'the executable\'s source.', file=sys.stderr)
+        return checkout, {}
+    if stamp['git_commit'] != checkout['git_commit']:
+        print(f"[harness] note: the {kind} executable is from "
+              f"{stamp['git_commit']}, the checkout is at "
+              f"{checkout['git_commit']}; the run is recorded as "
+              f"{stamp['git_commit']}", file=sys.stderr)
+    state = {k: stamp[k] for k in ('git_commit', 'source_dirty', 'branch')}
+    build = {k: stamp.get(k) for k in ('build_id', 'kind', 'flags',
+                                       'source_diff')}
+    return state, {**build, 'checkout_commit': checkout['git_commit']}
 
 
 def _try(func, value):
@@ -257,11 +320,18 @@ def execute_run(solve, run_dir):
     lk.acquire(f"run:{job['run_id']}")
     sampler = GpuSampler(job.get('sample_interval', 2.0),
                          run_dir / 'gpu_samples.csv')
+    load_sampler = machine.LoadSampler(job.get('sample_interval', 2.0))
     t0 = time.time()
     rc = None
     try:
-        set_status(run_dir, 'running', pid=os.getpid(), log=str(log))
+        set_status(run_dir, 'running', pid=os.getpid(), log=str(log),
+                   gate='waiting for an idle machine' if job.get('gate', True)
+                   else 'skipped')
+        gate = _gate(solve, job)
+        set_status(run_dir, 'running', **gate)
+        t0 = time.time()
         sampler.start()
+        load_sampler.start()
         with open(log, 'w') as f:
             if job.get('pre_script'):
                 rc = subprocess.call([job['pre_script'], '--destructive'],
@@ -273,6 +343,7 @@ def execute_run(solve, run_dir):
                                      stderr=subprocess.STDOUT)
     finally:
         gpu = sampler.stop()
+        load = load_sampler.stop() if load_sampler.started else {}
         lk.release()
     wall = round(time.time() - t0, 1)
     text = log.read_text(errors='replace')
@@ -283,7 +354,8 @@ def execute_run(solve, run_dir):
     status = 'finished' if rc == 0 and not checks['aborted'] else 'failed'
     summary = {'run_id': job['run_id'], 'exp_id': job['exp_id'],
                'status': status, 'rc': rc, 'wall_s': wall, **metrics, **gpu,
-               **checks, 'output': _find_output(Path(job['exp_root'])),
+               **checks, **gate, **load,
+               'output': _find_output(Path(job['exp_root'])),
                'simulated_s': job.get('simulated_s'),
                'time_step_s': job.get('time_step_s'),
                'sdpd_total': _sdpd(job.get('simulated_s'),
@@ -311,6 +383,16 @@ def execute_run(solve, run_dir):
         'record': os.path.relpath(run_dir, solve.root),
         'notes': job.get('notes', '')})
     return rc
+
+
+def _gate(solve, job):
+    """Waits for an idle machine unless the run opted out (icon run --no-gate)."""
+    check_gpu = (job.get('build') or {}).get('kind') != 'cpu'
+    if not job.get('gate', True):
+        util_pct = machine.gpu_util() if check_gpu else None
+        return {'gate': 'skipped', 'gate_wait_s': 0,
+                'load_start': machine.loadavg(), 'gpu_start_pct': util_pct}
+    return machine.wait_idle(solve.run_gate, check_gpu=check_gpu)
 
 
 def _sdpd(simulated_s, seconds):
@@ -406,8 +488,17 @@ def status_text(solve, runs=5):
     for kind in ('gpu', 'cpu') if env_dir else ():
         build = mkexp.find_build(env_dir, kind)
         binary = build / 'bin' / 'icon' if build else None
+        stamp = build_stamp(env_dir, kind)
+        info = ''
+        if stamp:
+            mixed = machine.mixed_levels(stamp.get('flags', {}))
+            info = (f" (commit {stamp['git_commit']} dirty="
+                    f"{stamp['source_dirty']}"
+                    + (f'; optimisation differs by language: {mixed}'
+                       if mixed else '') + ')')
         lines.append(f'build {kind}: '
-                     f"{binary if binary and binary.is_file() else 'none'}")
+                     f"{binary if binary and binary.is_file() else 'none'}"
+                     + info)
     last_runs = registry.rows(solve.registry)[-runs:]
     lines.append(f'last runs ({len(last_runs)}):')
     for row in last_runs:
