@@ -1,7 +1,7 @@
 """The checks icon verify applies to a registered run."""
 from pathlib import Path
 
-from harness import HarnessError, registry, util
+from harness import HarnessError, machine, registry, util
 from verification import compare, logcheck
 
 DEFAULT_MIN_GPU_BUSY = 0.5
@@ -32,8 +32,12 @@ def run_row(solve, run_id):
 
 
 def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
-           min_gpu_busy=None, variables=None):
-    """Returns {'passed': bool, 'checks': [(name, ok, detail)], ...}."""
+           min_gpu_busy=None, variables=None, timing=False):
+    """Returns {'passed': bool, 'checks': [(name, ok, detail)], ...}.
+
+    ok is None for a warning, which does not fail the run. With timing (the
+    run is evidence for a speed claim) the timing warnings fail it.
+    """
     run_dir, job, summary = load_run(solve, run_id)
     base = util.read_json(baseline_path(solve, job['exp_id'])) if baseline \
         else None
@@ -49,7 +53,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     checks = []
 
     def check(name, ok, detail):
-        checks.append((name, bool(ok), detail))
+        checks.append((name, None if ok is None else bool(ok), detail))
 
     check('finished', summary.get('status') == 'finished',
           f"status={summary.get('status')} rc={summary.get('rc')}")
@@ -62,8 +66,11 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     check('timer report', summary.get('timer_total_s') is not None,
           f"total={summary.get('timer_total_s')} "
           f"integrate_nh={summary.get('timer_integrate_nh_s')}")
+    build = job.get('build') or {}
     check('source clean', job.get('source_dirty') == 'no',
-          f"commit {job.get('git_commit')} dirty={job.get('source_dirty')}")
+          f"commit {job.get('git_commit')} dirty={job.get('source_dirty')}"
+          + (f" (executable of {build.get('build_id')})" if build else
+             ' (from the checkout at run time; no build stamp)'))
     busy = summary.get('gpu_busy_frac')
     check('gpu busy', busy is not None and busy >= min_busy,
           f'gpu_busy_frac={busy} (min {min_busy}, peak '
@@ -74,9 +81,12 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
               'sdpd_integrate': summary.get('sdpd_integrate'),
               'output': summary.get('output', '')}
     ref_output, ref_label = None, ''
+    reasons = timing_reasons(solve, job, summary)
     if base:
         ref_output, ref_label = base.get('output'), f"baseline {base.get('run_id')}"
         _sdpd_check(check, summary, base.get('metrics', {}), ref_label)
+        reasons += timing_reasons(solve, job, summary, base, base.get(
+            'machine', {}), ref_label)
     if ref:
         _, ref_job, ref_summary = load_run(solve, ref)
         ref_output, ref_label = ref_summary.get('output'), f'run {ref}'
@@ -84,11 +94,59 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
             check('same experiment', False,
                   f"{ref_job['exp_id']} vs {job['exp_id']}")
         _sdpd_check(check, summary, ref_summary, ref_label)
+        reasons += timing_reasons(solve, job, summary, ref_job, ref_summary,
+                                  ref_label)
+    check('timing comparable', (False if timing else None) if reasons else True,
+          '; '.join(reasons) or _levels_text(build.get('flags', {})))
     if ref_output:
         _output_check(check, result, summary.get('output'), ref_output,
                       ref_label, rtol, atol, variables)
-    result['passed'] = all(ok for _, ok, _ in checks)
+    result['passed'] = all(ok is not False for _, ok, _ in checks)
     return result
+
+
+def timing_reasons(solve, job, summary, ref_job=None, ref_summary=None,
+                   label=''):
+    """Why a timing of this run (against ref_job) may not mean what it says.
+
+    Without ref_job: about the run alone (its build mixes optimisation
+    levels, other load during the run). With ref_job: what differs from it.
+    """
+    cfg = solve.run_gate
+    flags = (job.get('build') or {}).get('flags')
+    if ref_job is None:
+        reasons = []
+        if not flags:
+            reasons.append('build flags of the executable not recorded')
+        elif machine.mixed_levels(flags):
+            reasons.append('languages built at different optimisation levels '
+                           f'({machine.mixed_levels(flags)}): a timing of one '
+                           'language against another includes the compiler '
+                           'level')
+        kind = (job.get('build') or {}).get('kind')
+        reasons += [f'this run: {r}' for r in
+                    machine.contention(kind, summary, cfg)]
+        return reasons
+    ref_build = ref_job.get('build') or {}
+    if not ref_build.get('flags'):
+        return [f'{label}: build flags not recorded']
+    reasons = []
+    if flags:
+        diff = machine.flag_differences(flags, ref_build['flags'])
+        if diff:
+            reasons.append(f'optimisation differs from {label}: '
+                           + ', '.join(diff))
+    reasons += [f'{label}: {r}' for r in
+                machine.contention(ref_build.get('kind'), ref_summary or {},
+                                   cfg)]
+    return reasons
+
+
+def _levels_text(flags):
+    levels = sorted({f'{lang} {machine.opt_level(v)}' for lang, v in
+                     flags.items() if machine.opt_level(v)})
+    return 'flags ' + (', '.join(levels) if levels else 'not recorded') + \
+        '; machine idle'
 
 
 def _sdpd_check(check, summary, ref_metrics, label):
@@ -140,6 +198,10 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None):
             'output': summary.get('output', ''),
             'git_commit': job.get('git_commit'),
             'source_dirty': job.get('source_dirty'),
+            'build': job.get('build') or {},
+            'machine': {k: summary.get(k) for k in (
+                'gate', 'load_start', 'gpu_start_pct', 'foreign_cpu_cores',
+                'load_max', 'gpu_peak_pct')},
             'rtol': rtol if rtol is not None else compare.DEFAULT_RTOL,
             'atol': atol if atol is not None else compare.DEFAULT_ATOL,
             'min_gpu_busy': min_gpu_busy if min_gpu_busy is not None
@@ -158,8 +220,9 @@ def format_result(result):
     lines = [f"{'PASS' if result['passed'] else 'FAIL'} {result['run_id']} "
              f"({result['exp_id']}) sdpd_total={result.get('sdpd_total')} "
              f"sdpd_integrate={result.get('sdpd_integrate')}"]
+    marks = {True: 'ok', False: 'FAIL', None: 'WARN'}
     for name, ok, detail in result['checks']:
-        lines.append(f"  [{'ok' if ok else 'FAIL'}] {name}: {detail}")
+        lines.append(f'  [{marks[ok]}] {name}: {detail}')
     if result.get('output'):
         lines.append(f"  output: {result['output']}")
     return '\n'.join(lines)
