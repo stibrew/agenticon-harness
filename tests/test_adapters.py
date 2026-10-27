@@ -33,6 +33,24 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(bash['git * push*'], 'deny')
         self.assertEqual(bash['tools/bin/*'], 'allow')
 
+    def test_opencode_config_is_self_contained(self):
+        cfg = policy.opencode_config()
+        self.assertIn('model', cfg)
+        self.assertIn('default_agent', cfg)
+        self.assertEqual(cfg['default_agent'], 'build')
+        self.assertIn('agent', cfg)
+        agents = cfg['agent']
+        self.assertIn('build', agents)
+        self.assertIn('explore', agents)
+        self.assertIn('plan', agents)
+        self.assertIn('critic', agents)
+        self.assertEqual(agents['build']['mode'], 'primary')
+        self.assertEqual(agents['build']['prompt'], '{file:../AGENTS.md}')
+        self.assertEqual(agents['explore']['mode'], 'subagent')
+        self.assertEqual(agents['critic']['mode'], 'subagent')
+        self.assertIn('model', cfg)
+        self.assertIn('providers', cfg)
+
     def test_sync_round_trip(self):
         root = support.make_root()
         try:
@@ -68,9 +86,17 @@ class SkillsAndAgentsTest(unittest.TestCase):
     def test_every_agent_has_an_opencode_stub(self):
         for agent in (support.REPO / 'agents').glob('*.md'):
             stub = support.REPO / '.opencode' / 'agents' / agent.name
+            text = stub.read_text()
             with self.subTest(agent=agent.stem):
                 self.assertTrue(stub.is_file())
-                self.assertIn(f'agents/{agent.stem}.md', stub.read_text())
+                self.assertIn(f'agents/{agent.stem}.md', text)
+                self.assertIn('mode: subagent', text)
+                self.assertIn('model:', text)
+                self.assertIn('temperature:', text)
+                self.assertIn('tools:', text)
+                self.assertIn('permission:', text)
+                self.assertIn('edit: deny', text)
+                self.assertIn('write: deny', text)
 
 
 if __name__ == '__main__':

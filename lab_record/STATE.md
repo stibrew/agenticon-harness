@@ -1,17 +1,16 @@
 # State
-Task: (not started) - fill solve.json, then rewrite this file at the end of the first session
-Updated: never
+Task: harness opencode adapter fix (deviation from sdpd-tune)
+Updated: 2026-10-27T20:43Z
 
 ## Status
-No session has run yet. The harness is set up; ICON source and build paths
-are to be provided in solve.json.
+Implemented. tools/harness/policy.py now generates a complete .opencode/opencode.json that overrides the global user config: model, default_agent, agent block with build/explore/plan/critic, and providers block. The build agent prompt points to AGENTS.md. verifier and plan-review stubs include model, temperature, tools, and read-only permissions. Generated adapters are in sync; all 49 tests pass.
 
 ## Next step
-Read solve.json. If icon.source-dir is set, run tools/bin/icon status and
-write lab_record/plan.md from the definition of done.
+User review. If accepted, either remove/rename the global ~/.config/opencode/opencode.jsonc to eliminate provider leakage, or leave it since the local agent block now wins. Then return to the original sdpd-tune task.
 
 ## Open questions
-- none
+- Should the global opencode config be removed now, or kept as a fallback for models not used by the harness?
+- Should HARNESS_OPENCODE_* env vars be documented in a startup wrapper or just in AGENTS.md?
 
 ## Needs human
 - none

@@ -1,9 +1,9 @@
-"""Permission policy and hook wiring, rendered into the runtime adapters.
+"""Permission policy and runtime adapters for Claude Code and opencode.
 
 harness sync writes .claude/settings.json, .opencode/opencode.json, the
-.opencode/agents stubs and the skill symlinks
-from the tables below; tests/test_adapters.py fails when they drift. Edit
-this file, never the generated ones.
+.opencode/agents stubs and the skill symlinks from the tables below;
+tests/test_adapters.py fails when they drift. Edit this file, never the
+generated ones.
 """
 import json
 import os
@@ -26,6 +26,13 @@ ALLOWED_COMMANDS = (
     'python3', 'make', 'ls', 'cat',
     'head', 'tail', 'wc', 'grep', 'find', 'df', 'free', 'nproc',
     'nvidia-smi', 'cuobjdump', 'ldd')
+# Read-only commands available to subagents (explore, plan, critic, verifier,
+# plan-review). The default for these agents is deny, so this list is explicit.
+READONLY_ALLOWED_COMMANDS = (
+    'rg *', 'grep *', 'find *', 'ls *', 'cat *', 'head *', 'tail *', 'wc *',
+    'tree *', 'file *', 'stat *',
+    'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
+    'opencode run *')
 # Claude Code Edit rules; '/' is the repository root, '//' the filesystem.
 READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**',
                    '/lab_record/runs.csv', '/lab_record/builds.csv')
@@ -35,6 +42,30 @@ TOOL_MATCHERS = {'PreToolUse': 'Bash'}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
+
+# Fluid opencode configuration. Set these before `harness sync` to switch
+# models/endpoints per session without editing the generated adapters.
+OPENCODE_MODEL_ENV = 'HARNESS_OPENCODE_MODEL'
+OPENCODE_CRITIC_MODEL_ENV = 'HARNESS_OPENCODE_CRITIC_MODEL'
+OPENCODE_BASE_URL_ENV = 'HARNESS_OPENCODE_BASE_URL'
+OPENCODE_API_KEY_ENV = 'HARNESS_OPENCODE_API_KEY'
+DEFAULT_OPENCODE_MODEL = 'sglang-curiosity/kimi-k2.7-code'
+DEFAULT_OPENCODE_CRITIC_MODEL = 'google/gemini-2.5-pro'
+DEFAULT_OPENCODE_BASE_URL = 'http://0.0.0.0:18080/v1'
+
+# Tool sets shared by agent definitions.
+PRIMARY_TOOLS = {
+    'read': True, 'glob': True, 'grep': True, 'list': True,
+    'task': True, 'webfetch': True, 'todoread': True,
+    'todowrite': True, 'write': True, 'edit': True,
+    'bash': True, 'question': True, 'skill': True,
+}
+READONLY_TOOLS = {
+    'read': True, 'glob': True, 'grep': True, 'list': True,
+    'task': False, 'webfetch': True, 'todoread': False,
+    'todowrite': False, 'write': False, 'edit': False,
+    'bash': True, 'question': False, 'skill': True,
+}
 
 
 def _bash_rule(command):
@@ -50,6 +81,119 @@ def _opencode_patterns(command):
     if '*' in command:
         return [command if command.endswith('*') else command + '*']
     return [command, command + ' *']
+
+
+def _bash_permission_dict(allowed, denied=(), default_action='ask'):
+    """Build an opencode bash permission object.
+
+    Order: default first, then explicit allows, then explicit denies. Later
+    rules override earlier ones in opencode's deprecated object format, so
+    denies are emitted last and win over the default and allows.
+    """
+    perms = {'*': default_action}
+    for command in allowed:
+        for pattern in _opencode_patterns(command):
+            perms[pattern] = 'allow'
+    for command in denied:
+        for pattern in _opencode_patterns(command):
+            perms[pattern] = 'deny'
+    return perms
+
+
+def _opencode_model(env_var, default):
+    """Model string from env or default."""
+    return os.environ.get(env_var, default)
+
+
+def _opencode_providers():
+    """Custom provider definition derived from HARNESS_OPENCODE_MODEL.
+
+    The provider id is the part before the slash in the model string; the
+    model id is the part after. baseURL and apiKey are optional overrides.
+    """
+    model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
+    provider_id, _, model_id = model.partition('/')
+    base_url = os.environ.get(OPENCODE_BASE_URL_ENV, DEFAULT_OPENCODE_BASE_URL)
+    api_key = os.environ.get(OPENCODE_API_KEY_ENV, '')
+    options = {'baseURL': base_url}
+    if api_key:
+        options['apiKey'] = api_key
+    return {
+        provider_id: {
+            'npm': '@ai-sdk/openai-compatible',
+            'name': provider_id,
+            'options': options,
+            'models': {model_id: {'name': model_id}}
+        }
+    }
+
+
+def _agent_dict(description, mode, temperature, tools, permission,
+                model=None, prompt=None):
+    """Agent definition for the opencode `agents` block."""
+    agent = {
+        'description': description,
+        'mode': mode,
+        'temperature': temperature,
+        'tools': tools,
+        'permission': permission,
+    }
+    if model is not None:
+        agent['model'] = model
+    if prompt is not None:
+        agent['prompt'] = prompt
+    return agent
+
+
+def _build_agent():
+    """Primary agent: follows AGENTS.md and the full harness workflow."""
+    return _agent_dict(
+        description='Primary agent for ICON harness tasks. Follows AGENTS.md '
+                    'and the lab-record workflow.',
+        mode='primary',
+        temperature=0.2,
+        tools=PRIMARY_TOOLS,
+        permission={'bash': _bash_permission_dict(
+            ALLOWED_COMMANDS, DENIED_COMMANDS, 'ask')},
+        prompt='{file:../AGENTS.md}')
+
+
+def _explore_agent():
+    """Read-only search subagent."""
+    return _agent_dict(
+        description='Read-only codebase search agent. Use the explore skill. '
+                    'Returns conclusions with file:line references.',
+        mode='subagent',
+        temperature=0.1,
+        tools=READONLY_TOOLS,
+        permission={'bash': _bash_permission_dict(
+            READONLY_ALLOWED_COMMANDS, (), 'deny')})
+
+
+def _plan_agent():
+    """Read-only planning subagent."""
+    return _agent_dict(
+        description='Read-only software architect. Use the writing-plans '
+                    'skill. Designs implementation plans for complex tasks.',
+        mode='all',
+        temperature=0.2,
+        tools=READONLY_TOOLS,
+        permission={'bash': _bash_permission_dict(
+            READONLY_ALLOWED_COMMANDS, (), 'deny')})
+
+
+def _critic_agent():
+    """Adversarial reviewer subagent."""
+    return _agent_dict(
+        description='Adversarial reviewer for risky or hard-to-reverse '
+                    'decisions. Use the critic skill.',
+        mode='subagent',
+        temperature=0.7,
+        tools=READONLY_TOOLS,
+        permission={'bash': _bash_permission_dict(
+            READONLY_ALLOWED_COMMANDS, (), 'deny')},
+        model=_opencode_model(OPENCODE_CRITIC_MODEL_ENV,
+                              DEFAULT_OPENCODE_CRITIC_MODEL))
 
 
 def claude_settings():
@@ -71,15 +215,27 @@ def claude_settings():
 
 
 def opencode_config():
-    bash = {'*': 'ask'}  # later entries win in opencode: denies go last
-    for command in ALLOWED_COMMANDS:
-        for pattern in _opencode_patterns(command):
-            bash[pattern] = 'allow'
-    for command in DENIED_COMMANDS:
-        for pattern in _opencode_patterns(command):
-            bash[pattern] = 'deny'
-    return {'$schema': 'https://opencode.ai/config.json',
-            'instructions': ['AGENTS.md'], 'permission': {'bash': bash}}
+    """Complete opencode config: model, agents, providers and permissions.
+
+    Defining the full agent block locally prevents the global user config
+    from leaking its own build/explore/plan/critic agents into harness
+    sessions. Provider endpoints are read from env vars so they stay fluid.
+    """
+    return {
+        '$schema': 'https://opencode.ai/config.json',
+        'model': _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL),
+        'default_agent': 'build',
+        'instructions': ['AGENTS.md'],
+        'agent': {
+            'build': _build_agent(),
+            'explore': _explore_agent(),
+            'plan': _plan_agent(),
+            'critic': _critic_agent(),
+        },
+        'providers': _opencode_providers(),
+        'permission': {'bash': _bash_permission_dict(
+            ALLOWED_COMMANDS, DENIED_COMMANDS, 'ask')},
+    }
 
 
 def agent_description(path):
@@ -87,12 +243,58 @@ def agent_description(path):
     return m.group(1).strip() if m else ''
 
 
+def _yaml_scalar(value):
+    """Format a value for YAML frontmatter."""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, str):
+        return json.dumps(value)
+    return str(value)
+
+
+def _yaml_bash_permissions(allowed, denied=(), default_action='deny'):
+    """YAML block for an agent's bash permission mapping."""
+    lines = [f'    "*": {default_action}']
+    for command in allowed:
+        for pattern in _opencode_patterns(command):
+            lines.append(f'    {json.dumps(pattern)}: allow')
+    for command in denied:
+        for pattern in _opencode_patterns(command):
+            lines.append(f'    {json.dumps(pattern)}: deny')
+    return '\n'.join(lines)
+
+
+def _yaml_tools(tools):
+    """YAML block for an agent's tools mapping."""
+    lines = ['tools:']
+    for name, value in tools.items():
+        lines.append(f'  {name}: {_yaml_scalar(value)}')
+    return '\n'.join(lines) + '\n'
+
+
 def opencode_agent(name, description):
-    return (f'---\ndescription: {json.dumps(description)}\nmode: subagent\n'
-            'permission:\n  edit: deny\n  write: deny\n---\n\n'
-            f'Follow `agents/{name}.md` in this repository: read it first, '
-            'then apply\nits procedure, rules and output format exactly. '
-            'Read-only.\n')
+    """Stub agent file for agents defined under agents/*.md.
+
+    verifier and plan-review are read-only subagents: they get a restricted
+    tool set, explicit bash permissions, and edit/write denied.
+    """
+    model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
+    return (
+        '---\n'
+        f'description: {json.dumps(description)}\n'
+        'mode: subagent\n'
+        f'model: {json.dumps(model)}\n'
+        'temperature: 0.1\n'
+        f'{_yaml_tools(READONLY_TOOLS)}'
+        'permission:\n'
+        '  bash:\n'
+        f'{_yaml_bash_permissions(READONLY_ALLOWED_COMMANDS, (), "deny")}\n'
+        '  edit: deny\n'
+        '  write: deny\n'
+        '---\n\n'
+        f'Follow `agents/{name}.md` in this repository: read it first, '
+        'then apply\nits procedure, rules and output format exactly. '
+        'Read-only.\n')
 
 
 def _json(data):

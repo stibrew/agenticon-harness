@@ -1,2 +1,3 @@
 # columns from the 5th onwards are optional; rows are appended by the harness at session end
 session_id,started,ended,runtime,tokens-in,tokens-out,checkpoint-path,diff-to-previous-state,comments,new-outcome,path-to-skills-gained,human-interventions
+local-20261027T203807Z,,2026-10-27T20:38:07Z,other,,,42c18fa,,,Implemented self-contained opencode adapter in policy.py; tests pass and global config override verified.,,
