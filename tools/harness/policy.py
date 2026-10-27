@@ -31,8 +31,11 @@ ALLOWED_COMMANDS = (
 READONLY_ALLOWED_COMMANDS = (
     'rg *', 'grep *', 'find *', 'ls *', 'cat *', 'head *', 'tail *', 'wc *',
     'tree *', 'file *', 'stat *',
-    'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
-    'opencode run *')
+    'git status', 'git log *', 'git diff *', 'git show *', 'git branch *')
+# Shell metacharacters that defeat token-based allowlists. Denied in opencode
+# bash permissions because opencode has no PreToolUse hook to catch compound
+# commands the way Claude Code does.
+SHELL_META_PATTERNS = ('*;*', '*&&*', '*||*', '*|*', '*$(*', '*<(*')
 # Claude Code Edit rules; '/' is the repository root, '//' the filesystem.
 READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**',
                    '/lab_record/runs.csv', '/lab_record/builds.csv')
@@ -74,10 +77,18 @@ def _bash_rule(command):
 
 def _opencode_patterns(command):
     """opencode globs: `*` matches zero or more characters, so a bare
-    command and its argument form are two patterns."""
+    command and its argument form are two patterns.
+
+    Commands ending in ` *` return both the bare command and the with-args
+    form. When the base already contains a wildcard we preserve both the
+    exact-form and the trailing-wildcard form (e.g. `git * push` and
+    `git * push *`) instead of collapsing them into a single glob.
+    """
     if command.endswith(' *'):
         base = command[:-2]
-        return [base + '*'] if '*' in base else [base, base + ' *']
+        if '*' in base:
+            return [base, base + ' *']
+        return [base, base + ' *']
     if '*' in command:
         return [command if command.endswith('*') else command + '*']
     return [command, command + ' *']
@@ -154,7 +165,7 @@ def _build_agent():
         temperature=0.2,
         tools=PRIMARY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            ALLOWED_COMMANDS, DENIED_COMMANDS, 'ask')},
+            ALLOWED_COMMANDS, DENIED_COMMANDS + SHELL_META_PATTERNS, 'ask')},
         prompt='{file:../AGENTS.md}')
 
 
@@ -167,7 +178,7 @@ def _explore_agent():
         temperature=0.1,
         tools=READONLY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            READONLY_ALLOWED_COMMANDS, (), 'deny')})
+            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')})
 
 
 def _plan_agent():
@@ -179,7 +190,7 @@ def _plan_agent():
         temperature=0.2,
         tools=READONLY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            READONLY_ALLOWED_COMMANDS, (), 'deny')})
+            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')})
 
 
 def _critic_agent():
@@ -191,7 +202,7 @@ def _critic_agent():
         temperature=0.7,
         tools=READONLY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            READONLY_ALLOWED_COMMANDS, (), 'deny')},
+            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')},
         model=_opencode_model(OPENCODE_CRITIC_MODEL_ENV,
                               DEFAULT_OPENCODE_CRITIC_MODEL))
 
@@ -215,11 +226,16 @@ def claude_settings():
 
 
 def opencode_config():
-    """Complete opencode config: model, agents, providers and permissions.
+    """Complete opencode config: model, agents, and providers.
 
     Defining the full agent block locally prevents the global user config
     from leaking its own build/explore/plan/critic agents into harness
     sessions. Provider endpoints are read from env vars so they stay fluid.
+
+    Note: opencode merges project config over the global user config rather
+    than replacing it. Any global agents not redefined here, plus global
+    instructions/providers, still appear in the resolved config. True
+    isolation requires removing or renaming ~/.config/opencode/opencode.jsonc.
     """
     return {
         '$schema': 'https://opencode.ai/config.json',
@@ -233,8 +249,6 @@ def opencode_config():
             'critic': _critic_agent(),
         },
         'providers': _opencode_providers(),
-        'permission': {'bash': _bash_permission_dict(
-            ALLOWED_COMMANDS, DENIED_COMMANDS, 'ask')},
     }
 
 
@@ -288,7 +302,7 @@ def opencode_agent(name, description):
         f'{_yaml_tools(READONLY_TOOLS)}'
         'permission:\n'
         '  bash:\n'
-        f'{_yaml_bash_permissions(READONLY_ALLOWED_COMMANDS, (), "deny")}\n'
+        f'{_yaml_bash_permissions(READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, "deny")}\n'
         '  edit: deny\n'
         '  write: deny\n'
         '---\n\n'

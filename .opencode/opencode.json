@@ -104,11 +104,18 @@
           "su *": "deny",
           "git push": "deny",
           "git push *": "deny",
-          "git * push*": "deny",
+          "git * push": "deny",
+          "git * push *": "deny",
           "mpirun": "deny",
           "mpirun *": "deny",
           "mpiexec": "deny",
-          "mpiexec *": "deny"
+          "mpiexec *": "deny",
+          "*;*": "deny",
+          "*&&*": "deny",
+          "*||*": "deny",
+          "*|*": "deny",
+          "*$(*": "deny",
+          "*<(*": "deny"
         }
       },
       "prompt": "{file:../AGENTS.md}"
@@ -167,8 +174,12 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
-          "opencode run": "allow",
-          "opencode run *": "allow"
+          "*;*": "deny",
+          "*&&*": "deny",
+          "*||*": "deny",
+          "*|*": "deny",
+          "*$(*": "deny",
+          "*<(*": "deny"
         }
       }
     },
@@ -226,8 +237,12 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
-          "opencode run": "allow",
-          "opencode run *": "allow"
+          "*;*": "deny",
+          "*&&*": "deny",
+          "*||*": "deny",
+          "*|*": "deny",
+          "*$(*": "deny",
+          "*<(*": "deny"
         }
       }
     },
@@ -285,8 +300,12 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
-          "opencode run": "allow",
-          "opencode run *": "allow"
+          "*;*": "deny",
+          "*&&*": "deny",
+          "*||*": "deny",
+          "*|*": "deny",
+          "*$(*": "deny",
+          "*<(*": "deny"
         }
       },
       "model": "google/gemini-2.5-pro"
@@ -304,92 +323,6 @@
           "name": "kimi-k2.7-code"
         }
       }
-    }
-  },
-  "permission": {
-    "bash": {
-      "*": "ask",
-      "tools/bin/*": "allow",
-      "./tools/bin/*": "allow",
-      "git status": "allow",
-      "git status *": "allow",
-      "git diff": "allow",
-      "git diff *": "allow",
-      "git log": "allow",
-      "git log *": "allow",
-      "git show": "allow",
-      "git show *": "allow",
-      "git branch": "allow",
-      "git branch *": "allow",
-      "git rev-parse": "allow",
-      "git rev-parse *": "allow",
-      "git add": "allow",
-      "git add *": "allow",
-      "git commit": "allow",
-      "git commit *": "allow",
-      "git checkout": "allow",
-      "git checkout *": "allow",
-      "git switch": "allow",
-      "git switch *": "allow",
-      "git stash": "allow",
-      "git stash *": "allow",
-      "git fetch": "allow",
-      "git fetch *": "allow",
-      "git rm": "allow",
-      "git rm *": "allow",
-      "git remote": "allow",
-      "git remote *": "allow",
-      "git ls-files": "allow",
-      "git ls-files *": "allow",
-      "git ls-tree": "allow",
-      "git ls-tree *": "allow",
-      "git submodule status": "allow",
-      "git submodule status *": "allow",
-      "python3": "allow",
-      "python3 *": "allow",
-      "make": "allow",
-      "make *": "allow",
-      "ls": "allow",
-      "ls *": "allow",
-      "cat": "allow",
-      "cat *": "allow",
-      "head": "allow",
-      "head *": "allow",
-      "tail": "allow",
-      "tail *": "allow",
-      "wc": "allow",
-      "wc *": "allow",
-      "grep": "allow",
-      "grep *": "allow",
-      "find": "allow",
-      "find *": "allow",
-      "df": "allow",
-      "df *": "allow",
-      "free": "allow",
-      "free *": "allow",
-      "nproc": "allow",
-      "nproc *": "allow",
-      "nvidia-smi": "allow",
-      "nvidia-smi *": "allow",
-      "cuobjdump": "allow",
-      "cuobjdump *": "allow",
-      "ldd": "allow",
-      "ldd *": "allow",
-      "sudo": "deny",
-      "sudo *": "deny",
-      "doas": "deny",
-      "doas *": "deny",
-      "pkexec": "deny",
-      "pkexec *": "deny",
-      "su": "deny",
-      "su *": "deny",
-      "git push": "deny",
-      "git push *": "deny",
-      "git * push*": "deny",
-      "mpirun": "deny",
-      "mpirun *": "deny",
-      "mpiexec": "deny",
-      "mpiexec *": "deny"
     }
   }
 }

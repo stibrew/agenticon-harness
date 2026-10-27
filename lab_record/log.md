@@ -12,5 +12,7 @@ Changed tools/harness/policy.py to emit a self-contained .opencode/opencode.json
 Evidence: all 49 tests pass; opencode debug config shows model=sglang-curiosity/kimi-k2.7-code, default_agent=build, build prompt from AGENTS.md, critic model=google/gemini-2.5-pro, verifier read-only.
 [decision] Used deprecated `agent` key instead of modern `agents` because opencode deep-merges `agents` with the global `agent` block field-by-field, leaving the global build prompt in place. Using the same key as the global config achieves full agent replacement.
 
-## 2026-10-27T20:38Z [session] local-20261027T203807Z ended
-Implemented self-contained opencode adapter in policy.py; tests pass and global config override verified.
+## 2026-10-27T21:15Z [session] opencode adapter review fixes
+Fan out 4 model reviews (2x deepseek-v4.1-flash, 2x kimi-k2.7-code) on the harness changes. Synthesized findings and implemented: dropped redundant top-level permission block; removed `opencode run *` from read-only subagents; added shell-metacharacter deny globs (`*;*`, `*&&*`, `*||*`, `*|*`, `*$(*`, `*<(*`); fixed `_opencode_patterns('git * push *')` to emit both `git * push` and `git * push *`; documented residual global-config leakage in policy.py docstring; added tests for env-var overrides, shell-meta denies, pattern expansion, and stub YAML validity.
+Evidence: all 54 tests pass; opencode debug config shows no top-level permission, build prompt from AGENTS.md, shell meta patterns denied, git push and mpirun denied, read-only stubs without opencode run.
+[decision] Kept DEFAULT_OPENCODE_BASE_URL as `http://0.0.0.0:18080/v1` per user direction (item 1 not implemented); global providers/instructions still leak via deep merge, which is now documented.
