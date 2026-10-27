@@ -52,8 +52,12 @@ permission:
     "git show *": allow
     "git branch": allow
     "git branch *": allow
-    "opencode run": allow
-    "opencode run *": allow
+    "*;*": deny
+    "*&&*": deny
+    "*||*": deny
+    "*|*": deny
+    "*$(*": deny
+    "*<(*": deny
   edit: deny
   write: deny
 ---
