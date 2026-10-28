@@ -88,3 +88,12 @@ Evidence: python3 -m unittest discover -s tests -t . -> 99 tests OK, 3 skipped; 
 
 ## 2026-10-28T10:31Z [session] local-20261028T103117Z ended
 Hardened the harness against model-serving stalls: adapter request bounds and a subagent step limit, lock heartbeat and signal-safe bounded jobs, session heartbeat and reconcile, bounded transcript parse, honest job/spawn status, numpy-free CLI. 99 tests OK.
+
+## 2026-10-28T11:25Z [learned] opencode verifier stub could not run its own procedure
+Follow-up on the hardening. The opencode read-only subagent stubs (verifier, plan-review) allowed only rg/grep/find/ls/cat/head/tail/wc/tree/file/stat and git status|log|diff|show|branch. But agents/verifier.md step 2 requires `tools/bin/icon status` and `tools/bin/icon verify <RUN> --json`; under opencode the verifier therefore could not follow its own procedure and returned INCONCLUSIVE when the evidence was available (it did so this session). Claude Code subagents inherit the main allowlist, which includes tools/bin/*, so the gap was opencode-only.
+[decision] Added the read-only harness reads to READONLY_ALLOWED_COMMANDS: `tools/bin/icon status *` and `tools/bin/icon verify *` (and the ./tools/bin forms) plus `tools/bin/harness session status`. Job-launching commands (icon build/run/experiment, harness commit) stay out, so a read-only subagent still cannot take the machine lock or write.
+[decision] Corrected the earlier harness-feedback file: it wrongly said the stub "grants python3"; READONLY_ALLOWED_COMMANDS never contained python3. Renamed to opencode-verifier-stub-missing-icon-verify.md with the real diagnosis and both fix options.
+Evidence: tests/test_adapters.py gained test_readonly_agents_can_run_the_verifier_procedure and test_readonly_agents_cannot_launch_or_commit; full suite 101 tests OK, 3 skipped; sync --check clean.
+
+## 2026-10-28T10:53Z [session] local-20261028T105349Z ended
+Follow-up: opencode verifier/plan-review stubs now allow the read-only icon status/verify their procedure needs, build/run/commit stay denied, and the inaccurate verifier feedback file was corrected. 101 tests OK.

@@ -96,3 +96,15 @@ as a [deviation] before any file is changed.
       instead of the holder to `_run_command` (build children were not killed
       on a signal), and README needed the detach note. Verdict: APPROVED.
 - [x] Verification: full suite 99 tests OK, 3 skipped; sync --check clean.
+
+### Task 8: Let the opencode verifier stub run its own procedure (follow-up)
+- [x] Missing defect: the opencode verifier/plan-review stubs denied
+      `tools/bin/icon status` and `tools/bin/icon verify`, which agents/verifier.md
+      step 2 requires; the verifier returned INCONCLUSIVE this session for that
+      reason.
+- [x] Added the read-only harness reads to READONLY_ALLOWED_COMMANDS
+      (icon status/verify, ./tools/bin forms, harness session status); build,
+      run, experiment and commit stay denied.
+- [x] tests: verifier stub allows icon verify/status; build/run/commit absent.
+- [x] Corrected and renamed the inaccurate feedback file.
+- [x] Verification: full suite 101 tests OK, 3 skipped; sync --check clean.

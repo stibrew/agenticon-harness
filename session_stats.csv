@@ -2,3 +2,4 @@
 session_id,started,ended,runtime,tokens-in,tokens-out,checkpoint-path,diff-to-previous-state,comments,new-outcome,path-to-skills-gained,human-interventions
 local-20261027T203807Z,,2026-10-27T20:38:07Z,other,,,42c18fa,,,Implemented self-contained opencode adapter in policy.py; tests pass and global config override verified.,,
 local-20261028T103117Z,,2026-10-28T10:31:17Z,other,,,bd95fd7,+13/-8,,"Hardened the harness against model-serving stalls: adapter request bounds and a subagent step limit, lock heartbeat and signal-safe bounded jobs, session heartbeat and reconcile, bounded transcript parse, honest job/spawn status, numpy-free CLI. 99 tests OK.",,
+local-20261028T105349Z,,2026-10-28T10:53:49Z,other,,,5f4b35f,+13/-7,,"Follow-up: opencode verifier/plan-review stubs now allow the read-only icon status/verify their procedure needs, build/run/commit stay denied, and the inaccurate verifier feedback file was corrected. 101 tests OK.",,
