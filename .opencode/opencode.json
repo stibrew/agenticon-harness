@@ -350,12 +350,13 @@
       "steps": 50
     }
   },
-  "providers": {
+  "provider": {
     "sglang-curiosity": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "sglang-curiosity",
       "options": {
-        "baseURL": "http://0.0.0.0:18080/v1",
+        "baseURL": "http://host.docker.internal:18080/v1",
+        "apiKey": "{env:HARNESS_OPENCODE_API_KEY}",
         "timeout": 300000,
         "headerTimeout": 120000,
         "chunkTimeout": 120000
@@ -363,6 +364,25 @@
       "models": {
         "kimi-k2.7-code": {
           "name": "kimi-k2.7-code"
+        }
+      }
+    },
+    "sglang-leonardo": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "sglang-leonardo",
+      "options": {
+        "baseURL": "http://host.docker.internal:18081/v1",
+        "apiKey": "{env:HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY}",
+        "timeout": 300000,
+        "headerTimeout": 120000,
+        "chunkTimeout": 120000
+      },
+      "models": {
+        "glm-4.7": {
+          "name": "glm-4.7"
+        },
+        "qwen3.8-flash-next": {
+          "name": "qwen3.8-flash-next"
         }
       }
     }
