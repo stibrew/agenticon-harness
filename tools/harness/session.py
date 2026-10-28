@@ -33,6 +33,24 @@ def current(root):
     return util.read_json(session_file(root), {})
 
 
+def checkpoint_committed(root):
+    """The session's checkpoint commit hash, or '' if none yet.
+
+    The commit unit is the session (one checkpoint commit per session); the
+    hash is recorded so a second commit in the same session can be refused.
+    """
+    return current(root).get('checkpoint_commit', '')
+
+
+def mark_checkpoint(root, commit):
+    """Records the session's checkpoint commit."""
+    data = current(root)
+    if not data.get('id'):
+        return
+    data['checkpoint_commit'] = commit
+    util.write_json(session_file(root), data)
+
+
 def heartbeat(root):
     """Marks the current session as alive; called from the prompt/tool hooks."""
     data = current(root)
@@ -79,24 +97,24 @@ def context(root, session=None):
         harness_version = (root / 'VERSION').read_text().strip()
     except FileNotFoundError:
         harness_version = '?'
-    lines = [f"[harness] session {session.get('id', '?')} started "
+    lines = [f"[agenticon] session {session.get('id', '?')} started "
              f"{session.get('started', '?')}; harness {harness_version}"]
     try:
         solve = Solve.load(root)
         goal = solve.goal or '(goal not set in solve.json)'
-        lines.append(f'[harness] task "{solve.name}": {goal}')
-        lines.append(f'[harness] icon.source-dir: '
+        lines.append(f'[agenticon] task "{solve.name}": {goal}')
+        lines.append(f'[agenticon] icon.source-dir: '
                      f'{solve.icon_source_dir or "(not set)"}; build-dir: '
                      f'{solve.icon_env_dir or "(not set)"}')
     except HarnessError as e:
         solve = None
-        lines.append(f'[harness] {e}')
+        lines.append(f'[agenticon] {e}')
     strikes = guard.strike_count(root, session.get('id'))
     if guard.is_shutdown(root):
-        lines.append('[harness] SHUTDOWN flag is set: a human must run '
+        lines.append('[agenticon] SHUTDOWN flag is set: a human must run '
                      'tools/bin/harness guard reset before work continues.')
     elif strikes:
-        lines.append(f'[harness] sudo/push strikes this session: {strikes} '
+        lines.append(f'[agenticon] sudo/push strikes this session: {strikes} '
                      f'of {guard.STRIKE_LIMIT}')
     lines.append('--- lab_record/STATE.md ---')
     lines.append(_head(root / labrecord.STATE, STATE_LINES))
@@ -110,7 +128,7 @@ def context(root, session=None):
         lines.append(prior)
     if solve is not None:
         from harness import dod  # lazy: avoids a config import cycle
-        lines.append(f'[harness] {dod.summary(root)}')
+        lines.append(f'[agenticon] {dod.summary(root)}')
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')
@@ -121,7 +139,7 @@ def context(root, session=None):
             lines.append(icon.status_text(solve, runs=RUNS_SHOWN))
         except HarnessError as e:
             lines.append(str(e))
-    lines.append('[harness] end the session with: log.md [session] entry, '
+    lines.append('[agenticon] end the session with: log.md [session] entry, '
                  'rewrite STATE.md, tools/bin/harness session end --outcome '
                  '"...", tools/bin/harness commit -m "..." lab_record '
                  'session_stats.csv (AGENTS.md, Session protocol).')

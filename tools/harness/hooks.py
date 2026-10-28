@@ -15,7 +15,7 @@ from harness.config import ROOT, Solve, state_dir
 
 STOP_BLOCK_LIMIT = 3
 PROMPT_REMINDER = (
-    '[harness] Before acting: check skills/ for a relevant skill (git, '
+    '[agenticon] Before acting: check skills/ for a relevant skill (git, '
     'code-style, lab-record, icon-workflow, writing-style, '
     'root-cause-investigator, dialectic, backlog, learn, dead-end) and '
     'activate every relevant one with the Skill tool, then proceed. sudo and '
@@ -125,7 +125,7 @@ def stop(payload, root):
         labrecord.append_log(root, 'session', 'ended without the end ritual',
                              '; '.join(problems))
         return 0, '', ''
-    message = ('[harness] The session cannot end yet:\n- '
+    message = ('[agenticon] The session cannot end yet:\n- '
                + '\n- '.join(problems)
                + '\nDo, in order: 1) append a [session] entry to '
                'lab_record/log.md with evidence; 2) rewrite '

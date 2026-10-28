@@ -29,7 +29,7 @@ def main(argv):
         raise HarnessError(f"unknown job kind {job['kind']!r}")
     except HarnessError as e:
         icon.set_status(job_dir, 'failed', error=str(e))
-        print(f'[harness] {e}', file=sys.stderr)
+        print(f'[agenticon] {e}', file=sys.stderr)
         return 1
     except Exception:
         icon.set_status(job_dir, 'failed', error=traceback.format_exc())

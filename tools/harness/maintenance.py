@@ -363,12 +363,16 @@ def check_pixi_lock(root):
     return ''
 
 
-def init(root, upstream='', force=False):
+def init(root, force=False):
     """Turns a clone of the boilerplate into a fresh instance.
 
     A fresh clone has none of the instance files (solve.json, lab_record/,
     session_stats.csv): they are gitignored in the template. This creates
     them, so init is the only creator and a task session never has to.
+
+    No remote is configured here: the clone already has `origin` pointing at
+    the boilerplate, which is what `harness upgrade` fetches from. If `origin`
+    is later repointed at the user's own repository, upgrade takes `--url`.
     """
     root = Path(root)
     lab = root / 'lab_record'
@@ -410,12 +414,9 @@ def init(root, upstream='', force=False):
         if head:
             (root / UPSTREAM_FILE).write_text(
                 gitutil.git(root, 'rev-parse', 'HEAD').strip() + '\n')
-        if upstream and 'upstream' not in gitutil.git(
-                root, 'remote', check=False).split():
-            gitutil.git(root, 'remote', 'add', 'upstream', upstream)
     warning = check_pixi_lock(root)
     if warning:
-        print(f'[harness] warning: {warning}')
+        print(f'[agenticon] warning: {warning}')
 
 
 def blank_solve(path):
