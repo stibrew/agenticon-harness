@@ -39,9 +39,11 @@ class Heartbeat:
     session tell "still working" from "wedged".
     """
 
-    def __init__(self, lock, interval=HEARTBEAT_INTERVAL_S):
+    def __init__(self, lock, interval=None):
         self.lock = lock
-        self.interval = interval
+        # Resolve at construction so the interval can be tuned (tests) or
+        # changed without reimporting the module.
+        self.interval = HEARTBEAT_INTERVAL_S if interval is None else interval
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
@@ -505,14 +507,20 @@ def execute_run(solve, run_dir):
     t0 = time.time()
     rc = None
     error = ''
+    gate = {}
     try:
         set_status(run_dir, 'running', pid=os.getpid(), log=str(log),
                    gate='waiting for an idle machine' if job.get('gate', True)
                    else 'skipped')
+        # The heartbeat starts before the gate: the gate can wait for
+        # run-gate.timeout-s (default 1800 s) and the lock must stay fresh for
+        # that whole time, or another process reclaims it (lock.py) and starts
+        # a second job on the one GPU. It also keeps the lock truthful to
+        # `icon status` while the run waits.
+        heartbeat.start()
         gate = _gate(solve, job)
         set_status(run_dir, 'running', **gate)
         t0 = time.time()
-        heartbeat.start()
         sampler.start()
         load_sampler.start()
         timeout_s = _job_timeout(solve, 'run')
@@ -526,14 +534,36 @@ def execute_run(solve, run_dir):
     except HarnessError as e:
         error = str(e)
         rc = 1
+    except Exception as e:
+        # Anything before the job starts (set_status, _gate) must still be
+        # recorded, not propagated past the bookkeeping. The lock is released
+        # by the finally either way.
+        error = f'{type(e).__name__}: {e}'
+        rc = 1
     finally:
         heartbeat.stop()
         gpu = sampler.stop()
         load = load_sampler.stop() if load_sampler.started else {}
         _restore_signal_handlers(previous)
         lk.release(owner)
+    try:
+        return _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error)
+    except Exception as e:
+        # The lock is already released; a failure here must not lose the run
+        # silently. Record it as failed and re-raise for the runner to log.
+        try:
+            set_status(run_dir, 'failed',
+                       error=f'bookkeeping failed after the job: {e!r}')
+        except Exception:
+            pass
+        raise
+
+
+def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
+    """Writes summary.json, status.json and the runs.csv row; returns rc."""
+    log = run_dir / 'run.log'
     wall = round(time.time() - t0, 1)
-    text = log.read_text(errors='replace')
+    text = log.read_text(errors='replace') if log.exists() else ''
     metrics = timers.atmosphere_metrics(text)
     if metrics['timer_total_s'] is None:
         metrics = _metrics_from_other_logs(Path(job['exp_root'])) or metrics

@@ -237,5 +237,95 @@ class JobStatusTest(unittest.TestCase):
         self.assertEqual(icon.job_status(self.job)['state'], 'finished')
 
 
+class ExecuteRunTest(unittest.TestCase):
+    """execute_run must keep the lock fresh through the gate and must record
+    the run even when the gate itself fails."""
+
+    def setUp(self):
+        self.root = support.make_root(solve={
+            'name': 't', 'icon': {}, 'git': {},
+            'run-gate': {'enabled': True}})
+        self.run_dir = self.root / 'lab_record' / 'runs' / 'r1'
+        self.run_dir.mkdir(parents=True)
+        (self.run_dir / 'run.log').write_text('Script run successfully: OK\n')
+        (self.run_dir / 'job.json').write_text(json.dumps({
+            'kind': 'run', 'run_id': 'r1', 'exp_id': 'exp',
+            'change': 'baseline', 'previous_run': '', 'git_commit': 'abc',
+            'source_dirty': 'no', 'sim_start': 't', 'time_step_s': 10,
+            'simulated_s': 100, 'sample_interval': 0.05,
+            'scripts_dir': str(self.run_dir), 'run_start': '/bin/true',
+            'pre_script': '', 'exp_root': str(self.run_dir), 'build': {},
+            'gate': True, 'dataset': '', 'notes': ''}))
+        self.solve = Solve.load(self.root)
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def _no_command(self, cmd, fh, cwd, timeout_s, on_signal, env=None):
+        return 0
+
+    def test_gate_wait_keeps_the_lock_fresh(self):
+        # A gate that outlives the stale threshold must not let the lock be
+        # reclaimed: the heartbeat runs through the wait. Production values are
+        # heartbeat 15 s / stale 900 s; both are scaled down here.
+        real_gate = icon._gate
+        real_interval = icon.HEARTBEAT_INTERVAL_S
+        icon.HEARTBEAT_INTERVAL_S = 0.05
+        seen = {}
+
+        def slow_gate(solve, job):
+            # While gated, the lock the run holds must still look held, even at
+            # a stale threshold far below the gate wait.
+            lk = icon.lock(solve)
+            time.sleep(0.4)
+            seen['held'] = Lock(lk.path, stale_after_s=0.2).status()
+            return {'gate': 'idle', 'gate_wait_s': 0, 'load_start': 0.0,
+                    'gpu_start_pct': 0}
+
+        icon._gate = slow_gate
+        real_run = icon._run_command
+        icon._run_command = self._no_command
+        try:
+            icon.execute_run(self.solve, self.run_dir)
+        finally:
+            icon._gate = real_gate
+            icon._run_command = real_run
+            icon.HEARTBEAT_INTERVAL_S = real_interval
+        self.assertIsNotNone(seen.get('held'))
+        self.assertEqual(seen['held']['owner'], 'run:r1')
+
+    def test_raising_gate_still_records_the_run(self):
+        def boom(solve, job):
+            raise icon.HarnessError('gate exploded')
+
+        real_gate = icon._gate
+        icon._gate = boom
+        try:
+            rc = icon.execute_run(self.solve, self.run_dir)
+        finally:
+            icon._gate = real_gate
+        self.assertEqual(rc, 1)
+        summary = json.loads((self.run_dir / 'summary.json').read_text())
+        self.assertEqual(summary['status'], 'failed')
+        self.assertIn('gate exploded', summary['error'])
+        rows = (self.root / 'lab_record' / 'runs.csv').read_text()
+        self.assertIn('r1', rows)
+
+    def test_pre_gate_error_still_records_the_run(self):
+        # A non-HarnessError before the job starts must not lose the run.
+        def boom(solve, job):
+            raise OSError('no disk')
+
+        real_gate = icon._gate
+        icon._gate = boom
+        try:
+            rc = icon.execute_run(self.solve, self.run_dir)
+        finally:
+            icon._gate = real_gate
+        self.assertEqual(rc, 1)
+        rows = (self.root / 'lab_record' / 'runs.csv').read_text()
+        self.assertIn('r1', rows)
+
+
 if __name__ == '__main__':
     unittest.main()
