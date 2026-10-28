@@ -76,7 +76,9 @@ Two kinds of file live here, and they are not the same:
 4. **Never clone ICON.** `icon.source-dir` in `solve.json` is the checkout to
    use. If it is empty or not a checkout, stop and ask.
 5. **Commit, never push.** Identity from `solve.json` `git`, through
-   `tools/bin/harness commit`. See the `git` skill.
+   `tools/bin/harness commit`. The commit unit is the session: one checkpoint
+   commit per session in the harness repo, except the free `--repo icon` commit
+   before a run. See the `git` skill.
 6. **Respect the budget** in `solve.json` `allowed-scope.budget`. When it is
    reached, write the state and stop.
 7. **Claims need evidence.** "The run works" means a run id, `icon verify`
@@ -114,7 +116,8 @@ this):
    `--emit-artifact` writes the session artifact (lab record, deliverables,
    `provenance.json`) to `solve.json` `output.target-repo`; use it when the
    run should be persistable next to the implementation repo.
-5. ICON changes are committed in the ICON checkout on branch `agent/<name>`.
+5. ICON changes are committed in the ICON checkout on the branch named by
+   `solve.json` `icon.branch` (no prefix; the harness never invents a branch).
    The template repository is not committed by a task session: `lab_record/`,
    `solve.json` and `session_stats.csv` are gitignored there. The session's
    record is emitted as an artifact (step 4) for the user to persist in the
@@ -156,7 +159,7 @@ is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |
 | `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init` | The definition-of-done checklist; `session end --task-complete` refuses while any box is unticked. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
@@ -166,7 +169,7 @@ is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
 | `harness upgrade [--url URL]` | Fetch the boilerplate and replace its paths in this instance (one commit, no merge). |
 | `harness sync [--check]` | Regenerate the runtime adapters from `tools/harness/policy.py` (boilerplate maintenance). |
 | `harness harvest SOURCE ...` | Collect instance feedback into plan tasks (boilerplate maintenance). |
-| `harness init [--upstream URL]` | Turn a fresh clone into an instance. |
+| `harness init` | Turn a fresh clone into an instance (creates the gitignored instance files). |
 
 Run them as `tools/bin/icon <command>` and `tools/bin/harness <command>`;
 each has `--help`.
