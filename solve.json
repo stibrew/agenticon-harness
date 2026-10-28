@@ -1,0 +1,54 @@
+{
+    "entry-point": "manual",
+    "entry-url": "",
+    "name": "sdpd-tune",
+    "goal": "The fastest configuration of cpl_r2b4_gb10 found on this machine is delivered with a reproduced throughput (SDPD) and outputs within tolerance of the baseline.",
+    "background": "cpl_r2b4_gb10 is the coupled AES R2B4 atmosphere / R2B4 ocean experiment: one atmosphere rank on the GPU, 16 ocean ranks on the CPU, three simulated hours from 2014-01-20. It has been built and run once by hand with NVHPC 25.9; nobody has tuned it. The rank split, both nproma values and the unified-memory build flag are still at their first working values.",
+    "description": "Raise the throughput (sdpd_total) of cpl_r2b4_gb10 over three simulated hours as far as you can by changing only: the number of ocean ranks, DEFAULT_OCEAN_NPROMA, DEFAULT_ATMO_NPROMA, and the unified-memory build flag (icon build --new --unified-mem, a second member of the build series). First build the baseline and run the unmodified experiment twice to measure how much two identical runs differ; set the baseline and its tolerance from that pair. Then try configurations one change at a time, verify every run against the baseline, and confirm the best one with a repeat run. Deliver the best configuration and a table of every run, including the ones that failed or were rejected. Push the result when done.",
+    "hints": "A longer atmosphere time step (ATMO_TIME_STEP) is faster. A one-hour run (FINAL_DATE=2014-01-20T01:00:00 with INTERVAL=PT1H) is enough for a quick comparison and saves GPU time. The ocean rank count and nproma values are in tools/build_and_run_icon/gb10-hybrid/mkexp/environments/gb10_hybrid.config; most keys can also be passed to icon experiment as KEY=VALUE. The traps in tools/build_and_run_icon/gb10-hybrid/README.md are worth reading before the first build.",
+    "references": [
+        "tools/build_and_run_icon/gb10-hybrid/README.md",
+        "tools/build_and_run_icon/gb10-hybrid/cpl_r2b4_gb10.config",
+        "tools/build_and_run_icon/gb10-hybrid/mkexp/environments/gb10_hybrid.config",
+        "skills/icon-workflow/SKILL.md"
+    ],
+    "definition-of-done": [
+        "Two runs of the unmodified cpl_r2b4_gb10 from the baseline build both pass icon verify; the first is stored with icon verify --set-baseline, with rtol set to 10 times the largest relative difference between the two runs. Both run ids, the measured difference and the chosen rtol and atol are in lab_record/log.md.",
+        "At least 6 further runs are registered in lab_record/runs.csv, each launched with --change and each with its icon verify --baseline result in lab_record/log.md. Together they cover at least 3 ocean rank counts, 2 values of DEFAULT_OCEAN_NPROMA, 2 values of DEFAULT_ATMO_NPROMA, and one run from a unified-memory build.",
+        "workspace/output/best.md names the delivered configuration (build series member, every changed key and its value) and two run ids for it. Both runs pass icon verify --baseline, simulate 2014-01-20T00:00 to 03:00, and their sdpd_total values differ by less than 3 percent.",
+        "The delivered configuration has a higher sdpd_total than both baseline runs, or workspace/output/best.md states that no tested configuration beat the baseline and lists the run ids that show it.",
+        "workspace/output/runs.md has one row per run in lab_record/runs.csv: run id, build, change, sdpd_total, sdpd_integrate, GPU busy fraction, icon verify result. Failed, aborted and rejected runs are included with the reason.",
+        "No run cited in workspace/output/best.md has source_dirty=yes in lab_record/runs.csv."
+    ],
+    "allowed-scope": {
+        "write": [
+            "tools/build_and_run_icon/gb10-hybrid/cpl_r2b4_gb10.config",
+            "tools/build_and_run_icon/gb10-hybrid/mkexp/"
+        ],
+        "read-only": [
+            "workspace/repo/icon",
+            "/pool"
+        ],
+        "budget": {
+            "sessions": 6,
+            "gpu-hours": 6
+        }
+    },
+    "icon": {
+        "source-dir": "./workspace/repo/icon",
+        "build-dir": "./workspace/runtime/build/{series}",
+        "branch": "",
+        "experiment": "cpl_r2b4_gb10"
+    },
+    "git": {
+        "user-name": "stibrew",
+        "user-email": ""
+    },
+    "tmp": {
+        "path": "./workspace/tmp",
+        "persist": "no"
+    },
+    "run": {
+        "path": "./lab_record/"
+    }
+}

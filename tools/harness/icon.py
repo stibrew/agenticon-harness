@@ -1,0 +1,751 @@
+"""ICON build, experiment generation, runs and status on the GB10 scripts.
+
+Builds and runs are jobs: a directory with job.json, status.json and a log.
+A job runs in a detached process (harness.runner) so that it outlives the
+agent session that started it.
+"""
+import getpass
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from harness import (HarnessError, gitutil, machine, mkexp, registry, timers,
+                     util)
+from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
+from harness.gpu import GpuSampler
+from harness.lock import Lock
+from verification import logcheck
+
+BUILD_COLUMNS = ['build_id', 'recorded_utc', 'step', 'git_commit',
+                 'source_dirty', 'branch', 'env_dir', 'duration_s', 'status',
+                 'log']
+SPAWN_WAIT_S = 15
+# Build steps that (re)link the executable of a build kind.
+STEP_KINDS = {'all': ('cpu', 'gpu'), 'cpu': ('cpu',), 'gpu': ('gpu',)}
+OUTPUT_GLOBS = ('outdata/*.zarr', 'outdata/*.nc', 'outdata/**/*.nc',
+                'work/*.nc')
+# How often a running job proves it is alive by touching the machine lock.
+HEARTBEAT_INTERVAL_S = 15.0
+
+
+class Heartbeat:
+    """Touches the machine lock while a job runs, until stopped.
+
+    A job that hangs keeps its pid alive; the heartbeat is what lets a later
+    session tell "still working" from "wedged".
+    """
+
+    def __init__(self, lock, interval=None):
+        self.lock = lock
+        # Resolve at construction so the interval can be tuned (tests) or
+        # changed without reimporting the module.
+        self.interval = HEARTBEAT_INTERVAL_S if interval is None else interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _loop(self):
+        while not self._stop.is_set():
+            self.lock.heartbeat()
+            self._stop.wait(self.interval)
+
+    def start(self):
+        self.lock.heartbeat()
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=self.interval + 5)
+
+
+def _job_timeout(solve, kind):
+    """Wall-clock limit for a job in seconds, or None.
+
+    solve.json <kind>.timeout-s (0 or absent disables). A hung ICON run or
+    build must not hold the machine lock forever.
+    """
+    value = solve.get(kind, 'timeout-s')
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
+
+
+def _run_command(cmd, log_fh, cwd, timeout_s, on_signal, env=None):
+    """Runs cmd in its own process group, bounded by timeout_s.
+
+    Returns the exit code. On timeout the whole process group is killed and a
+    non-zero code is returned so the job is recorded failed. SIGTERM/SIGINT
+    while waiting kill the group (the handler reads the live proc from
+    on_signal) and release the lock before the process exits.
+    """
+    proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT,
+                            cwd=cwd, env=env, start_new_session=True)
+    if on_signal is not None:
+        on_signal['proc'] = proc
+    try:
+        return proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        raise HarnessError(f'job timed out after {timeout_s:.0f}s: '
+                           f'{" ".join(map(str, cmd))}')
+    except BaseException:
+        _kill_group(proc)
+        raise
+    finally:
+        if on_signal is not None:
+            on_signal.pop('proc', None)
+
+
+# How long a killed job's process group gets to exit on SIGTERM before
+# SIGKILL. Short: the group is already being torn down and the machine lock
+# must be released promptly.
+KILL_GRACE_S = 10.0
+
+
+def _kill_group(proc, grace=KILL_GRACE_S):
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _install_signal_handlers(lock, owner, proc_holder, heartbeat=None):
+    """Releases the lock and exits on SIGTERM/SIGINT.
+
+    Python runs a signal handler only between bytecodes, so a handler cannot
+    rely on a clean exception unwinding through subprocess.wait. It kills the
+    child group (from proc_holder), stops the heartbeat, releases the lock
+    itself, then exits. Releasing here as well as in the caller's finally is
+    harmless: release is idempotent.
+    """
+    def handler(signum, _frame):
+        proc = proc_holder.get('proc')
+        if proc is not None:
+            _kill_group(proc)
+        if heartbeat is not None:
+            heartbeat.stop()
+        lock.release(owner)
+        raise SystemExit(128 + signum)
+    previous = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        previous[sig] = signal.getsignal(sig)
+        signal.signal(sig, handler)
+    return previous
+
+
+def _restore_signal_handlers(previous):
+    for sig, old in previous.items():
+        signal.signal(sig, old)
+
+
+
+def lock(solve):
+    return Lock(state_dir(solve.root) / 'lock')
+
+
+def source_state(src):
+    return {'git_commit': gitutil.head(src),
+            'source_dirty': 'yes' if gitutil.is_dirty(src) else 'no',
+            'branch': gitutil.current_branch(src)}
+
+
+def _check_branch(solve, state):
+    wanted = solve.icon_branch
+    if wanted and state['branch'] != wanted:
+        print(f"[harness] warning: ICON checkout is on '{state['branch']}', "
+              f"solve.json names '{wanted}'", file=sys.stderr)
+
+
+def set_status(job_dir, state, **extra):
+    data = util.read_json(job_dir / 'status.json', {})
+    data.update({'state': state, 'updated': util.utc_now()}, **extra)
+    util.write_json(job_dir / 'status.json', data)
+
+
+def _process_group_alive(pid):
+    """True if a live process still belongs to pid's process group.
+
+    The runner is started with start_new_session=True, so its pid is the
+    process-group id of the job. A runner whose own pid is gone but whose
+    group lives on (an orphaned mpirun/icon) is not a lost job.
+    """
+    if not pid:
+        return False
+    try:
+        pgid = os.getpgid(int(pid))
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+        except OSError:
+            continue
+        rest = stat.rsplit(')', 1)[1].split()
+        if len(rest) >= 3 and int(rest[2]) == pgid:
+            return True
+    return False
+
+
+def job_status(job_dir, lock_holder=None):
+    data = util.read_json(job_dir / 'status.json', {})
+    if data.get('state') != 'running':
+        return data
+    pid = data.get('pid')
+    if util.pid_alive(pid):
+        return data
+    # The recorded pid is gone. If the machine lock is still held by this
+    # job's owner, or the process group lives on, the job is not lost.
+    owner = Path(job_dir).name
+    if lock_holder and owner in str(lock_holder.get('owner', '')):
+        return data
+    if _process_group_alive(pid):
+        return data
+    data['state'] = 'stale'
+    return data
+
+
+# --- build -----------------------------------------------------------------
+
+def env_dir_for(solve, name=''):
+    return solve.env_dir_named(name) if name else solve.icon_env_dir
+
+
+def prepare_build(solve, step='all', jobs=None, unified_mem=False,
+                  gpu_target='', skip_hiopy=False, skip_source=False,
+                  env_dir=None):
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    state = source_state(src)
+    _check_branch(solve, state)
+    build_id = f'build-{util.stamp()}'
+    job_dir = solve.builds_dir / build_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    env = {'ICON_SRC': str(src), 'ICON_ENV_DIR': str(env_dir)}
+    if jobs:
+        env['BUILD_JOBS'] = str(jobs)
+    if unified_mem:
+        env['UNIFIED_MEM'] = '1'
+    if gpu_target:
+        env['GPU_TARGET'] = gpu_target
+    if skip_hiopy:
+        env['SKIP_HIOPY'] = '1'
+    if skip_source:
+        env['SKIP_SOURCE'] = '1'
+    job = {'kind': 'build', 'id': build_id, 'step': step, 'env': env,
+           'cwd': str(src), 'env_dir': str(env_dir),
+           'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
+           'created': util.utc_now(), **state}
+    if state['source_dirty'] == 'yes':
+        (job_dir / 'source.diff').write_text(gitutil.diff(src))
+    util.write_json(job_dir / 'job.json', job)
+    return job_dir, job
+
+
+def execute_build(solve, job_dir):
+    job = util.read_json(job_dir / 'job.json')
+    lk = lock(solve)
+    owner = f"build:{job['id']}"
+    lk.acquire(owner)
+    log = job_dir / 'build.log'
+    heartbeat = Heartbeat(lk)
+    holder = {}
+    previous = _install_signal_handlers(lk, owner, holder, heartbeat)
+    t0 = time.time()
+    rc = 1
+    error = ''
+    try:
+        set_status(job_dir, 'running', pid=os.getpid(), log=str(log))
+        heartbeat.start()
+        with open(log, 'w') as f:
+            rc = _run_command(job['cmd'], f, job['cwd'],
+                              _job_timeout(solve, 'build'), holder,
+                              env={**os.environ, **job['env']})
+    except HarnessError as e:
+        error = str(e)
+        rc = 1
+    finally:
+        heartbeat.stop()
+        _restore_signal_handlers(previous)
+        lk.release(owner)
+    duration = round(time.time() - t0)
+    status = 'finished' if rc == 0 else 'failed'
+    extra = {'rc': rc, 'duration_s': duration}
+    if error:
+        extra['error'] = error
+    set_status(job_dir, status, **extra)
+    registry.ensure_header(solve.builds_registry, BUILD_COLUMNS)
+    registry.append(solve.builds_registry, {
+        'build_id': job['id'], 'recorded_utc': util.utc_now(),
+        'step': job['step'], 'git_commit': job['git_commit'],
+        'source_dirty': job['source_dirty'], 'branch': job['branch'],
+        'env_dir': job['env_dir'], 'duration_s': duration, 'status': status,
+        'log': str(log)})
+    if rc == 0:
+        _stamp_builds(job_dir, job)
+    return rc
+
+
+def stamp_path(env_dir, kind):
+    return Path(env_dir) / 'harness' / f'build-{kind}.json'
+
+
+def _stamp_builds(job_dir, job):
+    """Records which source and flags each rebuilt executable comes from.
+
+    Runs take their provenance from this stamp, not from the checkout: with
+    --env an older member's binary runs while another commit is checked out
+    (icon-land-port: runs ...20261015T134156Z ff. recorded 12ff504, binary
+    d9f6e26).
+    """
+    diff = job_dir / 'source.diff'
+    for kind in STEP_KINDS.get(job['step'], ()):
+        build = mkexp.find_build(job['env_dir'], kind)
+        if build is None or not (build / 'bin' / 'icon').is_file():
+            continue
+        util.write_json(stamp_path(job['env_dir'], kind), {
+            'build_id': job['id'], 'kind': kind, 'build_dir': str(build),
+            'git_commit': job['git_commit'],
+            'source_dirty': job['source_dirty'], 'branch': job['branch'],
+            'source_diff': str(diff) if diff.is_file() else '',
+            'flags': machine.build_flags(build), 'stamped': util.utc_now()})
+
+
+def build_stamp(env_dir, kind):
+    return util.read_json(stamp_path(env_dir, kind), {}) if kind else {}
+
+
+# --- experiment ------------------------------------------------------------
+
+def resolve_config(solve, config=None):
+    """A config name or path -> the mkexp config file."""
+    name = config or solve.icon_experiment
+    if not name:
+        raise HarnessError('no experiment given and solve.json '
+                           'icon.experiment is empty')
+    path = Path(name)
+    if path.is_file():
+        return path.resolve()
+    src = solve.icon_source_dir
+    candidates = [GB10_DIR / f'{name}.config', GB10_DIR / name]
+    if src:
+        candidates += [src / 'config' / 'docker' / 'gb10' / f'{name}.config']
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    raise HarnessError(f'experiment config {name!r} not found; looked in '
+                       f'{GB10_DIR} and the ICON tree')
+
+
+def generate_experiment(solve, config=None, overrides=(), build='gpu',
+                        env_dir=None):
+    """Runs mkexp for the config against this build; returns (exp_id, scripts)."""
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    cfg_path = resolve_config(solve, config)
+    build_dir = mkexp.find_build(env_dir, build)
+    if build_dir is None:
+        raise HarnessError(f'no {build} build under {env_dir}/build_dir; '
+                           'run icon build first')
+    setup = build_dir / 'run' / 'SETUP.config'
+    if not setup.is_file():
+        raise HarnessError(f'{setup} missing; that build was never configured')
+    setup_src = Path(mkexp.setup_value(setup, 'abs_top_srcdir') or src)
+    mkexp_bin = setup_src / 'utils' / 'mkexp' / 'mkexp'
+    if not os.access(mkexp_bin, os.X_OK):
+        raise HarnessError(f'{mkexp_bin} missing: the ICON tree needs '
+                           '`git submodule update --init utils/mkexp`')
+    overlay = env_dir / 'harness'
+    cfg = mkexp.prepare_config(cfg_path, env_dir, overlay)
+    mkexp.prepare_environment(GB10_DIR, overlay, GB10_DIR / 'mpmd-launch.sh')
+    ov = mkexp.parse_overrides(overrides)
+    exp = mkexp.exp_id(cfg, ov)
+    default_env = (src / 'experiments').resolve()
+    if env_dir.resolve() != default_env and 'MODEL_ROOT' not in ov:
+        ov['MODEL_ROOT'] = str(env_dir / exp)
+    env = {**os.environ,
+           'USER': os.environ.get('USER') or getpass.getuser(),
+           'MKEXP_PATH': f"{overlay}:{GB10_DIR}:{build_dir / 'run'}"}
+    cmd = [str(mkexp_bin), str(cfg)] + [f'{k}={v}' for k, v in ov.items()]
+    print('+ ' + ' '.join(cmd))
+    result = subprocess.run(cmd, cwd=build_dir / 'run', env=env,
+                            capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode:
+        raise HarnessError(f'mkexp failed with exit code {result.returncode}')
+    scripts = _find_scripts(exp, [env_dir / exp, env_dir / exp / exp,
+                                  src / 'experiments' / exp])
+    values = {**mkexp.top_level_values(cfg), **ov,
+              'scripts_dir': str(scripts) if scripts else '',
+              'config': str(cfg), 'build_kind': build,
+              'generated': util.utc_now()}
+    util.write_json(overlay / f'{exp}.values.json', values)
+    if scripts is None:
+        raise HarnessError(f'mkexp ran but {exp}.run_start was not found '
+                           f'under {env_dir}; check its output above')
+    return exp, scripts
+
+
+def _find_scripts(exp, roots):
+    found = [r / 'scripts' for r in roots
+             if (r / 'scripts' / f'{exp}.run_start').is_file()]
+    if not found:
+        return None
+    return max(found, key=lambda p: (p / f'{exp}.run_start').stat().st_mtime)
+
+
+def experiment_values(solve, exp, env_dir=None):
+    env_dir = env_dir or solve.icon_env_dir
+    return util.read_json(env_dir / 'harness' / f'{exp}.values.json', {})
+
+
+# --- run -------------------------------------------------------------------
+
+def prepare_run(solve, exp, change, previous='', notes='', pre=False,
+                sample_interval=2.0, env_dir=None, gate=None):
+    src = solve.require_icon()
+    env_dir = env_dir or solve.icon_env_dir
+    values = experiment_values(solve, exp, env_dir)
+    scripts = Path(values.get('scripts_dir') or env_dir / exp / 'scripts')
+    run_start = scripts / f'{exp}.run_start'
+    if not run_start.is_file():
+        raise HarnessError(f'{run_start} not found; run icon experiment '
+                           f'{exp} first')
+    state, build = _run_provenance(src, env_dir, values.get('build_kind'))
+    _check_branch(solve, state)
+    run_id = registry.new_run_id(solve.get('name') or exp)
+    run_dir = solve.runs_dir / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    previous = previous or registry.last_run_id(solve.registry)
+    time_step = _try(mkexp.duration_seconds, values.get('ATMO_TIME_STEP', ''))
+    simulated = mkexp.simulated_seconds(values)
+    job = {'kind': 'run', 'run_id': run_id, 'exp_id': exp, 'change': change,
+           'previous_run': previous, 'notes': notes, **state,
+           'scripts_dir': str(scripts), 'run_start': str(run_start),
+           'pre_script': str(scripts / f'{exp}.pre') if pre else '',
+           'exp_root': str(scripts.parent), 'env_dir': str(env_dir),
+           'sim_start': values.get('INITIAL_DATE', ''),
+           'time_step_s': time_step, 'simulated_s': simulated,
+           'dataset': _dataset(values), 'sample_interval': sample_interval,
+           'build': build,
+           'gate': solve.run_gate['enabled'] if gate is None else gate,
+           'created': util.utc_now()}
+    if build.get('source_diff') and Path(build['source_diff']).is_file():
+        (run_dir / 'source.diff').write_text(
+            Path(build['source_diff']).read_text())
+    elif state['source_dirty'] == 'yes' and not build:
+        (run_dir / 'source.diff').write_text(gitutil.diff(src))
+    util.write_json(run_dir / 'job.json', job)
+    return run_dir, job
+
+
+def _run_provenance(src, env_dir, kind):
+    """(commit state, build record) of the executable the run will use."""
+    checkout = source_state(src)
+    stamp = build_stamp(env_dir, kind)
+    if not stamp:
+        print(f'[harness] warning: no build stamp for {kind or "this"} build '
+              f'in {env_dir}; provenance taken from the checkout. Rebuild, '
+              'or regenerate the experiment with icon experiment, to record '
+              'the executable\'s source.', file=sys.stderr)
+        return checkout, {}
+    if stamp['git_commit'] != checkout['git_commit']:
+        print(f"[harness] note: the {kind} executable is from "
+              f"{stamp['git_commit']}, the checkout is at "
+              f"{checkout['git_commit']}; the run is recorded as "
+              f"{stamp['git_commit']}", file=sys.stderr)
+    state = {k: stamp[k] for k in ('git_commit', 'source_dirty', 'branch')}
+    build = {k: stamp.get(k) for k in ('build_id', 'kind', 'flags',
+                                       'source_diff')}
+    return state, {**build, 'checkout_commit': checkout['git_commit']}
+
+
+def _try(func, value):
+    try:
+        return func(value)
+    except ValueError:
+        return None
+
+
+def _dataset(values):
+    atm = values.get('ATMO_GRID_TYPE', '')
+    oce = values.get('OCEAN_GRID_TYPE', '')
+    return f'atm:{atm}/oce:{oce}' if atm or oce else ''
+
+
+def execute_run(solve, run_dir):
+    job = util.read_json(run_dir / 'job.json')
+    log = run_dir / 'run.log'
+    lk = lock(solve)
+    owner = f"run:{job['run_id']}"
+    lk.acquire(owner)
+    sampler = GpuSampler(job.get('sample_interval', 2.0),
+                         run_dir / 'gpu_samples.csv')
+    load_sampler = machine.LoadSampler(job.get('sample_interval', 2.0))
+    heartbeat = Heartbeat(lk)
+    holder = {}
+    previous = _install_signal_handlers(lk, owner, holder, heartbeat)
+    t0 = time.time()
+    rc = None
+    error = ''
+    gate = {}
+    try:
+        set_status(run_dir, 'running', pid=os.getpid(), log=str(log),
+                   gate='waiting for an idle machine' if job.get('gate', True)
+                   else 'skipped')
+        # The heartbeat starts before the gate: the gate can wait for
+        # run-gate.timeout-s (default 1800 s) and the lock must stay fresh for
+        # that whole time, or another process reclaims it (lock.py) and starts
+        # a second job on the one GPU. It also keeps the lock truthful to
+        # `icon status` while the run waits.
+        heartbeat.start()
+        gate = _gate(solve, job)
+        set_status(run_dir, 'running', **gate)
+        t0 = time.time()
+        sampler.start()
+        load_sampler.start()
+        timeout_s = _job_timeout(solve, 'run')
+        with open(log, 'w') as f:
+            if job.get('pre_script'):
+                rc = _run_command([job['pre_script'], '--destructive'], f,
+                                  job['scripts_dir'], timeout_s, holder)
+            if not rc:
+                rc = _run_command([job['run_start']], f, job['scripts_dir'],
+                                  timeout_s, holder)
+    except HarnessError as e:
+        error = str(e)
+        rc = 1
+    except Exception as e:
+        # Anything before the job starts (set_status, _gate) must still be
+        # recorded, not propagated past the bookkeeping. The lock is released
+        # by the finally either way.
+        error = f'{type(e).__name__}: {e}'
+        rc = 1
+    finally:
+        heartbeat.stop()
+        gpu = sampler.stop()
+        load = load_sampler.stop() if load_sampler.started else {}
+        _restore_signal_handlers(previous)
+        lk.release(owner)
+    try:
+        return _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error)
+    except Exception as e:
+        # The lock is already released; a failure here must not lose the run
+        # silently. Record it as failed and re-raise for the runner to log.
+        try:
+            set_status(run_dir, 'failed',
+                       error=f'bookkeeping failed after the job: {e!r}')
+        except Exception:
+            pass
+        raise
+
+
+def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
+    """Writes summary.json, status.json and the runs.csv row; returns rc."""
+    log = run_dir / 'run.log'
+    wall = round(time.time() - t0, 1)
+    text = log.read_text(errors='replace') if log.exists() else ''
+    metrics = timers.atmosphere_metrics(text)
+    if metrics['timer_total_s'] is None:
+        metrics = _metrics_from_other_logs(Path(job['exp_root'])) or metrics
+    checks = logcheck.check_text(text)
+    status = 'finished' if rc == 0 and not checks['aborted'] else 'failed'
+    summary = {'run_id': job['run_id'], 'exp_id': job['exp_id'],
+               'status': status, 'rc': rc, 'wall_s': wall, **metrics, **gpu,
+               **checks, **gate, **load,
+               'error': error,
+               'output': _find_output(Path(job['exp_root'])),
+               'simulated_s': job.get('simulated_s'),
+               'time_step_s': job.get('time_step_s'),
+               'sdpd_total': _sdpd(job.get('simulated_s'),
+                                   metrics['timer_total_s']),
+               'sdpd_integrate': _sdpd(job.get('simulated_s'),
+                                       metrics['timer_integrate_nh_s']),
+               'ended': util.utc_now()}
+    util.write_json(run_dir / 'summary.json', summary)
+    set_status(run_dir, status, rc=rc, wall_s=wall)
+    steps = None
+    if job.get('simulated_s') and job.get('time_step_s'):
+        steps = int(round(job['simulated_s'] / job['time_step_s']))
+    registry.append(solve.registry, {
+        'run_id': job['run_id'], 'recorded_utc': util.utc_now(),
+        'exp_id': job['exp_id'], 'status': status, 'change': job['change'],
+        'previous_run': job['previous_run'], 'git_commit': job['git_commit'],
+        'source_dirty': job['source_dirty'], 'sim_start': job['sim_start'],
+        'time_step_s': job.get('time_step_s'), 'steps': steps,
+        'simulated_s': job.get('simulated_s'),
+        'timer_total_s': metrics['timer_total_s'],
+        'timer_integrate_nh_s': metrics['timer_integrate_nh_s'],
+        'sdpd_total': summary['sdpd_total'],
+        'sdpd_integrate': summary['sdpd_integrate'], **gpu,
+        'dataset': job.get('dataset', ''),
+        'record': os.path.relpath(run_dir, solve.root),
+        'notes': job.get('notes', '')})
+    return rc
+
+
+def _gate(solve, job):
+    """Waits for an idle machine unless the run opted out (icon run --no-gate)."""
+    check_gpu = (job.get('build') or {}).get('kind') != 'cpu'
+    if not job.get('gate', True):
+        util_pct = machine.gpu_util() if check_gpu else None
+        return {'gate': 'skipped', 'gate_wait_s': 0,
+                'load_start': machine.loadavg(), 'gpu_start_pct': util_pct}
+    return machine.wait_idle(solve.run_gate, check_gpu=check_gpu)
+
+
+def _sdpd(simulated_s, seconds):
+    if not simulated_s or not seconds:
+        return None
+    return round(simulated_s / seconds, 3)
+
+
+def _metrics_from_other_logs(exp_root):
+    candidates = sorted(exp_root.rglob('*.log'),
+                        key=lambda p: p.stat().st_mtime, reverse=True)
+    for path in candidates[:10]:
+        metrics = timers.atmosphere_metrics(path.read_text(errors='replace'))
+        if metrics['timer_total_s'] is not None:
+            return metrics
+    return None
+
+
+def _find_output(exp_root):
+    for pattern in OUTPUT_GLOBS:
+        found = sorted(exp_root.glob(pattern))
+        if found:
+            return str(found[-1])
+    return ''
+
+
+# --- detached execution and status ------------------------------------------
+
+def spawn(job_dir):
+    """Starts harness.runner on job_dir in its own session.
+
+    Returns (pid, status, started). `started` is True only when the runner
+    wrote a status, so a caller can tell "launched" from "runner died before
+    it began"; the latter comes back as started=False with whatever status
+    the runner left.
+    """
+    runner_log = job_dir / 'runner.log'
+    env = {**os.environ,
+           'PYTHONPATH': str(TOOLS_DIR) + (
+               ':' + os.environ['PYTHONPATH']
+               if os.environ.get('PYTHONPATH') else '')}
+    with open(runner_log, 'a') as f:
+        proc = subprocess.Popen([sys.executable, '-m', 'harness.runner',
+                                 str(job_dir)], cwd=str(TOOLS_DIR), env=env,
+                                stdin=subprocess.DEVNULL, stdout=f,
+                                stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    deadline = time.time() + SPAWN_WAIT_S
+    while time.time() < deadline:
+        status = util.read_json(job_dir / 'status.json', {})
+        if status.get('state'):
+            return proc.pid, status, True
+        if proc.poll() is not None:
+            break
+        time.sleep(0.5)
+    status = util.read_json(job_dir / 'status.json', {})
+    return proc.pid, _spawn_failure(status), False
+
+
+def _spawn_failure(status):
+    """The status to report when the runner exited before writing one."""
+    if status.get('state'):
+        return status
+    return {**status, 'state': 'failed',
+            'error': 'runner exited before writing a status'}
+
+
+def jobs(solve):
+    """All known jobs with their status, newest first."""
+    holder = lock(solve).status()
+    found = []
+    for base in (solve.runs_dir, solve.builds_dir):
+        if not base.is_dir():
+            continue
+        for job_dir in sorted(base.iterdir(), reverse=True):
+            if (job_dir / 'job.json').is_file():
+                found.append((job_dir, job_status(job_dir, holder)))
+    return found
+
+
+def status_text(solve, runs=5):
+    lines = []
+    held = lock(solve).status()
+    lines.append(f"lock: held by {held['owner']} (pid {held['pid']}) since "
+                 f"{held['since']}" if held else 'lock: free')
+    active = [(d, s) for d, s in jobs(solve) if s.get('state') in
+              ('running', 'stale')]
+    for job_dir, status in active:
+        lines.append(f"{status['state']}: {job_dir.name} (pid "
+                     f"{status.get('pid')}, since {status.get('updated')}, "
+                     f"log {status.get('log')})")
+    src = solve.icon_source_dir
+    if src and (src / 'configure').is_file():
+        state = source_state(src)
+        lines.append(f"icon: {src} branch {state['branch']} commit "
+                     f"{state['git_commit']} dirty={state['source_dirty']}")
+    else:
+        lines.append(f'icon: source-dir {src or "(not set)"} is not a '
+                     'checkout')
+    env_dir = solve.icon_env_dir
+    series_root = solve.build_series_root
+    if series_root is not None:
+        names = ', '.join(m.name for m in series_members(series_root))
+        lines.append(f'build series: {series_root} [{names or "none"}]; '
+                     f'current {env_dir.name}; next '
+                     f'{solve.next_env_dir().name}')
+    elif env_dir:
+        lines.append(f'build dir: {env_dir}')
+    for kind in ('gpu', 'cpu') if env_dir else ():
+        build = mkexp.find_build(env_dir, kind)
+        binary = build / 'bin' / 'icon' if build else None
+        stamp = build_stamp(env_dir, kind)
+        info = ''
+        if stamp:
+            mixed = machine.mixed_levels(stamp.get('flags', {}))
+            info = (f" (commit {stamp['git_commit']} dirty="
+                    f"{stamp['source_dirty']}"
+                    + (f'; optimisation differs by language: {mixed}'
+                       if mixed else '') + ')')
+        lines.append(f'build {kind}: '
+                     f"{binary if binary and binary.is_file() else 'none'}"
+                     + info)
+    last_runs = registry.rows(solve.registry)[-runs:]
+    lines.append(f'last runs ({len(last_runs)}):')
+    for row in last_runs:
+        lines.append(f"  {row.get('run_id')} {row.get('status')} "
+                     f"{row.get('exp_id')} sdpd={row.get('sdpd_total') or '-'} "
+                     f"gpu_busy={row.get('gpu_busy_frac') or '-'} "
+                     f"dirty={row.get('source_dirty')} change={row.get('change')}")
+    last_builds = registry.rows(solve.builds_registry)[-runs:]
+    if last_builds:
+        lines.append(f'last builds ({len(last_builds)}):')
+        for row in last_builds:
+            lines.append(f"  {row.get('build_id')} {row.get('status')} "
+                         f"{row.get('step')} {row.get('duration_s')}s "
+                         f"commit={row.get('git_commit')} "
+                         f"dirty={row.get('source_dirty')}")
+    return '\n'.join(lines)
