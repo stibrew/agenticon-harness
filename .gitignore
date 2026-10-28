@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 .claude/settings.local.json
 
+# Pixi environment (pixi.toml and pixi.lock are template files and committed).
+.pixi/
+
 # --- Instance files: a task session's state, not part of the template -------
 # A clone is turned into an instance by `tools/bin/harness init`, which
 # creates these. They are emitted as a persistable artifact (see
