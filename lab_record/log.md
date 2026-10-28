@@ -120,3 +120,35 @@ plan-review returned APPROVED with three follow-ups; two applied now, one backlo
 - test_gate_wait_keeps_the_lock_fresh now asserts the lock owner is run:r1, not just non-None.
 - Residual: a SIGKILL between the job ending and the row being appended can still lose the run; backlog/sigkill-during-run-bookkeeping-loses-row.md proposes a pending-row intent record if it is ever seen.
 Evidence: full suite 104 tests OK, 3 skipped; sync --check clean.
+
+## 2026-10-28T12:20Z [learned] long-horizon quality-drift analysis
+User asked which parts of the harness make a long-horizon task's results drift and spiral downwards. Mechanism by mechanism, with evidence:
+
+D1. The budget is never enforced. config.py:201-202 exposes Solve.budget; nothing reads it. Hard rule 6 ("when it is reached, stop") is honour-only. A long task can spend 3x the gpu-hours and sessions in solve.json with no mechanical stop.
+D2. verify does not gate performance. runcheck.py:152-158 _sdpd_check always calls check(..., True, ...): it prints the +/-% versus the reference but never fails it. A run 30% slower still PASSES. The task's own goal ("fastest configuration") has no teeth; 'it passed' becomes the bar.
+D3. Timing protection is opt-in. runcheck.py:99 makes 'timing comparable' a WARN unless --timing is passed. A speed row recorded without it silently ignores contention and mixed optimisation levels.
+D4. The definition of done is never enforced. config.py:205 reads definition-of-done; no consumer. The list that defines done for the whole task is documentation, not a gate.
+D5. The wrong timer report can be measured. timers.py:55-65 returns the first report containing integrate_nh; a run with several reports can be measured on an earlier one, so SDPD drifts with nobody noticing. _metrics_from_other_logs similarly takes the newest *.log blindly.
+D6. Evidence scrolls out of view. session.py:16,99 shows only the last 3 log entries at session start, and log.md/registries have no retention. A later session cannot see the earlier [decision] that already ruled an approach out, so it re-litigates and re-runs it: the classic long-horizon rework spiral.
+D7. Run ids collide at one-second resolution. registry.py:58-59 new_run_id is prefix-<UTC second>. Two runs in the same second share an id and directory; a re-entered session adds rows that look like fresh evidence.
+D8. previous_run has no experiment filter. icon.py:438 defaults it to registry.last_run_id (the last row overall). If the last run was another experiment or length, the SDPD comparison recorded in the row is apples-to-oranges; verify guards --ref for same experiment but the default used at prepare time does not.
+D9. The human's drift signal is unreliable. stats.py:63-72 state_diff returns +0/-0 when the previous checkpoint path is empty or history was rewritten, so session_stats can show "no change" while STATE.md moved.
+D10. plan.md accretes. maintenance.py:174-199 appends harvest tasks with dedup only within one harvest, by (target, slug); repeated harvests re-add the same item and plan.md loses signal.
+
+Ranked by how far they let the result quietly degrade: D2, D1, D6, D5, D8, D4, D10, D3, D7, D9.
+Not drift sources: the guard, secrecy rules, provenance timestamps and the lock are all mechanical and do not decay over time.
+Next: sglang-kimi review of this analysis (workspace/tmp/drift/kimi-review.log) before any fix is chosen.
+
+## 2026-10-28T12:30Z [learned] D11: the generated opencode adapter was silently invalid
+Found while launching the Kimi review: the generated .opencode/opencode.json used the plural key "providers", which this opencode build rejects ("Configuration is invalid ... Unrecognized key: providers"). Every harness session under opencode would fail to start. An uncommitted hand edit in this instance had the fix (singular "provider"); my earlier `harness sync` reverted it, and `sync --check` still reported clean because policy.py was wrong in the same way. Fixed policy.py:316 to emit "provider", regenerated the adapters, added test_opencode_config_uses_the_singular_provider_key, and `opencode debug config` now resolves.
+[learned] This is a drift mechanism in its own right: the generated adapters can be invalid for the installed runtime while `sync --check` passes, because the check compares the file to the same policy that produced the wrong output. A schema/runtime validation step is missing.
+Evidence: opencode debug config before -> "Unrecognized key: providers"; after -> resolves. Full suite 105 tests OK, 3 skipped; sync --check clean.
+
+## 2026-10-28T12:45Z [decision] Added sglang-leonardo provider to opencode adapters
+User asked for additional model endpoints on port 18081/v1 under provider name "sglang-leonardo" with models glm-4.7 and qwen3.8-flash-next. Refactored policy.py to support multiple providers via DEFAULT_OPENCODE_PROVIDERS, with HARNESS_OPENCODE_MODEL selecting provider-id/model-id and HARNESS_OPENCODE_BASE_URL overriding the active provider's endpoint.
+[deviation] This is a harness config change rather than the sdpd-tune ICON task in solve.json; it is outside allowed-scope.write but directly requested.
+Evidence: tools/harness/policy.py carries DEFAULT_OPENCODE_PROVIDERS with sglang-curiosity (18080) and sglang-leonardo (18081); tests/test_adapters.py has three new assertions; full suite 108 tests OK, 3 skipped; harness sync --check clean.
+
+## 2026-10-28T12:50Z [decision] Per-provider API key env vars
+User noted the two providers use different API keys. Added `api_key_env` to each entry in DEFAULT_OPENCODE_PROVIDERS: sglang-curiosity keeps HARNESS_OPENCODE_API_KEY for backward compatibility; sglang-leonardo uses HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY. The generated .opencode/opencode.json references the correct env var per provider.
+Evidence: policy.py DEFAULT_OPENCODE_PROVIDERS['sglang-leonardo']['api_key_env'] == 'HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY'; test_opencode_sglang_leonardo_provider asserts the apiKey field; full suite 108 tests OK, 3 skipped; harness sync --check clean.
