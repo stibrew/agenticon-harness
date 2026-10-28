@@ -5,6 +5,7 @@ runs go through the harness CLIs, never through mpirun or build-icon.sh
 directly.
 """
 import re
+from pathlib import Path
 
 from harness import labrecord, util
 from harness.config import state_dir
@@ -35,6 +36,48 @@ DENIED_PUSH = ('[harness] Denied: git push is human-only (hard rule 1). The '
 DENIED_RUN = ('[harness] Denied: builds and runs go through tools/bin/icon-'
               'build, tools/bin/icon experiment and tools/bin/icon run (hard '
               'rule 2), which take the machine lock and register the result.')
+
+# Paths an agent may always write, whatever allowed-scope.write says: the lab
+# record, deliverables and scratch (AGENTS.md hard rule 3). Relative to the
+# repo root.
+WRITE_ALWAYS = ('lab_record/', 'workspace/output/', 'workspace/tmp/',
+                'tests/baseline/')
+
+
+def _is_within(path, base):
+    try:
+        Path(path).resolve().relative_to(Path(base).resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def check_write(root, path, scope=None):
+    """Reason to deny a write to `path`, or None.
+
+    `scope` is the allowed-scope.write list from solve.json (may be empty).
+    Writes inside the scope and inside WRITE_ALWAYS are allowed; anything
+    else is denied so a drifting session cannot write outside the task. The
+    Bash guard cannot see file writes, so this is enforced on Edit/Write.
+    """
+    root = Path(root)
+    if not path:
+        return None
+    target = Path(path)
+    if not target.is_absolute():
+        target = root / target
+    for base in (root / p for p in WRITE_ALWAYS):
+        if _is_within(target, base):
+            return None
+    for entry in scope or ():
+        if _is_within(target, root / entry):
+            return None
+    scope_text = ', '.join(scope) if scope else '(empty)'
+    return ('[harness] Denied: writes must stay inside '
+            f'allowed-scope.write {scope_text}, lab_record/, '
+            'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
+            f'3). {path} is outside. If the target is part of the task, ask '
+            'the human to widen allowed-scope.write in solve.json.')
 
 
 def check_command(command):

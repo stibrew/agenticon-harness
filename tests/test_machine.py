@@ -131,6 +131,81 @@ class TimingCheckTest(unittest.TestCase):
         detail = self._timing(runcheck.verify(self.solve, 'r1', ref='r3'))[2]
         self.assertIn('Fortran -O2 vs -O1', detail)
 
+    def test_timing_is_fatal_by_default_when_compared(self):
+        # D3: a comparison is a speed claim, so a timing problem fails it
+        # without needing --timing.
+        self._run('r1', O2_O2, dict(IDLE, foreign_cpu_cores=5.0))
+        result = runcheck.verify(self.solve, 'r1', ref='r1')
+        self.assertFalse(self._timing(result)[1])
+        self.assertFalse(result['passed'])
+        # --no-strict-timing downgrades it to a warning again.
+        relaxed = runcheck.verify(self.solve, 'r1', ref='r1',
+                                  strict_timing=False)
+        self.assertIsNone(self._timing(relaxed)[1])
+
+    def _sdpd(self, result, key='sdpd_total'):
+        return [c for c in result['checks']
+                if c[0] == f'{key} vs run r1'][0]
+
+    def test_slowdown_fails_verify(self):
+        # D2: a run slower than the reference beyond the limit fails.
+        self._run('r1', O2_O2, IDLE)
+        self._run('r2', O2_O2, IDLE)
+        util.write_json(self.root / 'lab_record' / 'runs' / 'r2' /
+                        'summary.json', {
+                            'status': 'finished', 'timer_total_s': 10.0,
+                            'sdpd_total': 0.5, 'sdpd_integrate': 0.5, **IDLE})
+        result = runcheck.verify(self.solve, 'r2', ref='r1',
+                                 strict_timing=False)
+        self.assertFalse(self._sdpd(result)[1])
+        self.assertFalse(result['passed'])
+
+    def test_speedup_passes_the_slowdown_check(self):
+        self._run('r1', O2_O2, IDLE)
+        self._run('r2', O2_O2, IDLE)
+        util.write_json(self.root / 'lab_record' / 'runs' / 'r2' /
+                        'summary.json', {
+                            'status': 'finished', 'timer_total_s': 10.0,
+                            'sdpd_total': 2.0, 'sdpd_integrate': 2.0, **IDLE})
+        result = runcheck.verify(self.solve, 'r2', ref='r1',
+                                 strict_timing=False)
+        self.assertTrue(self._sdpd(result)[1])
+
+    def test_within_slowdown_limit_passes(self):
+        self._run('r1', O2_O2, IDLE)
+        self._run('r2', O2_O2, IDLE)
+        util.write_json(self.root / 'lab_record' / 'runs' / 'r2' /
+                        'summary.json', {
+                            'status': 'finished', 'timer_total_s': 10.0,
+                            'sdpd_total': 0.99, 'sdpd_integrate': 0.99,
+                            **IDLE})
+        result = runcheck.verify(self.solve, 'r2', ref='r1',
+                                 strict_timing=False)
+        self.assertTrue(self._sdpd(result)[1])
+
+    def test_max_slowdown_from_solve_json(self):
+        # The limit can be widened per task; a run that fails at 3% passes
+        # at 25%.
+        solve = Solve.load(support.make_root(solve={
+            'name': 't', 'icon': {}, 'git': {},
+            'verify': {'max-slowdown-pct': 25}}))
+        self.addCleanup(support.remove, solve.root)
+        root = solve.root
+        for rid, sdpd in (('r1', 1.0), ('r2', 0.9)):
+            util.write_json(root / 'lab_record' / 'runs' / rid / 'job.json', {
+                'run_id': rid, 'exp_id': 'e', 'git_commit': 'abc',
+                'source_dirty': 'no',
+                'build': {'build_id': 'b', 'kind': 'cpu', 'flags': O2_O2}})
+            util.write_json(root / 'lab_record' / 'runs' / rid /
+                            'summary.json', {
+                                'status': 'finished', 'timer_total_s': 10.0,
+                                'sdpd_total': sdpd, 'sdpd_integrate': sdpd,
+                                **IDLE})
+        result = runcheck.verify(solve, 'r2', ref='r1', strict_timing=False)
+        self.assertEqual(result['max_slowdown_pct'], 25)
+        self.assertTrue([c for c in result['checks']
+                         if c[0] == 'sdpd_total vs run r1'][0][1])
+
 
 class ProvenanceTest(unittest.TestCase):
 

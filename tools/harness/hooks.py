@@ -62,13 +62,29 @@ def prompt(payload, root):
 
 def pre_tool_use(payload, root):
     session.heartbeat(root)
-    command = (payload.get('tool_input') or {}).get('command')
+    tool = payload.get('tool_name')
+    tool_input = payload.get('tool_input') or {}
+    if tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        reason = guard.check_write(root, path, _write_scope(root))
+        if reason:
+            return 2, '', reason
+        return 0, '', ''
+    command = tool_input.get('command')
     if not isinstance(command, str):
         return 0, '', ''
     reason = guard.check_command(command)
     if reason:
         return 2, '', reason
     return 0, '', ''
+
+
+def _write_scope(root):
+    try:
+        return Solve.load(root).allowed_scope_write
+    except HarnessError:
+        return []
 
 
 def stop(payload, root):

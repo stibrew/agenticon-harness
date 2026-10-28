@@ -5,6 +5,13 @@ from harness import HarnessError, machine, registry, util
 from verification import compare, logcheck
 
 DEFAULT_MIN_GPU_BUSY = 0.5
+# A run compared against a reference may be this much slower before it fails.
+# The task is to find the fastest configuration, so a result that is slower
+# than the reference beyond noise must not pass: without this, "it passed"
+# becomes the bar and quality drifts down over a long task. Percent.
+DEFAULT_MAX_SLOWDOWN_PCT = 3.0
+# solve.json verify block overrides, see Solve.verify.
+VERIFY_DEFAULTS = {'max-slowdown-pct': DEFAULT_MAX_SLOWDOWN_PCT}
 
 
 def baseline_path(solve, exp_id):
@@ -32,11 +39,15 @@ def run_row(solve, run_id):
 
 
 def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
-           min_gpu_busy=None, variables=None, timing=False):
+           min_gpu_busy=None, variables=None, timing=False,
+           max_slowdown_pct=None, strict_timing=None):
     """Returns {'passed': bool, 'checks': [(name, ok, detail)], ...}.
 
-    ok is None for a warning, which does not fail the run. With timing (the
-    run is evidence for a speed claim) the timing warnings fail it.
+    ok is None for a warning, which does not fail the run. A comparison
+    against a reference or baseline is a performance claim: a slowdown beyond
+    max_slowdown_pct fails it (D2), and timing warnings (mixed optimisation
+    levels, other load) fail it unless strict_timing is False (D3). Without a
+    reference there is nothing to compare, so timing stays a warning.
     """
     run_dir, job, summary = load_run(solve, run_id)
     base = util.read_json(baseline_path(solve, job['exp_id'])) if baseline \
@@ -50,6 +61,13 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
         'atol', compare.DEFAULT_ATOL)
     min_busy = min_gpu_busy if min_gpu_busy is not None else (
         base or {}).get('min_gpu_busy', DEFAULT_MIN_GPU_BUSY)
+    if max_slowdown_pct is None:
+        max_slowdown_pct = solve.verify.get('max-slowdown-pct',
+                                            DEFAULT_MAX_SLOWDOWN_PCT)
+    # A speed claim is any run checked against a reference; timing is fatal
+    # there by default (D3) and a warning otherwise.
+    compared = bool(ref or baseline)
+    strict = compared if strict_timing is None else strict_timing
     checks = []
 
     def check(name, ok, detail):
@@ -79,12 +97,14 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     result = {'run_id': run_id, 'exp_id': job['exp_id'], 'checks': checks,
               'sdpd_total': summary.get('sdpd_total'),
               'sdpd_integrate': summary.get('sdpd_integrate'),
+              'max_slowdown_pct': max_slowdown_pct,
               'output': summary.get('output', '')}
     ref_output, ref_label = None, ''
     reasons = timing_reasons(solve, job, summary)
     if base:
         ref_output, ref_label = base.get('output'), f"baseline {base.get('run_id')}"
-        _sdpd_check(check, summary, base.get('metrics', {}), ref_label)
+        _sdpd_check(check, summary, base.get('metrics', {}), ref_label,
+                    max_slowdown_pct)
         reasons += timing_reasons(solve, job, summary, base, base.get(
             'machine', {}), ref_label)
     if ref:
@@ -93,10 +113,10 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
         if ref_job['exp_id'] != job['exp_id']:
             check('same experiment', False,
                   f"{ref_job['exp_id']} vs {job['exp_id']}")
-        _sdpd_check(check, summary, ref_summary, ref_label)
+        _sdpd_check(check, summary, ref_summary, ref_label, max_slowdown_pct)
         reasons += timing_reasons(solve, job, summary, ref_job, ref_summary,
                                   ref_label)
-    check('timing comparable', (False if timing else None) if reasons else True,
+    check('timing comparable', (False if strict else None) if reasons else True,
           '; '.join(reasons) or _levels_text(build.get('flags', {})))
     if ref_output:
         _output_check(check, result, summary.get('output'), ref_output,
@@ -149,13 +169,22 @@ def _levels_text(flags):
         '; machine idle'
 
 
-def _sdpd_check(check, summary, ref_metrics, label):
+def _sdpd_check(check, summary, ref_metrics, label, max_slowdown_pct):
+    """Fails a run that is slower than the reference beyond the threshold.
+
+    Only slowdown fails: getting faster is the goal. A missing reference
+    metric is a warning, not a failure, so a baseline without timings does
+    not block verification for another reason.
+    """
     for key in ('sdpd_total', 'sdpd_integrate'):
         a, b = summary.get(key), ref_metrics.get(key)
-        if a and b:
-            change = (a - b) / b * 100
-            check(f'{key} vs {label}', True,
-                  f'{a} vs {b} ({change:+.1f}%)')
+        if not a or not b:
+            check(f'{key} vs {label}', None, f'{a} vs {b} (not comparable)')
+            continue
+        change = (a - b) / b * 100
+        ok = None if max_slowdown_pct is None else change >= -max_slowdown_pct
+        check(f'{key} vs {label}', ok,
+              f'{a} vs {b} ({change:+.1f}%; limit -{max_slowdown_pct}%)')
 
 
 def _output_check(check, result, output, ref_output, label, rtol, atol,

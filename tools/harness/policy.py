@@ -49,7 +49,9 @@ READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**',
                    '/lab_record/runs.csv', '/lab_record/builds.csv')
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
-TOOL_MATCHERS = {'PreToolUse': 'Bash'}
+# PreToolUse covers Bash (the command policy) and the file-writing tools (the
+# allowed-scope.write check, drift fix R8).
+TOOL_MATCHERS = {'PreToolUse': 'Bash|Edit|Write|MultiEdit|NotebookEdit'}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
@@ -273,8 +275,24 @@ def _build_agent():
         temperature=0.2,
         tools=PRIMARY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            ALLOWED_COMMANDS, DENIED_COMMANDS + SHELL_META_PATTERNS, 'ask')},
+            ALLOWED_COMMANDS, DENIED_COMMANDS + SHELL_META_PATTERNS, 'ask'),
+            **_write_permission()},
         prompt='{file:../AGENTS.md}')
+
+
+# Paths an agent may always write, as opencode globs (drift fix R8). The
+# precise allowed-scope.write check runs in the Claude Code PreToolUse hook;
+# opencode has no hooks, so here the default is 'ask' and only these safe
+# directories are pre-approved.
+WRITE_ALWAYS_GLOBS = ('lab_record/**', 'workspace/output/**',
+                      'workspace/tmp/**', 'tests/baseline/**')
+
+
+def _write_permission():
+    perms = {'*': 'ask'}
+    for glob in WRITE_ALWAYS_GLOBS:
+        perms[glob] = 'allow'
+    return {'edit': perms, 'write': perms}
 
 
 def _explore_agent():
@@ -456,6 +474,50 @@ def drift(root=ROOT):
         if not path.is_symlink() or os.readlink(path) != target:
             problems.append(rel)
     return problems
+
+
+def validate(root=ROOT):
+    """Runtime problems the rendered adapters have, as a list of reasons.
+
+    `drift` only says the file matches policy.py, which is the same source
+    that produced it: a policy bug passes `drift` and still breaks every
+    session (drift fix D11). This asks the runtime itself, so an invalid
+    adapter is caught before an agent starts.
+
+    Checks the real generated file when present, else the rendered text:
+    JSON must parse, and opencode (when installed) must accept the config.
+    """
+    root = Path(root)
+    problems = []
+    for rel in ('.claude/settings.json', '.opencode/opencode.json'):
+        path = root / rel
+        text = path.read_text() if path.is_file() else rendered(root).get(rel)
+        try:
+            json.loads(text or '')
+        except (json.JSONDecodeError, TypeError) as e:
+            problems.append(f'{rel}: invalid JSON: {e}')
+    problems += _validate_opencode(root)
+    return problems
+
+
+def _validate_opencode(root):
+    """Ask the opencode binary to load the project config, if it is installed."""
+    import shutil
+    import subprocess
+    binary = shutil.which('opencode')
+    path = Path(root) / '.opencode' / 'opencode.json'
+    if not binary or not path.is_file():
+        return []
+    try:
+        result = subprocess.run([binary, 'debug', 'config'], cwd=str(root),
+                                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return [f'.opencode/opencode.json: could not run opencode: {e}']
+    if result.returncode == 0:
+        return []
+    detail = (result.stderr or result.stdout).strip().splitlines()
+    return ['.opencode/opencode.json: opencode rejected the config: '
+            + (detail[0] if detail else f'exit {result.returncode}')]
 
 
 def sync(root=ROOT):

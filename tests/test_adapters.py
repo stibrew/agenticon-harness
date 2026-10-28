@@ -27,6 +27,27 @@ class PolicyTest(unittest.TestCase):
     def test_repository_adapters_match_policy(self):
         self.assertEqual(policy.drift(support.REPO), [])
 
+    def test_rendered_adapters_validate(self):
+        # D11: a policy bug once emitted the wrong key and `drift` still
+        # passed, because drift compares the file to the same policy. The
+        # rendered config must at least parse as JSON.
+        rendered = policy.rendered(support.REPO)
+        import json as _json
+        for rel, text in rendered.items():
+            if rel.endswith('.json'):
+                with self.subTest(rel=rel):
+                    _json.loads(text)
+
+    def test_validate_rejects_bad_json(self):
+        root = support.make_root()
+        try:
+            (root / '.opencode').mkdir()
+            (root / '.opencode' / 'opencode.json').write_text('{not json')
+            problems = policy.validate(root)
+            self.assertTrue(any('invalid JSON' in p for p in problems))
+        finally:
+            support.remove(root)
+
     def test_denied_commands_are_caught_by_the_guard(self):
         for command in policy.DENIED_COMMANDS:
             sample = DENY_SAMPLES.get(command, f'{command} x')
