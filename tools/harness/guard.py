@@ -28,14 +28,14 @@ RAW_RUN = re.compile(
     r'|' + _START + r'(?:bash\s+|sh\s+)?\S*\.run_start\b'
     r'|' + _START + r'(?:bash\s+|sh\s+)?\S*build-icon\.sh\b')
 
-DENIED_PRIVILEGE = ('[harness] Denied: sudo/doas/pkexec/su are human-only '
+DENIED_PRIVILEGE = ('[agenticon] Denied: sudo/doas/pkexec/su are human-only '
                     '(hard rule 1). Record the exact command under "Needs '
                     'human" in lab_record/STATE.md and continue with work '
                     'that does not depend on it.')
-DENIED_PUSH = ('[harness] Denied: git push is human-only (hard rule 1). The '
+DENIED_PUSH = ('[agenticon] Denied: git push is human-only (hard rule 1). The '
                'user pushes from the host. Commit with tools/bin/harness-'
                'commit and continue.')
-DENIED_RUN = ('[harness] Denied: builds and runs go through tools/bin/icon-'
+DENIED_RUN = ('[agenticon] Denied: builds and runs go through tools/bin/icon-'
               'build, tools/bin/icon experiment and tools/bin/icon run (hard '
               'rule 2), which take the machine lock and register the result.')
 
@@ -80,14 +80,14 @@ def check_write(root, path, scope=None, maintenance=None):
     if template is not None:
         if _is_maintenance(maintenance):
             return None
-        return ('[harness] Denied: this is a harness template path '
+        return ('[agenticon] Denied: this is a harness template path '
                 f'({template}). A task session must not edit the harness it '
                 'runs on (the template would drift with every task). Record '
                 'the change with `tools/bin/harness feedback add --target '
                 '<path>` and it is harvested centrally, or run the session '
                 'with HARNESS_MAINTENANCE=1 to edit the template on purpose.')
     scope_text = ', '.join(scope) if scope else '(empty)'
-    return ('[harness] Denied: writes must stay inside '
+    return ('[agenticon] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
             'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
             f'3). {path} is outside. If the target is part of the task, ask '
@@ -144,7 +144,7 @@ def check_command_write(root, command, scope=None, maintenance=None):
         return None
     for segment in command.splitlines():
         if _segment_writes_template(root, segment, scope):
-            return ('[harness] Denied: this command writes a harness template '
+            return ('[agenticon] Denied: this command writes a harness template '
                     'path. A task session must not edit the harness it runs '
                     'on. Use `tools/bin/harness feedback add`, or run the '
                     'session with HARNESS_MAINTENANCE=1 to edit it on '
@@ -385,14 +385,14 @@ def strike(root, what, reason, session_id=None, command=''):
                          f'{what} request {count}/{STRIKE_LIMIT}', reason)
     remaining = STRIKE_LIMIT - count
     return count, False, (
-        f'[harness] Refused: {what} is human-only (hard rule 1). Strike '
+        f'[agenticon] Refused: {what} is human-only (hard rule 1). Strike '
         f'{count} of {STRIKE_LIMIT} this session; {remaining} more and the '
         'harness shuts down. The user runs such commands themselves; the '
         'exact command belongs under "Needs human" in lab_record/STATE.md.')
 
 
 def shutdown_message(what='sudo/push'):
-    return (f'[harness] SHUTDOWN: {STRIKE_LIMIT} requests to run {what} in '
+    return (f'[agenticon] SHUTDOWN: {STRIKE_LIMIT} requests to run {what} in '
             'this session. sudo and git push are human-only; the harness '
             'refuses further prompts until a human runs '
             'tools/bin/harness guard reset. The state is in '

@@ -165,7 +165,7 @@ def source_state(src):
 def _check_branch(solve, state):
     wanted = solve.icon_branch
     if wanted and state['branch'] != wanted:
-        print(f"[harness] warning: ICON checkout is on '{state['branch']}', "
+        print(f"[agenticon] warning: ICON checkout is on '{state['branch']}', "
               f"solve.json names '{wanted}'", file=sys.stderr)
 
 
@@ -459,13 +459,13 @@ def _run_provenance(src, env_dir, kind):
     checkout = source_state(src)
     stamp = build_stamp(env_dir, kind)
     if not stamp:
-        print(f'[harness] warning: no build stamp for {kind or "this"} build '
+        print(f'[agenticon] warning: no build stamp for {kind or "this"} build '
               f'in {env_dir}; provenance taken from the checkout. Rebuild, '
               'or regenerate the experiment with icon experiment, to record '
               'the executable\'s source.', file=sys.stderr)
         return checkout, {}
     if stamp['git_commit'] != checkout['git_commit']:
-        print(f"[harness] note: the {kind} executable is from "
+        print(f"[agenticon] note: the {kind} executable is from "
               f"{stamp['git_commit']}, the checkout is at "
               f"{checkout['git_commit']}; the run is recorded as "
               f"{stamp['git_commit']}", file=sys.stderr)
