@@ -97,3 +97,26 @@ Evidence: tests/test_adapters.py gained test_readonly_agents_can_run_the_verifie
 
 ## 2026-10-28T10:53Z [session] local-20261028T105349Z ended
 Follow-up: opencode verifier/plan-review stubs now allow the read-only icon status/verify their procedure needs, build/run/commit stay denied, and the inaccurate verifier feedback file was corrected. 101 tests OK.
+
+## 2026-10-28T11:40Z [learned] deadlock pockets in the harness
+User asked to find pockets that do not need the harness but can deadlock or wedge a workflow, without losing security or fault-tolerance. Findings, each with evidence:
+
+A. Lock held across the run gate (icon.py:498 acquire -> :512 _gate -> :515 heartbeat.start). The gate can wait run-gate.timeout-s (default 1800 s) with the lock held and with NO heartbeat running. Two effects: (1) the whole machine is blocked to builds/other runs for up to 30 min; (2) once the wait exceeds STALE_AFTER_S (900 s) the lock's mtime is old, so any other process's Lock.status() reclaims it (lock.py:47) and a second job starts on the same GPU, which the lock exists to prevent. The heartbeat must start before the gate, not after.
+B. Stop-gate escape needs a runtime flag (hooks.py:101). `if payload.get('stop_hook_active') and blocks > STOP_BLOCK_LIMIT` is the only exit from exit-2 blocking. A runtime that never sets stop_hook_active (opencode has no hooks; a client may omit it) can be blocked from stopping forever. tests/test_hooks.py only ever passes True, so the unbounded case is untested. Bounded by calling `harness session end` by hand plus a second stop attempt, but nothing says so in the message.
+C. Exception after lock release loses the run row (icon.py:526-551). If `_gate` or `set_status` raises HarnessError before `gate` is bound, the except sets rc=1, the finally releases the lock, then the summary build does `**gate` on an unbound name -> UnboundLocalError inside the runner. runner.py catches it, writes status failed, but registry.append never runs: the run is absent from runs.csv. The lock is released, so not a deadlock, but a fault-tolerance hole and a latent NameError.
+D. wait_idle cannot be interrupted. It loops on sleep(interval-s) with no check of the shutdown flag or the lock's owner; a gated run cannot be cancelled except by killing the runner. Minor; follows from A.
+
+Not a problem: only one lock exists, so there is no lock-ordering deadlock. The guard, secrecy rules and provenance are not implicated. Detached runners are not affected by a parent-model stall.
+[decision] A and C are cheap, high-value fixes; scheduled as plan Task 9. B and D are backlog items (B needs a runtime-behaviour decision, D is cosmetic).
+
+## 2026-10-28T11:55Z [learned] fixed pockets A and C
+A: heartbeat now starts before `_gate` in execute_run (icon.py), so a gate wait up to run-gate.timeout-s keeps the lock fresh and another process cannot reclaim it and start a second job on one GPU. [decision] kept the acquire before the gate rather than moving it after; the heartbeat is the smaller, safer change and preserves the "one job at a time" record. `Heartbeat` resolves its interval at construction so it is tunable.
+C: `gate = {}` bound before the try; the summary/status/registry write extracted into `_record_run`, and execute_run wraps it so a failure in the bookkeeping itself marks the job failed instead of losing the run silently.
+Evidence: tests/test_icon_lifecycle.py ExecuteRunTest (test_gate_wait_keeps_the_lock_fresh, test_raising_gate_still_records_the_run); full suite 103 tests OK, 3 skipped.
+
+## 2026-10-28T12:10Z [learned] Task 9 refinements after plan-review
+plan-review returned APPROVED with three follow-ups; two applied now, one backlogged.
+- execute_run's pre-gate `except` now catches any Exception, not only HarnessError, so an early set_status/IO failure still writes a summary and a runs.csv row (test_pre_gate_error_still_records_the_run).
+- test_gate_wait_keeps_the_lock_fresh now asserts the lock owner is run:r1, not just non-None.
+- Residual: a SIGKILL between the job ending and the row being appended can still lose the run; backlog/sigkill-during-run-bookkeeping-loses-row.md proposes a pending-row intent record if it is ever seen.
+Evidence: full suite 104 tests OK, 3 skipped; sync --check clean.

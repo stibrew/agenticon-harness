@@ -108,3 +108,28 @@ as a [deviation] before any file is changed.
 - [x] tests: verifier stub allows icon verify/status; build/run/commit absent.
 - [x] Corrected and renamed the inaccurate feedback file.
 - [x] Verification: full suite 101 tests OK, 3 skipped; sync --check clean.
+
+### Task 9: Close the two deadlock pockets that can bite now
+- [x] icon.py execute_run: heartbeat now starts before `_gate`, so a gate wait
+      longer than STALE_AFTER_S cannot let another process reclaim the lock.
+- [x] Kept the acquire before the gate (the heartbeat through the wait is the
+      fix); `Heartbeat` now resolves its interval at construction so the value
+      is tunable. [decision] in log.md.
+- [x] icon.py: `gate = {}` bound before the try, so an exception before `_gate`
+      returns cannot raise UnboundLocalError in the summary build.
+- [x] Extracted `_record_run`; execute_run wraps it and, if bookkeeping itself
+      fails, marks the job failed rather than losing it silently.
+- [x] tests: test_gate_wait_keeps_the_lock_fresh (heartbeat beats through a
+      wait far longer than the stale threshold); test_raising_gate_still_records_the_run
+      (summary + runs.csv row with status failed).
+- [x] plan-review APPROVED, with two follow-ups applied: the pre-gate except
+      now catches any Exception (not only HarnessError) so an early I/O error
+      still records the run; the gate test asserts the lock owner. The residual
+      SIGKILL-during-bookkeeping case is filed as backlog.
+- [x] Verification: full suite 104 tests OK, 3 skipped; sync --check clean.
+
+### Task 10: Record the deferred pockets
+- [x] lab_record/backlog/stop-gate-escape-needs-runtime-flag.md (B).
+- [x] lab_record/backlog/wait-idle-cannot-be-cancelled.md (D).
+- [x] [learned] entry in log.md with all four pockets and evidence.
+- [x] Verification: backlog files present; log entry dated.
