@@ -23,22 +23,30 @@ description: Commit rules for the harness repository and the ICON checkout - com
 ## How
 
 ```
-tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon] PATH ...
+tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon] [--force] PATH ...
 ```
 
-Default repository is the harness; `--repo icon` commits inside the ICON
-checkout named in `solve.json`. The tool applies the identity, validates the
-message against the rules above, stages exactly the paths given, commits and
-prints the hash.
+The commit unit is the **session**, not a batch of changed files. In the
+harness repository one checkpoint commit is made per session; a second one in
+the same session is refused unless `--force` says the split is deliberate. The
+tool applies the identity, validates the message against the rules above,
+stages exactly the paths given, commits and prints the hash.
+
+`--repo icon` commits inside the ICON checkout named in `solve.json` and is
+**not** a session checkpoint: it is free, because a run needs its source
+committed before it starts (see below).
 
 ## When
 
-- Harness repository: at session end (`lab_record`, `session_stats.csv`) and
-  after any change to tools or skills.
-- ICON checkout: on branch `agent/<solve.json name>`, created from the
-  configured branch. Commit before every `icon run`, so `git_commit` in
-  `runs.csv` names the exact source. A run from a dirty tree is recorded with
-  `source_dirty=yes` and a saved diff; it is not evidence for a conclusion.
+- Harness repository: once, at session end, as the session's checkpoint commit
+  (`lab_record`, `session_stats.csv`). If the work spans several sessions, each
+  session commits its own checkpoint.
+- ICON checkout: on the branch `solve.json` `icon.branch` names (used as-is,
+  no prefix; defaults to `name`). The harness checks it and warns; it never
+  creates or switches branches. Commit before every `icon run`, so `git_commit`
+  in `runs.csv` names the exact source. A run from a dirty tree is recorded
+  with `source_dirty=yes` and a saved diff; it is not evidence for a
+  conclusion.
 
 ## Examples
 

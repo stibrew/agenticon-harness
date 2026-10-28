@@ -194,6 +194,16 @@ class SessionReconcileTest(unittest.TestCase):
     def _start(self, sid):
         return session.start(self.root, sid)
 
+    def test_checkpoint_marker(self):
+        # The commit unit is the session: the checkpoint hash is recorded once
+        # and a fresh session starts without one.
+        self._start('s1')
+        self.assertEqual(session.checkpoint_committed(self.root), '')
+        session.mark_checkpoint(self.root, 'abc1234')
+        self.assertEqual(session.checkpoint_committed(self.root), 'abc1234')
+        self._start('s2')
+        self.assertEqual(session.checkpoint_committed(self.root), '')
+
     def test_heartbeat_updates_timestamp(self):
         self._start('s1')
         first = session.current(self.root)['heartbeat_ts']

@@ -156,7 +156,12 @@ class Solve:
 
     @property
     def icon_branch(self):
-        return self.get('icon', 'branch')
+        """The ICON checkout's branch: icon.branch, or `name` when it is empty.
+
+        Used as-is, with no `agent/` prefix. The harness only checks it; it
+        never creates or switches branches.
+        """
+        return self.get('icon', 'branch') or self.name
 
     @property
     def icon_env_dir(self):

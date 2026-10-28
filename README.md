@@ -33,7 +33,7 @@ accumulates task state.
 
 ```bash
 git clone <boilerplate> my-task && cd my-task
-tools/bin/harness init --upstream <boilerplate>   # create solve.json, lab_record/
+tools/bin/harness init                            # create solve.json, lab_record/
 tools/bin/harness sync                            # write the runtime adapters
 ```
 
@@ -72,7 +72,24 @@ tools/bin/icon verify <run id> --set-baseline
 slower than the reference beyond `verify.max-slowdown-pct` (default 3) or if the
 timing is not comparable. The tools work with no agent at all.
 
-### 4. Emit the artifact
+### 4. Commit at the session checkpoint
+
+The commit unit is the **session**, not a batch of changed files: the harness
+repo gets one checkpoint commit per session.
+
+```bash
+tools/bin/harness commit -m "<subject>" lab_record session_stats.csv
+```
+
+A second commit in the same session is refused (`--force` splits one
+deliberately). ICON-tree commits are the exception and are free — a run needs
+its source committed before it starts:
+
+```bash
+tools/bin/harness commit --repo icon -m "<subject>" <paths>
+```
+
+### 5. Emit the artifact
 
 At the end of a session (the agent does this, or you do):
 
@@ -95,7 +112,7 @@ harness-artifacts/<task>/<session>/
 The template repository stays clean; commit the artifact in the **target repo**
 if you want it persisted. `harness artifact emit|show` does the same on demand.
 
-### 5. Review and push
+### 6. Review and push
 
 Commits are local. **Push yourself** — the agent commits but never pushes, and
 never runs `sudo`; both are refused mechanically, and a third insistence shuts
@@ -150,7 +167,7 @@ missing or stale.
 
 | Field | Meaning |
 |---|---|
-| `name` | Short slug. Names the ICON work branch (`agent/<name>`) and prefixes run ids. |
+| `name` | Short slug. Prefixes run ids and, when `icon.branch` is empty, names the ICON work branch. |
 | `goal` | One sentence: what must be true when the task is done. |
 | `background` | Why the task exists: prior work, known failures, what has been ruled out. |
 | `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
@@ -161,7 +178,7 @@ missing or stale.
 | `allowed-scope.read-only` | Paths that need an explicit warning. |
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
-| `icon.branch` | The branch the checkout must be on. Work is committed to `agent/<name>`. |
+| `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Where builds, venv and experiments go; empty means `<source-dir>/experiments`. Ending it in `{series}` gives one directory per iteration (`baseline`, `increment_build1`, ...); `icon build --new` allocates the next, `--env NAME` selects one. |
 | `icon.experiment` | mkexp config name (e.g. `cpl_r2b4_gb10`) or path, used for baseline and verification runs. |
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
@@ -186,7 +203,7 @@ missing or stale.
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; `--emit-artifact` on `end`. |
 | `harness dod show \| init` | The definition-of-done checklist. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json`. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit with the `solve.json` identity; one per session, `--repo icon` for the free pre-run ICON commit. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
 | `harness upgrade [--url URL]` | Pull newer boilerplate paths into an instance (one commit, no merge). |
