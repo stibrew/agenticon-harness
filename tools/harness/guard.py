@@ -9,7 +9,8 @@ import re
 from pathlib import Path
 
 from harness import labrecord, util
-from harness.config import BOILERPLATE_PATHS, MAINTENANCE_ENV, state_dir
+from harness.config import (BASELINE_DIR, BOILERPLATE_PATHS, LAB_RECORD_DIR,
+                            MAINTENANCE_ENV, OUTPUT_DIR, TMP_DIR, state_dir)
 
 STRIKE_LIMIT = 3
 
@@ -41,8 +42,8 @@ DENIED_RUN = ('[harness] Denied: builds and runs go through tools/bin/icon-'
 # Paths an agent may always write, whatever allowed-scope.write says: the lab
 # record, deliverables and scratch (AGENTS.md hard rule 3). Relative to the
 # repo root.
-WRITE_ALWAYS = ('lab_record/', 'workspace/output/', 'workspace/tmp/',
-                'tests/baseline/')
+WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
+                                       BASELINE_DIR))
 
 
 def _is_within(path, base):

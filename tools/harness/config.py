@@ -14,11 +14,18 @@ SOLVE_FILE = 'solve.json'
 # through `harness feedback add` or a maintenance session). `maintenance.py`
 # imports this so the upgrade scope and the write guard cannot drift apart.
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
-                     '.gitignore', '.claude', '.opencode', '.agents',
+                     '.gitignore', 'pixi.toml', 'pixi.lock',
+                     '.claude', '.opencode', '.agents',
                      'skills', 'agents', 'tools', 'tests')
 # Env var that marks a session as harness maintenance: the template write
 # guard stands down so the session may edit the template.
 MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
+# Instance directories, relative to the repo root. One place so the guard, the
+# artifact, the session context and the defaults cannot drift apart.
+LAB_RECORD_DIR = 'lab_record'
+OUTPUT_DIR = 'workspace/output'
+TMP_DIR = 'workspace/tmp'
+BASELINE_DIR = 'tests/baseline'
 # icon.build-dir may end in this token: one build directory per iteration,
 # named baseline, increment_build1, increment_build2, ...
 SERIES_TOKEN = '{series}'
@@ -171,7 +178,7 @@ class Solve:
 
     @property
     def tmp_dir(self):
-        return self.path('tmp', 'path') or self.root / 'workspace' / 'tmp'
+        return self.path('tmp', 'path') or self.root / TMP_DIR
 
     @property
     def tmp_persist(self):
@@ -180,7 +187,7 @@ class Solve:
 
     @property
     def run_root(self):
-        return self.path('run', 'path') or self.root / 'lab_record'
+        return self.path('run', 'path') or self.root / LAB_RECORD_DIR
 
     @property
     def runs_dir(self):

@@ -10,7 +10,7 @@ import os
 import re
 from pathlib import Path
 
-from harness import HarnessError
+from harness import HarnessError, guard
 from harness.config import ROOT
 
 # Hard rules 1 and 2. The hook in guard.py is the enforcement that sees
@@ -86,7 +86,7 @@ DEFAULT_OPENCODE_PROVIDERS = {
     'sglang-curiosity': {
         'base_url': 'http://host.docker.internal:18080/v1',
         'api_key_env': 'HARNESS_OPENCODE_API_KEY',
-        'models': ('kimi-k2.7-code',),
+        'models': ('kimi-k2.7-code', 'deepseek-v4.1-flash'),
     },
     'sglang-leonardo': {
         'base_url': 'http://host.docker.internal:18081/v1',
@@ -126,15 +126,12 @@ def _opencode_patterns(command):
     """opencode globs: `*` matches zero or more characters, so a bare
     command and its argument form are two patterns.
 
-    Commands ending in ` *` return both the bare command and the with-args
-    form. When the base already contains a wildcard we preserve both the
-    exact-form and the trailing-wildcard form (e.g. `git * push` and
-    `git * push *`) instead of collapsing them into a single glob.
+    A command ending in ` *` yields both the bare command and the with-args
+    form, whichever wildcard the base already carries (e.g. `git * push` and
+    `git * push *`) rather than collapsing them into one glob.
     """
     if command.endswith(' *'):
         base = command[:-2]
-        if '*' in base:
-            return [base, base + ' *']
         return [base, base + ' *']
     if '*' in command:
         return [command if command.endswith('*') else command + '*']
@@ -185,17 +182,14 @@ def _opencode_provider_options(base_url=None, api_key_env=None):
     # Always reference the env var: a literal key would be committed with
     # .opencode/opencode.json. An unset var resolves to empty at runtime.
     options['apiKey'] = '{env:' + api_key_env + '}'
-    if os.environ.get(OPENCODE_TIMEOUT_ENV, DEFAULT_OPENCODE_TIMEOUT_MS):
-        options['timeout'] = int(os.environ.get(OPENCODE_TIMEOUT_ENV,
-                                                DEFAULT_OPENCODE_TIMEOUT_MS))
-    if os.environ.get(OPENCODE_HEADER_TIMEOUT_ENV,
-                      DEFAULT_OPENCODE_HEADER_TIMEOUT_MS):
-        options['headerTimeout'] = int(os.environ.get(
-            OPENCODE_HEADER_TIMEOUT_ENV, DEFAULT_OPENCODE_HEADER_TIMEOUT_MS))
-    if os.environ.get(OPENCODE_CHUNK_TIMEOUT_ENV,
-                      DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS):
-        options['chunkTimeout'] = int(os.environ.get(
-            OPENCODE_CHUNK_TIMEOUT_ENV, DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS))
+    for env_var, default, key in (
+            (OPENCODE_TIMEOUT_ENV, DEFAULT_OPENCODE_TIMEOUT_MS, 'timeout'),
+            (OPENCODE_HEADER_TIMEOUT_ENV, DEFAULT_OPENCODE_HEADER_TIMEOUT_MS,
+             'headerTimeout'),
+            (OPENCODE_CHUNK_TIMEOUT_ENV, DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS,
+             'chunkTimeout')):
+        if os.environ.get(env_var, default):
+            options[key] = int(os.environ.get(env_var, default))
     max_retries = os.environ.get(OPENCODE_MAX_RETRIES_ENV, '')
     if max_retries:
         options['maxRetries'] = int(max_retries)
@@ -283,9 +277,9 @@ def _build_agent():
 # Paths an agent may always write, as opencode globs (drift fix R8). The
 # precise allowed-scope.write check runs in the Claude Code PreToolUse hook;
 # opencode has no hooks, so here the default is 'ask' and only these safe
-# directories are pre-approved.
-WRITE_ALWAYS_GLOBS = ('lab_record/**', 'workspace/output/**',
-                      'workspace/tmp/**', 'tests/baseline/**')
+# directories are pre-approved. Derived from guard.WRITE_ALWAYS so the two
+# lists cannot drift apart.
+WRITE_ALWAYS_GLOBS = tuple(p.rstrip('/') + '/**' for p in guard.WRITE_ALWAYS)
 
 
 def _write_permission():

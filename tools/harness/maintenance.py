@@ -12,7 +12,8 @@ from pathlib import Path
 
 from harness import HarnessError, gitutil, labrecord, registry, stats, util
 from harness import config
-from harness.config import Solve, state_dir
+from harness.config import (BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR,
+                            state_dir)
 
 FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
 HARVEST_DIR = Path('lab_record') / 'harvest'
@@ -232,7 +233,7 @@ def append_tasks(root, items, stamp):
 # upgrade never touches it; tests/baseline/ is the instance's too. The same
 # table is the template write guard in guard.check_write.
 BOILERPLATE_PATHS = config.BOILERPLATE_PATHS
-INSTANCE_KEEP = ('tests/baseline/',)
+INSTANCE_KEEP = (BASELINE_DIR + '/',)
 # The upstream commit an instance was last synced to, written by init and
 # upgrade. It tells a file removed upstream apart from one the instance
 # wrote itself (a skill gained), which an upgrade must keep.
@@ -349,7 +350,8 @@ def init(root, upstream='', force=False):
                 shutil.rmtree(child)
             else:
                 child.unlink()
-    (lab / 'runs.csv').write_text(','.join(registry.RUN_COLUMNS) + '\n')
+    (lab / 'runs.csv').unlink(missing_ok=True)
+    registry.ensure_header(lab / 'runs.csv', registry.RUN_COLUMNS)
     (lab / 'builds.csv').unlink(missing_ok=True)
     (root / stats.STATS).write_text(stats.HEADER)
     shutil.rmtree(root / '.harness', ignore_errors=True)
@@ -358,7 +360,7 @@ def init(root, upstream='', force=False):
         blank_solve(solve_path)
     else:
         solve_path.write_text(json.dumps(SOLVE_TEMPLATE, indent=4) + '\n')
-    for keep in ('workspace/output', 'workspace/tmp', 'tests/baseline'):
+    for keep in (OUTPUT_DIR, TMP_DIR, BASELINE_DIR):
         directory = root / keep
         directory.mkdir(parents=True, exist_ok=True)
         (directory / '.gitkeep').touch()

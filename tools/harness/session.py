@@ -173,9 +173,9 @@ def finish_row(root, session_id, started, runtime, tokens_in, tokens_out,
                human_interventions):
     """Builds and appends the session_stats.csv row; once per session id."""
     root = Path(root)
-    for existing in registry.rows(root / stats.STATS):
-        if existing.get('session_id') == session_id:
-            return existing
+    existing = registry.find_row(root / stats.STATS, 'session_id', session_id)
+    if existing:
+        return existing
     outcome = util.read_json(outcome_file(root, session_id), {})
     previous = stats.previous_checkpoint(root)
     checkpoint = gitutil.head(root)
@@ -210,13 +210,8 @@ def clean_tmp(root):
 
 def runs_since(solve, started):
     """Run and build ids registered after the ISO timestamp `started`."""
-    found = []
-    for path, key in ((solve.registry, 'run_id'),
-                      (solve.builds_registry, 'build_id')):
-        for row in registry.rows(path):
-            if row.get('recorded_utc', '') > started:
-                found.append(row.get(key, '?'))
-    return found
+    return (registry.ids_since(solve.registry, 'run_id', started)
+            + registry.ids_since(solve.builds_registry, 'build_id', started))
 
 
 def reconcile(root, stale_after_s=SESSION_STALE_AFTER_S):

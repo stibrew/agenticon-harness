@@ -32,10 +32,7 @@ def load_run(solve, run_id):
 
 
 def run_row(solve, run_id):
-    for row in registry.rows(solve.registry):
-        if row.get('run_id') == run_id:
-            return row
-    return {}
+    return registry.find_row(solve.registry, 'run_id', run_id) or {}
 
 
 def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
