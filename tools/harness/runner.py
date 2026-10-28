@@ -17,8 +17,11 @@ def main(argv):
     if not job:
         print(f'{job_dir}: no job.json', file=sys.stderr)
         return 2
-    solve = Solve.load()
     try:
+        # Load solve.json inside the try: a missing or invalid file must be
+        # recorded as a failed status, not an uncaught abort, so the job is
+        # never lost (and a bare template clone with no solve.json behaves).
+        solve = Solve.load()
         if job['kind'] == 'build':
             return icon.execute_build(solve, job_dir)
         if job['kind'] == 'run':
