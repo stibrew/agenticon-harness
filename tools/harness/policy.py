@@ -71,7 +71,27 @@ OPENCODE_MAX_RETRIES_ENV = 'HARNESS_OPENCODE_MAX_RETRIES'
 OPENCODE_SUBAGENT_STEPS_ENV = 'HARNESS_OPENCODE_SUBAGENT_STEPS'
 DEFAULT_OPENCODE_MODEL = 'sglang-curiosity/kimi-k2.7-code'
 DEFAULT_OPENCODE_CRITIC_MODEL = 'google/gemini-2.5-pro'
-DEFAULT_OPENCODE_BASE_URL = 'http://0.0.0.0:18080/v1'
+# The endpoint the served models actually listen on from this container. The
+# 0.0.0.0 form never resolved here; the working value is the host gateway.
+# Override with HARNESS_OPENCODE_BASE_URL. A wrong value makes every opencode
+# session stall on connect with no output.
+DEFAULT_OPENCODE_BASE_URL = 'http://host.docker.internal:18080/v1'
+# Known providers, their default endpoints and the models they serve. Every
+# provider listed here is emitted in the generated opencode config so it can
+# be selected with HARNESS_OPENCODE_MODEL=provider-id/model-id. The active
+# provider's base URL can still be overridden with HARNESS_OPENCODE_BASE_URL.
+DEFAULT_OPENCODE_PROVIDERS = {
+    'sglang-curiosity': {
+        'base_url': 'http://host.docker.internal:18080/v1',
+        'api_key_env': 'HARNESS_OPENCODE_API_KEY',
+        'models': ('kimi-k2.7-code',),
+    },
+    'sglang-leonardo': {
+        'base_url': 'http://host.docker.internal:18081/v1',
+        'api_key_env': 'HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY',
+        'models': ('glm-4.7', 'qwen3.8-flash-next'),
+    },
+}
 # Conservative bounds: a whole request, the time to first byte, and the gap
 # between streamed chunks. 300/120/120 s give a slow-but-alive endpoint room
 # while still failing a truly hung one. Subagent steps cap how many model
@@ -141,17 +161,28 @@ def _opencode_model(env_var, default):
     return os.environ.get(env_var, default)
 
 
-def _opencode_provider_options():
+def _opencode_provider_options(base_url=None, api_key_env=None):
     """Provider options from env, with defaults for the request bounds.
 
-    baseURL, apiKey and the timeout/retry keys are written only when known,
-    so an unset env var never injects a null the runtime would reject.
+    Args:
+        base_url: Explicit base URL; if None, falls back to
+            HARNESS_OPENCODE_BASE_URL and then DEFAULT_OPENCODE_BASE_URL.
+        api_key_env: Name of the environment variable that holds the API key
+            for this provider. If None, falls back to
+            HARNESS_OPENCODE_API_KEY.
+
+    The API key is never written as a secret. opencode resolves `{env:VAR}` at
+    load time, so the key stays in the environment and out of the tracked
+    adapter file.
     """
-    base_url = os.environ.get(OPENCODE_BASE_URL_ENV, DEFAULT_OPENCODE_BASE_URL)
-    api_key = os.environ.get(OPENCODE_API_KEY_ENV, '')
+    if base_url is None:
+        base_url = os.environ.get(OPENCODE_BASE_URL_ENV, DEFAULT_OPENCODE_BASE_URL)
+    if api_key_env is None:
+        api_key_env = OPENCODE_API_KEY_ENV
     options = {'baseURL': base_url}
-    if api_key:
-        options['apiKey'] = api_key
+    # Always reference the env var: a literal key would be committed with
+    # .opencode/opencode.json. An unset var resolves to empty at runtime.
+    options['apiKey'] = '{env:' + api_key_env + '}'
     if os.environ.get(OPENCODE_TIMEOUT_ENV, DEFAULT_OPENCODE_TIMEOUT_MS):
         options['timeout'] = int(os.environ.get(OPENCODE_TIMEOUT_ENV,
                                                 DEFAULT_OPENCODE_TIMEOUT_MS))
@@ -170,23 +201,42 @@ def _opencode_provider_options():
 
 
 def _opencode_providers():
-    """Custom provider definition derived from HARNESS_OPENCODE_MODEL.
+    """Custom provider definitions derived from HARNESS_OPENCODE_MODEL.
 
-    The provider id is the part before the slash in the model string; the
-    model id is the part after. baseURL, apiKey and the request bounds
-    (timeout, headerTimeout, chunkTimeout, maxRetries) come from the
-    HARNESS_OPENCODE_* env vars.
+    The active provider id is the part before the slash in the model string;
+    the model id is the part after. Every known provider from
+    DEFAULT_OPENCODE_PROVIDERS is emitted so it can be selected by setting
+    HARNESS_OPENCODE_MODEL to provider-id/model-id. The active provider's
+    baseURL, apiKey and request bounds (timeout, headerTimeout, chunkTimeout,
+    maxRetries) come from the HARNESS_OPENCODE_* env vars.
     """
-    model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
-    provider_id, _, model_id = model.partition('/')
-    return {
-        provider_id: {
+    active_model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
+    active_provider_id, _, active_model_id = active_model.partition('/')
+    override_base_url = os.environ.get(OPENCODE_BASE_URL_ENV)
+
+    providers = {}
+    for provider_id, info in DEFAULT_OPENCODE_PROVIDERS.items():
+        base_url = info['base_url']
+        if provider_id == active_provider_id and override_base_url:
+            base_url = override_base_url
+        providers[provider_id] = {
             'npm': '@ai-sdk/openai-compatible',
             'name': provider_id,
-            'options': _opencode_provider_options(),
-            'models': {model_id: {'name': model_id}}
+            'options': _opencode_provider_options(
+                base_url, info.get('api_key_env')),
+            'models': {m: {'name': m} for m in info['models']}
         }
-    }
+
+    if active_provider_id not in providers:
+        base_url = override_base_url or DEFAULT_OPENCODE_BASE_URL
+        providers[active_provider_id] = {
+            'npm': '@ai-sdk/openai-compatible',
+            'name': active_provider_id,
+            'options': _opencode_provider_options(base_url),
+            'models': {active_model_id: {'name': active_model_id}}
+        }
+
+    return providers
 
 
 def _agent_dict(description, mode, temperature, tools, permission,
@@ -309,7 +359,11 @@ def opencode_config():
             'plan': _plan_agent(),
             'critic': _critic_agent(),
         },
-        'providers': _opencode_providers(),
+        # The key is singular: this opencode build rejects `providers`
+        # ("Unrecognized key"), which silently breaks every harness session
+        # started with the generated adapter. A hand edit in one instance had
+        # the fix and `harness sync` reverted it; this is the durable fix.
+        'provider': _opencode_providers(),
     }
 
 
