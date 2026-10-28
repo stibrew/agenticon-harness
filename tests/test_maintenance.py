@@ -114,6 +114,27 @@ class InitTest(unittest.TestCase):
                          gitutil.git(self.root, 'rev-parse', 'HEAD').strip())
         self.assertFalse((self.root / '.harness').exists())
 
+    def test_init_on_a_bare_template_clone(self):
+        # A fresh template clone has no instance files at all (they are
+        # gitignored). init must create every one of them.
+        root = support.bare_root(git=True)
+        self.addCleanup(support.remove, root)
+        self.assertFalse((root / 'solve.json').exists())
+        self.assertFalse((root / 'lab_record').exists())
+        maintenance.init(root)
+        self.assertTrue((root / 'solve.json').is_file())
+        self.assertEqual(maintenance.registry.header(
+            root / 'lab_record' / 'runs.csv'), registry.RUN_COLUMNS)
+        for name in ('STATE.md', 'log.md', 'plan.md'):
+            self.assertTrue((root / 'lab_record' / name).is_file())
+        for sub in ('runs', 'builds', 'backlog', 'harness-feedback',
+                    'sessions'):
+            self.assertTrue((root / 'lab_record' / sub).is_dir())
+        self.assertTrue((root / 'session_stats.csv').is_file())
+        solve = json.loads((root / 'solve.json').read_text())
+        self.assertEqual(solve['name'], '')
+        self.assertEqual(solve['definition-of-done'], [])
+
 
 class UpgradeTest(unittest.TestCase):
 
@@ -193,6 +214,28 @@ class UpgradeTest(unittest.TestCase):
         solve.write_text(json.dumps(data))
         with self.assertRaises(HarnessError):
             maintenance.upgrade(self.instance, 'upstream', self.branch)
+
+    def test_upgrade_leaves_gitignored_instance_files_alone(self):
+        # A real template gitignores the instance files. Upgrade touches only
+        # BOILERPLATE_PATHS, so untracked instance state must survive even
+        # though upstream does not carry it.
+        for rel in ('solve.json', 'lab_record/log.md', 'session_stats.csv'):
+            git(self.instance, 'rm', '-q', '--cached', rel)
+        (self.instance / '.gitignore').write_text(
+            'solve.json\nlab_record/\nsession_stats.csv\ntests/baseline/\n')
+        git(self.instance, 'add', '.gitignore')
+        git(self.instance, 'commit', '-q', '-m', 'Untrack instance files')
+        solve = json.loads((self.instance / 'solve.json').read_text())
+        solve['name'] = 'live-task'
+        (self.instance / 'solve.json').write_text(json.dumps(solve))
+        result = maintenance.upgrade(self.instance, 'upstream', self.branch,
+                                     url=str(self.upstream))
+        self.assertTrue(result['updated'])
+        self.assertTrue((self.instance / 'solve.json').is_file())
+        self.assertTrue((self.instance / 'lab_record' / 'log.md').is_file())
+        self.assertTrue((self.instance / 'session_stats.csv').is_file())
+        self.assertEqual(json.loads(
+            (self.instance / 'solve.json').read_text())['name'], 'live-task')
 
 
 if __name__ == '__main__':

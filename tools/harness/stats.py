@@ -7,6 +7,13 @@ from pathlib import Path
 from harness import gitutil, registry
 
 STATS = 'session_stats.csv'
+# The canonical header. The leading comment notes that columns from
+# human-interventions on were added after the first sessions; registry.header
+# skips '#' lines, so both old and new files parse.
+HEADER = ('# optional from the 5th column\n'
+          'session_id,started,ended,runtime,tokens-in,tokens-out,'
+          'checkpoint-path,diff-to-previous-state,comments,'
+          'new-outcome,path-to-skills-gained,human-interventions\n')
 # The SessionEnd hook has a fixed timeout; a huge transcript must not blow it.
 # Tokens sit in the assistant messages near the end, so reading the tail is
 # enough. Override with HARNESS_TRANSCRIPT_TAIL_BYTES.

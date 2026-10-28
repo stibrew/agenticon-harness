@@ -4,11 +4,12 @@ Also the command policy used by the Claude Code PreToolUse hook: builds and
 runs go through the harness CLIs, never through mpirun or build-icon.sh
 directly.
 """
+import os
 import re
 from pathlib import Path
 
 from harness import labrecord, util
-from harness.config import state_dir
+from harness.config import BOILERPLATE_PATHS, MAINTENANCE_ENV, state_dir
 
 STRIKE_LIMIT = 3
 
@@ -52,13 +53,15 @@ def _is_within(path, base):
         return False
 
 
-def check_write(root, path, scope=None):
+def check_write(root, path, scope=None, maintenance=None):
     """Reason to deny a write to `path`, or None.
 
     `scope` is the allowed-scope.write list from solve.json (may be empty).
-    Writes inside the scope and inside WRITE_ALWAYS are allowed; anything
-    else is denied so a drifting session cannot write outside the task. The
-    Bash guard cannot see file writes, so this is enforced on Edit/Write.
+    Writes inside the scope and inside WRITE_ALWAYS are allowed. A write to a
+    template path (BOILERPLATE_PATHS) is additionally denied unless the scope
+    names it: a task session must not edit the harness it runs on, or the
+    template drifts with every task. A maintenance session (env
+    HARNESS_MAINTENANCE truthy, or maintenance=True) bypasses that check.
     """
     root = Path(root)
     if not path:
@@ -72,12 +75,36 @@ def check_write(root, path, scope=None):
     for entry in scope or ():
         if _is_within(target, root / entry):
             return None
+    template = _template_name(root, target)
+    if template is not None:
+        if _is_maintenance(maintenance):
+            return None
+        return ('[harness] Denied: this is a harness template path '
+                f'({template}). A task session must not edit the harness it '
+                'runs on (the template would drift with every task). Record '
+                'the change with `tools/bin/harness feedback add --target '
+                '<path>` and it is harvested centrally, or run the session '
+                'with HARNESS_MAINTENANCE=1 to edit the template on purpose.')
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[harness] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
             'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
             f'3). {path} is outside. If the target is part of the task, ask '
             'the human to widen allowed-scope.write in solve.json.')
+
+
+def _is_maintenance(explicit=None):
+    if explicit is not None:
+        return explicit
+    return os.environ.get(MAINTENANCE_ENV, '').lower() in ('1', 'yes', 'true')
+
+
+def _template_name(root, target):
+    """The BOILERPLATE_PATHS entry `target` falls under, or None."""
+    for entry in BOILERPLATE_PATHS:
+        if _is_within(target, root / entry):
+            return entry
+    return None
 
 
 def check_command(command):

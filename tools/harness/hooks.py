@@ -101,7 +101,10 @@ def stop(payload, root):
         return 0, '', ''
     changed = (gitutil.is_dirty(root, exclude=('session_stats.csv',
                                                 '.harness/'))
-               or session.runs_since(solve, started))
+               or session.runs_since(solve, started)
+               or labrecord.latest_mtime(root / 'lab_record') > started_ts
+               or labrecord.latest_mtime(root / 'workspace' / 'output')
+               > started_ts)
     if not changed:
         return 0, '', ''
     problems = []
@@ -145,11 +148,25 @@ def session_end(payload, root):
 
 
 def _commit_stats(root):
+    """Commits session_stats.csv when the repo tracks it.
+
+    In a template checkout the file is gitignored (instance state), so there
+    is nothing to commit and this is a no-op. It is committed only when the
+    instance deliberately tracks it.
+    """
     try:
-        name, email = Solve.load(root).git_identity
-        if name and email and gitutil.is_dirty(root):
-            gitutil.commit(root, 'Record session stats', [],
-                           ['session_stats.csv'], name, email)
+        solve = Solve.load(root)
+        name, email = solve.git_identity
+        if not name or not email:
+            return
+        path = root / stats.STATS
+        if not path.is_file():
+            return
+        ignored = gitutil.git(root, 'check-ignore', stats.STATS, check=False)
+        if ignored.strip():
+            return
+        gitutil.commit(root, 'Record session stats', [],
+                       [stats.STATS], name, email)
     except HarnessError:
         pass
 

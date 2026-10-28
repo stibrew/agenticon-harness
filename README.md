@@ -10,6 +10,23 @@ Built for one machine at a time; the first target is a DGX Spark (GB10)
 container with the NVIDIA HPC SDK, running ICON hybrid jobs (atmosphere on the
 GPU, ocean on the CPU) through mkexp.
 
+## How it is used
+
+The repository is a **template**. Clone it, turn the clone into an *instance*
+with `harness init`, run sessions on the task in `solve.json`, and emit the
+session's work as an **artifact** with provenance. Three kinds of file:
+
+| Kind | Lives in | Committed where |
+|---|---|---|
+| **Template** | `AGENTS.md`, `README.md`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `VERSION` | the boilerplate repository, via `harness upgrade` |
+| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact and, if the user chooses, committed in the **target repo** |
+| **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run logs and model output | never |
+
+A task session must not edit the template (`AGENTS.md` hard rule 3): a template
+fix goes through `harness feedback add`, or a maintenance session started with
+`HARNESS_MAINTENANCE=1`. This is what stops the boilerplate drifting with every
+task.
+
 ## Quick start
 
 ```bash
@@ -18,11 +35,16 @@ tools/bin/harness init --upstream <boilerplate>   # blank task, empty lab record
 tools/bin/harness sync                            # write the runtime adapters
 ```
 
-1. Fill in `solve.json` (fields below).
+1. Fill in `solve.json` (fields below), including `output.target-repo` — the
+   repository the artifact should land next to.
 2. Start the agent in this directory. With Claude Code: `claude`. The
    `SessionStart` hook prints the current state; the `Stop` hook refuses to end
    a session that leaves the lab record stale.
-3. Push from the host yourself. The agent commits but never pushes, and never
+3. At the end of a session, `tools/bin/harness session end --emit-artifact`
+   writes `harness-artifacts/<task>/<session>/` (lab record, deliverables,
+   `provenance.json`) into `output.target-repo`. Commit it there if you want it;
+   the template repository stays clean.
+4. Push from the host yourself. The agent commits but never pushes, and never
    runs `sudo`; both are refused mechanically, and a third insistence shuts the
    harness down until a human runs `tools/bin/harness guard reset`.
 
@@ -59,6 +81,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
 | `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
+| `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives so the artifact (lab record, deliverables, `provenance.json`) lands next to the work and the user decides whether to commit it. |
 | `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
 | `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
 | `verify.max-slowdown-pct` | How much slower than the reference `icon verify` tolerates before a run fails (default 3). A check against `--ref` or `--baseline` is a speed claim: the slowdown gate and the timing checks apply, and `--no-strict-timing` relaxes the latter. |

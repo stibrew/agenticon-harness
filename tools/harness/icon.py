@@ -20,9 +20,7 @@ from harness.gpu import GpuSampler
 from harness.lock import Lock
 from verification import logcheck
 
-BUILD_COLUMNS = ['build_id', 'recorded_utc', 'step', 'git_commit',
-                 'source_dirty', 'branch', 'env_dir', 'duration_s', 'status',
-                 'log']
+BUILD_COLUMNS = registry.BUILD_COLUMNS
 SPAWN_WAIT_S = 15
 # Build steps that (re)link the executable of a build kind.
 STEP_KINDS = {'all': ('cpu', 'gpu'), 'cpu': ('cpu',), 'gpu': ('gpu',)}
