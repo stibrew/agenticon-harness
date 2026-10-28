@@ -102,8 +102,7 @@ class InitTest(unittest.TestCase):
         (self.root / 'lab_record' / 'STATE.md').write_text('# State\nused\n')
         with self.assertRaises(HarnessError):
             maintenance.init(self.root)
-        maintenance.init(self.root, upstream='/nowhere/boilerplate.git',
-                         force=True)
+        maintenance.init(self.root, force=True)
         self.assertEqual(registry.rows(self.root / 'lab_record' / 'runs.csv'),
                          [])
         self.assertEqual((self.root / 'lab_record' / 'STATE.md').read_text(),
@@ -111,10 +110,16 @@ class InitTest(unittest.TestCase):
         solve = json.loads((self.root / 'solve.json').read_text())
         self.assertEqual(solve['name'], '')
         self.assertEqual(solve['git']['user-name'], '')
-        self.assertIn('upstream', gitutil.git(self.root, 'remote').split())
         self.assertEqual((self.root / '.upstream').read_text().strip(),
                          gitutil.git(self.root, 'rev-parse', 'HEAD').strip())
         self.assertFalse((self.root / '.harness').exists())
+
+    def test_init_adds_no_remote(self):
+        # The clone already has origin; init must not add another remote.
+        before = gitutil.git(self.root, 'remote').split()
+        maintenance.init(self.root)
+        self.assertEqual(gitutil.git(self.root, 'remote').split(), before)
+        self.assertNotIn('upstream', before)
 
     def test_init_on_a_bare_template_clone(self):
         # A fresh template clone has no instance files at all (they are
