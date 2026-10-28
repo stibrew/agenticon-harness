@@ -91,11 +91,11 @@ run is not evidence for a conclusion.
    `--emit-artifact` writes the session's lab record, deliverables and
    `provenance.json` into `solve.json` `output.target-repo`.
 5. `lab_record/`, `solve.json` and `session_stats.csv` are gitignored in the
-   template. Commit ICON changes in the ICON tree on `agent/<name>`; the user
-   commits the emitted artifact in the target repository if they want it
-   persisted. Only a session whose checkout *is* the template commits the lab
-   record (`tools/bin/harness commit -m "<subject>" lab_record
-   session_stats.csv`).
+   template. Commit ICON changes in the ICON tree on the branch `solve.json`
+   `icon.branch` names (no prefix); the user commits the emitted artifact in
+   the target repository if they want it persisted. Only a session whose
+   checkout *is* the template commits the lab record
+   (`tools/bin/harness commit -m "<subject>" lab_record session_stats.csv`).
 
 The Claude Code `Stop` hook refuses to end a session that changed files or
 registered a run without steps 2 and 4.

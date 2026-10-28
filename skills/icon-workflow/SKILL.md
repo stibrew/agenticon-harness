@@ -53,9 +53,10 @@ a rebuild of the same source reuses the current one.
 
 ## Before a run that changes ICON source
 
-Commit in the ICON tree first (`harness commit --repo icon`) on
-`agent/<name>`, then rebuild the affected build (`icon build gpu` or `cpu`).
-`icon build` and `icon run` record the commit and whether the tree was dirty.
+Commit in the ICON tree first (`harness commit --repo icon`) on the branch
+`solve.json` `icon.branch` names (used as-is, defaults to `name`), then rebuild
+the affected build (`icon build gpu` or `cpu`). `icon build` and `icon run`
+record the commit and whether the tree was dirty.
 
 ## Reading results
 
