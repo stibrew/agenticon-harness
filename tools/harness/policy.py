@@ -28,10 +28,18 @@ ALLOWED_COMMANDS = (
     'nvidia-smi', 'cuobjdump', 'ldd')
 # Read-only commands available to subagents (explore, plan, critic, verifier,
 # plan-review). The default for these agents is deny, so this list is explicit.
+# It includes the harness reads whose absence would make the verifier unable to
+# follow its own procedure (agents/verifier.md step 2: icon status, icon
+# verify). Job-launching commands (icon build/run/experiment, harness commit)
+# stay out: a read-only subagent must not take the machine lock or write.
 READONLY_ALLOWED_COMMANDS = (
     'rg *', 'grep *', 'find *', 'ls *', 'cat *', 'head *', 'tail *', 'wc *',
     'tree *', 'file *', 'stat *',
-    'git status', 'git log *', 'git diff *', 'git show *', 'git branch *')
+    'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
+    'tools/bin/icon status *', 'tools/bin/icon verify *',
+    './tools/bin/icon status *', './tools/bin/icon verify *',
+    'tools/bin/harness session status',
+    './tools/bin/harness session status')
 # Shell metacharacters that defeat token-based allowlists. Denied in opencode
 # bash permissions because opencode has no PreToolUse hook to catch compound
 # commands the way Claude Code does.

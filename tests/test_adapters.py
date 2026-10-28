@@ -129,6 +129,29 @@ class PolicyTest(unittest.TestCase):
                                  int(policy.DEFAULT_OPENCODE_SUBAGENT_STEPS))
         self.assertNotIn('steps', cfg['agent']['build'])
 
+    def test_readonly_agents_can_run_the_verifier_procedure(self):
+        # agents/verifier.md needs `icon status` and `icon verify`; the opencode
+        # stub must allow them or the verifier cannot do its job.
+        for command in ('tools/bin/icon status *', 'tools/bin/icon verify *'):
+            with self.subTest(command=command):
+                self.assertIn(command, policy.READONLY_ALLOWED_COMMANDS)
+        for agent in ('explore', 'plan', 'critic'):
+            bash = policy.opencode_config()['agent'][agent]['permission']['bash']
+            self.assertEqual(bash['tools/bin/icon verify *'], 'allow')
+            self.assertEqual(bash['tools/bin/icon status *'], 'allow')
+
+    def test_readonly_agents_cannot_launch_or_commit(self):
+        # Job-launching and write commands must stay denied for subagents.
+        # verifier/plan-review are file stubs, not entries in the agent block.
+        for name in ('verifier', 'plan-review'):
+            stub = (support.REPO / '.opencode' / 'agents' /
+                    f'{name}.md').read_text()
+            with self.subTest(agent=name):
+                self.assertIn('"tools/bin/icon verify *": allow', stub)
+                self.assertNotIn('"tools/bin/icon build', stub)
+                self.assertNotIn('"tools/bin/icon run', stub)
+                self.assertNotIn('"tools/bin/harness commit', stub)
+
     def test_opencode_config_is_self_contained(self):
         cfg = policy.opencode_config()
         self.assertIn('model', cfg)

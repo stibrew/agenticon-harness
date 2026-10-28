@@ -53,6 +53,18 @@ permission:
     "git show *": allow
     "git branch": allow
     "git branch *": allow
+    "tools/bin/icon status": allow
+    "tools/bin/icon status *": allow
+    "tools/bin/icon verify": allow
+    "tools/bin/icon verify *": allow
+    "./tools/bin/icon status": allow
+    "./tools/bin/icon status *": allow
+    "./tools/bin/icon verify": allow
+    "./tools/bin/icon verify *": allow
+    "tools/bin/harness session status": allow
+    "tools/bin/harness session status *": allow
+    "./tools/bin/harness session status": allow
+    "./tools/bin/harness session status *": allow
     "*;*": deny
     "*&&*": deny
     "*||*": deny
