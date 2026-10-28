@@ -159,9 +159,7 @@ def lock(solve):
 
 
 def source_state(src):
-    return {'git_commit': gitutil.head(src),
-            'source_dirty': 'yes' if gitutil.is_dirty(src) else 'no',
-            'branch': gitutil.current_branch(src)}
+    return gitutil.source_state(src)
 
 
 def _check_branch(solve, state):

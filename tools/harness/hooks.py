@@ -9,8 +9,8 @@ import os
 import sys
 from pathlib import Path
 
-from harness import HarnessError, gitutil, guard, labrecord, session, stats
-from harness import util
+from harness import HarnessError, config, gitutil, guard, labrecord, session
+from harness import stats, util
 from harness.config import ROOT, Solve, state_dir
 
 STOP_BLOCK_LIMIT = 3
@@ -102,8 +102,9 @@ def stop(payload, root):
     changed = (gitutil.is_dirty(root, exclude=('session_stats.csv',
                                                 '.harness/'))
                or session.runs_since(solve, started)
-               or labrecord.latest_mtime(root / 'lab_record') > started_ts
-               or labrecord.latest_mtime(root / 'workspace' / 'output')
+               or labrecord.latest_mtime(root / config.LAB_RECORD_DIR)
+               > started_ts
+               or labrecord.latest_mtime(root / config.OUTPUT_DIR)
                > started_ts)
     if not changed:
         return 0, '', ''

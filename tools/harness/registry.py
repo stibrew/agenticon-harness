@@ -67,5 +67,19 @@ def last_run_id(path):
     return found[-1]['run_id'] if found else ''
 
 
+def find_row(path, key, value):
+    """The first row whose `key` equals `value`, or None."""
+    for row in rows(path):
+        if row.get(key) == value:
+            return row
+    return None
+
+
+def ids_since(path, id_key, since):
+    """The `id_key` of every row recorded after the ISO timestamp `since`."""
+    return [row.get(id_key, '?') for row in rows(path)
+            if row.get('recorded_utc', '') > since]
+
+
 def new_run_id(prefix):
     return f'{prefix}-{util.stamp()}'

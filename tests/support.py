@@ -10,14 +10,14 @@ from harness import registry, stats
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 
-RUNS_HEADER = ','.join(registry.RUN_COLUMNS) + '\n'
 STATS_HEADER = stats.HEADER
 
 
 def make_root(solve=None, git=False):
     root = Path(tempfile.mkdtemp(prefix='harness-test-'))
     (root / 'lab_record' / 'runs').mkdir(parents=True)
-    (root / 'lab_record' / 'runs.csv').write_text(RUNS_HEADER)
+    registry.ensure_header(root / 'lab_record' / 'runs.csv',
+                           registry.RUN_COLUMNS)
     (root / 'lab_record' / 'STATE.md').write_text(
         '# State\n\n## Needs human\n- none\n\n## Runs of note\n- none\n')
     (root / 'lab_record' / 'log.md').write_text('# Log\n')

@@ -7,11 +7,12 @@ the implementation repo named by solve.json `output.target-repo`, with a
 provenance.json that records exactly what produced it. The user decides
 whether to git-commit that directory in the target repo.
 """
+import csv
 import shutil
 from pathlib import Path
 
 from harness import HarnessError, gitutil, registry, util
-from harness.config import Solve
+from harness.config import LAB_RECORD_DIR, OUTPUT_DIR, Solve
 
 ARTIFACTS_DIR = 'harness-artifacts'
 
@@ -24,7 +25,7 @@ EPHEMERAL_GLOBS = ('runs/*/run.log', 'runs/*/runner.log',
 
 def artifact_root(solve):
     """The directory the artifact tree is written under."""
-    return solve.output_target_repo or (solve.root / 'workspace' / 'output')
+    return solve.output_target_repo or (solve.root / OUTPUT_DIR)
 
 
 def artifact_dir(solve, session_id):
@@ -38,17 +39,18 @@ def provenance(solve, session_id):
     source = solve.icon_source_dir
     source_state = {}
     if source and (source / 'configure').is_file():
+        state = gitutil.source_state(source)
         source_state = {
             'icon_source_dir': str(source),
-            'icon_git_commit': gitutil.head(source),
-            'icon_dirty': 'yes' if gitutil.is_dirty(source) else 'no',
-            'icon_branch': gitutil.current_branch(source)}
+            'icon_git_commit': state['git_commit'],
+            'icon_dirty': state['source_dirty'],
+            'icon_branch': state['branch']}
     runs = registry.rows(solve.registry)
     builds = registry.rows(solve.builds_registry)
     return {
         'harness_version': _read(solve.root / 'VERSION'),
         'harness_git_commit': gitutil.head(solve.root),
-        'harness_dirty': 'yes' if gitutil.is_dirty(solve.root) else 'no',
+        'harness_dirty': gitutil.dirty_label(solve.root),
         'task': solve.name,
         'session_id': session_id,
         'emitted': util.utc_now(),
@@ -76,8 +78,8 @@ def emit(solve, session_id, dest=None, include_runs=True):
     out.mkdir(parents=True)
 
     _copy_file(root / 'solve.json', out / 'solve.json')
-    _copy_lab_record(solve, out / 'lab_record', include_runs)
-    _copy_tree(root / 'workspace' / 'output', out / 'deliverables')
+    _copy_lab_record(solve, out / LAB_RECORD_DIR, include_runs)
+    _copy_tree(root / OUTPUT_DIR, out / 'deliverables')
     _copy_session_row(solve, session_id, out / 'session_stats.csv')
     util.write_json(out / 'provenance.json', provenance(solve, session_id))
     return out, {'files': sum(1 for _ in out.rglob('*') if _.is_file()),
@@ -100,17 +102,14 @@ def _copy_lab_record(solve, dest, include_runs):
 
 
 def _copy_session_row(solve, session_id, dest):
-    import csv
     from harness import stats
-    rows = registry.rows(solve.root / stats.STATS)
-    mine = [r for r in rows if r.get('session_id') == session_id]
-    if not mine:
+    row = registry.find_row(solve.root / stats.STATS, 'session_id', session_id)
+    if not row:
         return
-    columns = list(mine[0].keys())
     with open(dest, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=columns)
+        writer = csv.DictWriter(f, fieldnames=list(row.keys()))
         writer.writeheader()
-        writer.writerows(mine)
+        writer.writerow(row)
 
 
 def _copy_file(src, dest):
