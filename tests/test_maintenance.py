@@ -1,6 +1,8 @@
+import contextlib
 import json
 import subprocess
 import unittest
+from unittest import mock
 
 from harness import HarnessError, gitutil, labrecord, maintenance, registry
 from tests import support
@@ -236,6 +238,55 @@ class UpgradeTest(unittest.TestCase):
         self.assertTrue((self.instance / 'session_stats.csv').is_file())
         self.assertEqual(json.loads(
             (self.instance / 'solve.json').read_text())['name'], 'live-task')
+
+
+class PixiLockTest(unittest.TestCase):
+    """check_pixi_lock is advisory: it warns, never fails init."""
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    @contextlib.contextmanager
+    def _pixi(self, returncode, which='/usr/bin/pixi'):
+        def fake(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, returncode, '', '')
+
+        with mock.patch.object(maintenance.shutil, 'which',
+                               return_value=which), \
+                mock.patch.object(maintenance.subprocess, 'run',
+                                  side_effect=fake):
+            yield
+
+    def test_no_manifest_is_silent(self):
+        self.assertEqual(maintenance.check_pixi_lock(self.root), '')
+
+    def test_missing_lock_warns(self):
+        (self.root / 'pixi.toml').write_text('[workspace]\n')
+        self.assertIn('pixi.lock is missing',
+                      maintenance.check_pixi_lock(self.root))
+
+    def test_stale_lock_warns(self):
+        (self.root / 'pixi.toml').write_text('[workspace]\n')
+        (self.root / 'pixi.lock').write_text('lock\n')
+        with self._pixi(returncode=1):
+            self.assertIn('stale', maintenance.check_pixi_lock(self.root))
+
+    def test_good_lock_is_silent(self):
+        (self.root / 'pixi.toml').write_text('[workspace]\n')
+        (self.root / 'pixi.lock').write_text('lock\n')
+        with self._pixi(returncode=0):
+            self.assertEqual(maintenance.check_pixi_lock(self.root), '')
+
+    def test_no_pixi_binary_is_silent(self):
+        (self.root / 'pixi.toml').write_text('[workspace]\n')
+        (self.root / 'pixi.lock').write_text('lock\n')
+        with self._pixi(returncode=0, which=None), \
+                mock.patch.object(maintenance.Path, 'home',
+                                  return_value=self.root / 'nohome'):
+            self.assertEqual(maintenance.check_pixi_lock(self.root), '')
 
 
 if __name__ == '__main__':

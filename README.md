@@ -58,7 +58,57 @@ tools/bin/icon status
 tools/bin/icon verify <run id> --set-baseline
 ```
 
-Tests: `python3 -m unittest discover -s tests -t .`
+### With pixi
+
+The test and dev environment is packaged with [pixi](https://pixi.sh); the
+system python is not needed.
+
+```bash
+pixi install        # resolve from pixi.lock and create .pixi/envs/
+pixi run test       # the full unittest suite (python 3.12 + the science deps)
+pixi run sync       # read-only check that .claude/.opencode match policy.py
+pixi run sync-write # rewrite the adapters from policy.py
+```
+
+`pixi run test` runs `python3 -m unittest discover -s tests -t .` inside the
+`default` environment: python 3.12, numpy, xarray, zarr, netCDF4 and PyYAML,
+which is what the suite needs to run with no skips. `pixi run sync` is
+`tools/bin/harness sync --check`, the read-only adapter-drift check (the
+writing form is `pixi run sync-write`). `pixi run icon` and `pixi run harness`
+forward to the two CLIs; because those take the machine lock and talk to the
+system/NVHPC toolchain, the pixi task only passes the arguments through.
+
+The `build` environment adds the generic tooling `build-icon.sh` expects
+(`bash`, `coreutils`, `git`, `make`):
+
+```bash
+pixi install -e build     # or: pixi run -e build <task>
+```
+
+**The NVHPC SDK is not provided by pixi.** `nvfortran`, `nvc` and the MPI it
+ships are a container/system install on the GB10 target, not a conda package;
+the `build` environment only carries the generic build tooling around it. See
+`tools/build_and_run_icon/gb10-hybrid/README.md` for how the SDK is obtained.
+
+#### pixi.lock staleness policy
+
+`pixi.lock` is **committed in the template** (not gitignored): a fresh clone
+should resolve the identical environment, so the lock travels with `pixi.toml`
+through `harness upgrade` exactly like any other template file. A stale lock
+is the failure mode to prevent, so it is made **detectable**:
+
+```bash
+pixi install --locked   # exits non-zero if pixi.lock is stale vs pixi.toml
+```
+
+`--locked` aborts when the lock does not match the manifest, so it works as a
+staleness gate (CI, or a pre-commit check). `--frozen` installs from the lock
+as-is and never rewrites it; plain `pixi install` rewrites the lock when it is
+stale.
+
+**Refresh:** after editing `pixi.toml`, run `pixi install` (or `pixi lock`) to
+rewrite `pixi.lock`, then commit both files together. Run
+`pixi install --locked` before committing to confirm the lock is up to date.
 
 ## solve.json
 
