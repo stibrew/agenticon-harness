@@ -46,7 +46,10 @@ conversation.
    at a time), record provenance, sample the GPU and register the result.
 3. **Write only inside `allowed-scope.write` of `solve.json`** plus
    `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`.
-   `workspace/input/`, `/opt` and `/usr` are read-only.
+   `workspace/input/`, `/opt` and `/usr` are read-only. Enforced: under Claude
+   Code the `PreToolUse` hook denies an Edit/Write outside these; under opencode
+   only the four always-writable directories are pre-approved, so a write
+   inside `allowed-scope.write` asks first (opencode has no hooks).
 4. **Never clone ICON.** `icon.source-dir` in `solve.json` is the checkout to
    use. If it is empty or not a checkout, stop and ask.
 5. **Commit, never push.** Identity from `solve.json` `git`, through
@@ -101,11 +104,16 @@ and short; `log.md` is append-only, dated and tagged (`[run]`, `[build]`,
 A run counts as working when `icon verify` reports: finished, no NaN or abort
 in the log, timer report present, GPU busy fraction above the threshold for a
 GPU run, and outputs within tolerance of the baseline in `tests/baseline/`.
-For a performance change, SDPD against `previous_run` as well, and
-`icon verify --timing`: a speed claim needs `timing comparable` to pass (same
-optimisation level per language, no other load on the shared machine). Use
-the `verifier` agent for a fresh-context check before calling a milestone
-done.
+A check against `--ref` or `--baseline` is a performance claim: a run slower
+than the reference beyond `verify.max-slowdown-pct` (default 3) fails, and so
+do timing warnings (mixed optimisation levels, other load) unless
+`--no-strict-timing` says otherwise. Without a reference there is nothing to
+compare, so timing stays a warning; pass `--timing` to force it. Use the
+`verifier` agent for a fresh-context check before calling a milestone done.
+
+The task cannot be closed before every `solve.json` `definition-of-done` item
+is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
+`harness session end --task-complete` refuses while any box is unticked.
 
 ## Tools
 
@@ -117,7 +125,8 @@ done.
 | `icon status` | Lock, running jobs, last runs and builds. |
 | `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity. |
-| `harness session start \| end \| needs-human \| status` | Session ritual helpers; the Claude Code hooks call them. |
+| `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
+| `harness dod show \| init` | The definition-of-done checklist; `session end --task-complete` refuses while any box is unticked. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness prompt` | Assemble these instructions and the skills for API-based agents. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |

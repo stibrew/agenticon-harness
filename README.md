@@ -49,7 +49,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 | `hints` | Where to look first, what to try, what to avoid. |
 | `references` | Papers, issues, docs, paths. One entry per item. |
 | `definition-of-done` | Checks that must pass, one per entry. The verifier applies them literally, so vague entries are not accepted. |
-| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. |
+| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write outside it, and the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
 | `allowed-scope.read-only` | Paths that need an explicit warning. |
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
@@ -61,6 +61,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 | `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
 | `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
+| `verify.max-slowdown-pct` | How much slower than the reference `icon verify` tolerates before a run fails (default 3). A check against `--ref` or `--baseline` is a speed claim: the slowdown gate and the timing checks apply, and `--no-strict-timing` relaxes the latter. |
 
 ## Where things are
 
