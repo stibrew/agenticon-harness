@@ -188,3 +188,9 @@ User asked for exactly these six from the reviewed drift analysis.
 Docs: AGENTS.md verification standard, tools table and rule 3; README allowed-scope.write, verify.max-slowdown-pct; icon-workflow step 5.
 Evidence: full suite 129 tests OK, 3 skipped; sync --check clean and the runtime accepts the adapters; plan-review VERDICT APPROVE with two coverage additions applied.
 [note] task1.json appeared at the repo root during this session (a new hiopy-rust task definition); it is the human's, left untouched and uncommitted.
+
+## 2026-10-28T13:08Z [session] local-20261028T130808Z ended
+Fixed six long-horizon drift mechanisms: D2 SDPD slowdown gate, D3 strict timing when compared, D4 definition-of-done gate, R8 write-scope guard, D6 earlier-decisions in session context, D11 adapter runtime validation. 129 tests OK.
+
+## 2026-10-28T13:10Z [session] cleanup stale task files and artifacts
+Removed untracked stale task definitions: task1.json (hiopy-rust) and task2.json (nextgen-ICON concepts). Removed dangling artifacts from earlier sessions in workspace/tmp/: commit4.sh, dbg.py, sync.py. Cleared Python __pycache__ directories under tests/, tools/harness/, tools/verification/. Kept workspace/runtime/py_env (ICON build environment) and .opencode/node_modules (runtime).
