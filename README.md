@@ -1,54 +1,64 @@
-# Boilerplate Long-horizon Harness for ICON climate model
+# ICON long-horizon harness
 
-A reusable scaffold for agentic work on the ICON climate model that outlasts a
-single context window: the task is a file, the memory is a lab record in git,
-every build and run is registered with its provenance and measured, and the
-rules that keep an autonomous agent safe are enforced by the runtime, not only
-written down.
-
-Built for one machine at a time; the first target is a DGX Spark (GB10)
+Agentic work on the ICON climate model that outlasts a single context window:
+the task is a file (`solve.json`), the memory is a lab record in git, every
+build and run is registered with its provenance and measured, and the rules
+that keep an autonomous agent safe are enforced by the runtime, not only written
+down. Built for one machine at a time — the first target is a DGX Spark (GB10)
 container with the NVIDIA HPC SDK, running ICON hybrid jobs (atmosphere on the
 GPU, ocean on the CPU) through mkexp.
 
-## How it is used
+This repository is a **template**. It is not a workspace: you clone it, turn the
+clone into an *instance*, run sessions on one task, and emit each session's work
+as an **artifact** you decide whether to keep. The template itself never
+accumulates task state.
 
-The repository is a **template**. Clone it, turn the clone into an *instance*
-with `harness init`, run sessions on the task in `solve.json`, and emit the
-session's work as an **artifact** with provenance. Three kinds of file:
+## The recommended workflow
 
-| Kind | Lives in | Committed where |
-|---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `VERSION` | the boilerplate repository, via `harness upgrade` |
-| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact and, if the user chooses, committed in the **target repo** |
-| **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run logs and model output | never |
+```text
+   clone the template            turn it into an instance         run the task
+   ───────────────────           ────────────────────────         ────────────
+   git clone <boilerplate>  ──▶  harness init              ──▶   edit solve.json
+        my-task                       harness sync                start the agent
+                                                                 run sessions
+                                                                        │
+        review + push                                                each session
+   ◀────────────────────────────  harness artifact emit  ◀──────────────┘
+   commit the artifact in              (writes the lab
+   the target repo if you              record + provenance
+   want it persisted                   next to the work)
+```
 
-A task session must not edit the template (`AGENTS.md` hard rule 3): a template
-fix goes through `harness feedback add`, or a maintenance session started with
-`HARNESS_MAINTENANCE=1`. This is what stops the boilerplate drifting with every
-task.
-
-## Quick start
+### 1. Clone the template and make an instance
 
 ```bash
 git clone <boilerplate> my-task && cd my-task
-tools/bin/harness init --upstream <boilerplate>   # blank task, empty lab record
+tools/bin/harness init --upstream <boilerplate>   # create solve.json, lab_record/
 tools/bin/harness sync                            # write the runtime adapters
 ```
 
-1. Fill in `solve.json` (fields below), including `output.target-repo` — the
-   repository the artifact should land next to.
-2. Start the agent in this directory. With Claude Code: `claude`. The
-   `SessionStart` hook prints the current state; the `Stop` hook refuses to end
-   a session that leaves the lab record stale.
-3. At the end of a session, `tools/bin/harness session end --emit-artifact`
-   writes `harness-artifacts/<task>/<session>/` (lab record, deliverables,
-   `provenance.json`) into `output.target-repo`. Commit it there if you want it;
-   the template repository stays clean.
-4. Push from the host yourself. The agent commits but never pushes, and never
-   runs `sudo`; both are refused mechanically, and a third insistence shuts the
-   harness down until a human runs `tools/bin/harness guard reset`.
+`harness init` is the only thing that creates the instance files
+(`solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`,
+`workspace/output/`); they are gitignored in the template, so a fresh clone has
+none of them.
 
-The tools work without any agent:
+### 2. Describe the task
+
+Fill in `solve.json` — the goal, the definition of done, `allowed-scope.write`,
+the ICON source and build paths, and `output.target-repo` (the repository the
+artifact should land next to). Fields are documented below. Then seed the
+checklist the task cannot be closed without:
+
+```bash
+tools/bin/harness dod init        # lab_record/dod.md, one box per definition-of-done item
+```
+
+### 3. Run the sessions
+
+Start the agent in this directory (Claude Code: `claude`; other runtimes read
+`AGENTS.md`). The `SessionStart` hook prints the current state; the `Stop` hook
+refuses to end a session that leaves the lab record stale. The agent works the
+task one step at a time, always through the two CLIs:
 
 ```bash
 tools/bin/icon build all        # detached by default; --wait to block
@@ -58,27 +68,68 @@ tools/bin/icon status
 tools/bin/icon verify <run id> --set-baseline
 ```
 
-### With pixi
+`icon verify` against a reference is a **speed claim**: the run fails if it is
+slower than the reference beyond `verify.max-slowdown-pct` (default 3) or if the
+timing is not comparable. The tools work with no agent at all.
 
-The test and dev environment is packaged with [pixi](https://pixi.sh); the
-system python is not needed.
+### 4. Emit the artifact
+
+At the end of a session (the agent does this, or you do):
+
+```bash
+tools/bin/harness session end --outcome "<one line>" [--task-complete] [--emit-artifact]
+```
+
+`--emit-artifact` writes `harness-artifacts/<task>/<session>/` into
+`output.target-repo`:
+
+```text
+harness-artifacts/<task>/<session>/
+  solve.json            snapshot of the task definition
+  lab_record/           the durable memory (STATE, log, plan, dod, runs.csv, runs/)
+  deliverables/         workspace/output/
+  session_stats.csv     this session's row
+  provenance.json       harness version + commit, session id, run/build ids, ICON commit
+```
+
+The template repository stays clean; commit the artifact in the **target repo**
+if you want it persisted. `harness artifact emit|show` does the same on demand.
+
+### 5. Review and push
+
+Commits are local. **Push yourself** — the agent commits but never pushes, and
+never runs `sudo`; both are refused mechanically, and a third insistence shuts
+the harness down until a human runs `tools/bin/harness guard reset`.
+
+## Three kinds of file
+
+| Kind | Lives in | Committed where |
+|---|---|---|
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository, via `harness upgrade` |
+| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/.gitkeep` aside | never in the boilerplate; emitted as an artifact and, if you choose, committed in the target repo |
+| **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run logs and model output | never |
+
+A task session must not edit the template (`AGENTS.md` hard rule 3): that is
+what stops the harness drifting with every task. A template fix goes through
+`harness feedback add` (harvested centrally), or a **maintenance session**
+started with `HARNESS_MAINTENANCE=1`. Enforced under Claude Code by the
+`PreToolUse` hook, which denies a file edit or a shell command that writes a
+template path.
+
+## Environment (pixi)
+
+The test and development environment is packaged with
+[pixi](https://pixi.sh); a system python is not needed.
 
 ```bash
 pixi install        # resolve from pixi.lock and create .pixi/envs/
-pixi run test       # the full unittest suite (python 3.12 + the science deps)
-pixi run sync       # read-only check that .claude/.opencode match policy.py
+pixi run test       # the full unittest suite, no skips
+pixi run sync       # read-only adapter-drift check
 pixi run sync-write # rewrite the adapters from policy.py
 ```
 
-`pixi run test` runs `python3 -m unittest discover -s tests -t .` inside the
-`default` environment: python 3.12, numpy, xarray, zarr, netCDF4 and PyYAML,
-which is what the suite needs to run with no skips. `pixi run sync` is
-`tools/bin/harness sync --check`, the read-only adapter-drift check (the
-writing form is `pixi run sync-write`). `pixi run icon` and `pixi run harness`
-forward to the two CLIs; because those take the machine lock and talk to the
-system/NVHPC toolchain, the pixi task only passes the arguments through.
-
-The `build` environment adds the generic tooling `build-icon.sh` expects
+The `default` environment is python 3.12 with numpy, xarray, zarr, netCDF4 and
+PyYAML. The `build` environment adds the generic tooling `build-icon.sh` expects
 (`bash`, `coreutils`, `git`, `make`):
 
 ```bash
@@ -86,29 +137,14 @@ pixi install -e build     # or: pixi run -e build <task>
 ```
 
 **The NVHPC SDK is not provided by pixi.** `nvfortran`, `nvc` and the MPI it
-ships are a container/system install on the GB10 target, not a conda package;
-the `build` environment only carries the generic build tooling around it. See
-`tools/build_and_run_icon/gb10-hybrid/README.md` for how the SDK is obtained.
+ships are a container/system install on the GB10 target; see
+`tools/build_and_run_icon/gb10-hybrid/README.md`.
 
-#### pixi.lock staleness policy
-
-`pixi.lock` is **committed in the template** (not gitignored): a fresh clone
-should resolve the identical environment, so the lock travels with `pixi.toml`
-through `harness upgrade` exactly like any other template file. A stale lock
-is the failure mode to prevent, so it is made **detectable**:
-
-```bash
-pixi install --locked   # exits non-zero if pixi.lock is stale vs pixi.toml
-```
-
-`--locked` aborts when the lock does not match the manifest, so it works as a
-staleness gate (CI, or a pre-commit check). `--frozen` installs from the lock
-as-is and never rewrites it; plain `pixi install` rewrites the lock when it is
-stale.
-
-**Refresh:** after editing `pixi.toml`, run `pixi install` (or `pixi lock`) to
-rewrite `pixi.lock`, then commit both files together. Run
-`pixi install --locked` before committing to confirm the lock is up to date.
+`pixi.lock` is committed in the template so a fresh clone resolves the identical
+environment. `pixi install --locked` is the staleness gate (non-zero when the
+lock does not match `pixi.toml`); after editing `pixi.toml`, run `pixi install`
+to refresh the lock and commit both. `harness init` warns when the lock is
+missing or stale.
 
 ## solve.json
 
@@ -120,8 +156,8 @@ rewrite `pixi.lock`, then commit both files together. Run
 | `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
 | `hints` | Where to look first, what to try, what to avoid. |
 | `references` | Papers, issues, docs, paths. One entry per item. |
-| `definition-of-done` | Checks that must pass, one per entry. The verifier applies them literally, so vague entries are not accepted. |
-| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write outside it, and the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
+| `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. |
+| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
 | `allowed-scope.read-only` | Paths that need an explicit warning. |
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
@@ -131,22 +167,52 @@ rewrite `pixi.lock`, then commit both files together. Run
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
 | `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
-| `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives so the artifact (lab record, deliverables, `provenance.json`) lands next to the work and the user decides whether to commit it. |
+| `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives. |
 | `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
 | `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
 | `verify.max-slowdown-pct` | How much slower than the reference `icon verify` tolerates before a run fails (default 3). A check against `--ref` or `--baseline` is a speed claim: the slowdown gate and the timing checks apply, and `--no-strict-timing` relaxes the latter. |
 
+## Command reference
+
+| Command | Purpose |
+|---|---|
+| `icon build [step]` | Build ICON through `build-icon.sh` under the machine lock; detached, `--wait` to block. |
+| `icon experiment [config] [KEY=VALUE ...]` | Generate the mkexp run scripts for the current build. |
+| `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
+| `icon status` | Lock, running jobs, last runs and builds. |
+| `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD, slowdown gate. |
+| `harness init` | Turn a clone into a fresh instance. |
+| `harness sync [--check]` | Regenerate / check the runtime adapters from `tools/harness/policy.py`. |
+| `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; `--emit-artifact` on `end`. |
+| `harness dod show \| init` | The definition-of-done checklist. |
+| `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json`. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity. |
+| `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
+| `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
+| `harness upgrade [--url URL]` | Pull newer boilerplate paths into an instance (one commit, no merge). |
+| `harness harvest SOURCE ...` | Boilerplate maintenance: collect instance feedback into `plan.md`. |
+
+`AGENTS.md` is the full reference: layout, hard rules, session protocol, and what
+each runtime (Claude Code, opencode, API) gets. Agents load it on their own; it
+reads fine for humans too.
+
 ## Where things are
 
-`AGENTS.md` is the reference: layout, hard rules, session protocol, every
-tool, how the boilerplate and its instances stay in step, and what each
-runtime (Claude Code, opencode, API) gets. Agents load it on
-their own; it reads fine for humans too.
+| Path | Role |
+|---|---|
+| `AGENTS.md` | The agent reference and the project's hard rules. |
+| `solve.json` | Instance. The task definition. |
+| `lab_record/` | Instance. `STATE.md`, `log.md`, `plan.md`, `dod.md`, `runs.csv`, `runs/`, `backlog/`. |
+| `tools/bin/` | Template. The `icon` and `harness` CLIs. |
+| `tools/build_and_run_icon/` | Template. The machine-specific ICON build and run scripts. |
+| `skills/`, `agents/` | Template. Procedures and subagent definitions. |
+| `tests/` | Template. Harness unit tests; `tests/baseline/` is instance state. |
+| `workspace/` | `input/` read-only data, `output/` deliverables, `tmp/` scratch. |
 
 ## Third-party content
 
 Six skills are adapted from [umputun/cc-thingz](https://github.com/umputun/cc-thingz)
-(MIT); see `skills/LICENSE-cc-thingz.txt`. The ICON build and run scripts
-under `tools/build_and_run_icon/` carry ICON's BSD-3-Clause header.
+(MIT); see `skills/LICENSE-cc-thingz.txt`. The ICON build and run scripts under
+`tools/build_and_run_icon/` carry ICON's BSD-3-Clause header.
 
-[ICON](https://www.icon-model.org/) is an open-source climate model
+[ICON](https://www.icon-model.org/) is an open-source climate model.
