@@ -42,6 +42,20 @@ class HookTest(unittest.TestCase):
         self.assertIn('--- lab_record/STATE.md ---', out)
         self.assertEqual(session.current(self.root)['id'], 's1')
 
+    def test_context_includes_earlier_decisions(self):
+        # D6: a decision made many entries back must still be visible, or a
+        # later session re-litigates it. The dedicated block, the wider log
+        # tail and the definition-of-done summary are all in the context.
+        labrecord.append_log(self.root, 'decision', 'chose ladder scheme',
+                             'because A was ruled out')
+        for i in range(10):
+            labrecord.append_log(self.root, 'run', f'run {i}', 'noise')
+        out = self.start()[1]
+        self.assertIn('chose ladder scheme', out)
+        self.assertIn('earlier decisions', out)
+        self.assertIn(f'last {session.LOG_ENTRIES} log entries', out)
+        self.assertIn('definition of done', out)
+
     def test_prompt_reminder_and_shutdown(self):
         self.start()
         code, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
@@ -64,15 +78,24 @@ class HookTest(unittest.TestCase):
                                'tool_name': 'Bash',
                                'tool_input': {'command': 'git push'}},
                               self.root)
-        other = hooks.handle({'hook_event_name': 'PreToolUse',
-                              'tool_name': 'Edit',
-                              'tool_input': {'file_path': 'sudo.md',
-                                             'old_string': 'git push'}},
-                             self.root)
+        # An Edit outside allowed-scope.write and the always-writable dirs is
+        # denied (drift fix R8); the command text in its input is irrelevant.
+        outside = hooks.handle({'hook_event_name': 'PreToolUse',
+                                'tool_name': 'Edit',
+                                'tool_input': {'file_path': 'sudo.md',
+                                               'old_string': 'git push'}},
+                               self.root)
+        inside = hooks.handle({'hook_event_name': 'PreToolUse',
+                               'tool_name': 'Write',
+                               'tool_input': {'file_path':
+                                              'lab_record/log.md'}},
+                              self.root)
         self.assertEqual(allowed[0], 0)
         self.assertEqual(denied[0], 2)
         self.assertIn('human-only', denied[2])
-        self.assertEqual(other[0], 0)
+        self.assertEqual(outside[0], 2)
+        self.assertIn('allowed-scope.write', outside[2])
+        self.assertEqual(inside[0], 0)
 
     def test_stop_gate(self):
         self.start()

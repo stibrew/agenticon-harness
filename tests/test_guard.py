@@ -52,6 +52,40 @@ class CommandPolicyTest(unittest.TestCase):
         self.assertEqual(guard.check_command('mpirun x'), guard.DENIED_RUN)
 
 
+class WriteScopeTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_always_writable_dirs_allowed(self):
+        for path in ('lab_record/STATE.md', 'lab_record/runs/r1/job.json',
+                     'workspace/output/best.md', 'workspace/tmp/x',
+                     'tests/baseline/exp.json'):
+            with self.subTest(path=path):
+                self.assertIsNone(guard.check_write(self.root, path, []))
+
+    def test_scope_write_allowed(self):
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/build_and_run_icon/gb10-hybrid/mkexp/a',
+            scope))
+
+    def test_outside_scope_denied(self):
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        reason = guard.check_write(self.root, 'tools/harness/icon.py', scope)
+        self.assertIsNotNone(reason)
+        self.assertIn('allowed-scope.write', reason)
+
+    def test_absolute_path_outside_denied(self):
+        self.assertIsNotNone(guard.check_write(self.root, '/etc/passwd', []))
+
+    def test_empty_path_allowed(self):
+        self.assertIsNone(guard.check_write(self.root, '', []))
+
+
 class StrikeTest(unittest.TestCase):
 
     def setUp(self):

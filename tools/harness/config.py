@@ -204,3 +204,14 @@ class Solve:
     @property
     def definition_of_done(self):
         return self.get('definition-of-done', default=[]) or []
+
+    @property
+    def verify(self):
+        """solve.json verify block over the defaults in verification.runcheck."""
+        from verification import runcheck  # local: keeps config import-light
+        return {**runcheck.VERIFY_DEFAULTS, **(self.get('verify') or {})}
+
+    @property
+    def allowed_scope_write(self):
+        """Paths the agent may change; empty means unconstrained."""
+        return self.get('allowed-scope', 'write', default=[]) or []

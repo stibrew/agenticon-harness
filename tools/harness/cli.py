@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from harness import HarnessError, gitutil, guard, icon, labrecord
+from harness import HarnessError, dod, gitutil, guard, icon, labrecord
 from harness import hooks, maintenance, policy, session
 from harness.config import ROOT, Solve
 from verification import runcheck
@@ -173,9 +173,18 @@ def icon_verify(argv):
     p.add_argument('--vars', default='', help='comma-separated variables')
     p.add_argument('--json', action='store_true')
     p.add_argument('--timing', action='store_true',
-                   help='the run is evidence for a speed claim: timing '
+                   help='force the run to be treated as a speed claim: timing '
                         'warnings (mixed optimisation levels, other load, '
-                        'flags differing from the reference) fail it')
+                        'flags differing from the reference) fail it. A '
+                        'comparison against --ref or --baseline is already '
+                        'treated this way by default')
+    p.add_argument('--no-strict-timing', dest='no_strict', action='store_true',
+                   help='do not fail the run on timing warnings even when it '
+                        'is compared against a reference')
+    p.add_argument('--max-slowdown', type=float, default=None,
+                   help='percent a run may be slower than the reference before '
+                        'it fails (default solve.json verify.max-slowdown-pct, '
+                        'else 3)')
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.set_baseline:
@@ -183,9 +192,10 @@ def icon_verify(argv):
                                      a.min_gpu_busy)
         print(f'[harness] baseline written: {path}')
     variables = [v for v in a.vars.split(',') if v] or None
+    strict = False if a.no_strict else (True if a.timing else None)
     result = runcheck.verify(solve, a.run_id, a.ref or None, a.baseline,
                              a.rtol, a.atol, a.min_gpu_busy, variables,
-                             a.timing)
+                             a.timing, a.max_slowdown, strict)
     print(json.dumps(result, indent=2, default=str) if a.json
           else runcheck.format_result(result))
     return 0 if result['passed'] else 1
@@ -256,6 +266,35 @@ def harness_session(argv):
         return 0 if result['interrupted'] or result['running_jobs'] else 1
     else:
         print(json.dumps(session.current(ROOT), indent=2))
+    return 0
+
+
+def harness_dod(argv):
+    p = _parser('harness dod', 'The definition of done as a checklist the '
+                'task cannot be closed without (drift fix D4).')
+    sub = p.add_subparsers(dest='cmd')
+    sub.add_parser('show', help='print the checklist and status')
+    w = sub.add_parser('init', help='create or refresh lab_record/dod.md '
+                       'from solve.json, preserving existing ticks')
+    w.add_argument('--force', action='store_true',
+                   help='reset every box, discarding ticks')
+    a = p.parse_args(argv)
+    if a.cmd in (None, 'show'):
+        items = dod.parse(ROOT)
+        if not items:
+            print('[harness] lab_record/dod.md is missing; run '
+                  '`tools/bin/harness dod init`')
+            return 1
+        for done, text in items:
+            print(f"  [{'x' if done else ' '}] {text}")
+        done, total, _ = dod.status(ROOT)
+        print(f'[harness] {done}/{total} ticked')
+        return 0
+    path, changed = dod.write(ROOT, force=a.force)
+    print(f"[harness] {'wrote' if changed else 'kept'} "
+          f"{path.relative_to(ROOT)}")
+    done, total, _ = dod.status(ROOT)
+    print(f'[harness] {done}/{total} ticked')
     return 0
 
 
@@ -335,12 +374,20 @@ def harness_sync(argv):
     a = p.parse_args(argv)
     if a.check:
         problems = policy.drift(ROOT)
-        print('\n'.join(f'[harness] out of date: {p}' for p in problems)
-              or '[harness] adapters match the policy')
-        return 1 if problems else 0
+        invalid = policy.validate(ROOT)
+        print('\n'.join(f'[harness] out of date: {p}' for p in problems))
+        print('\n'.join(f'[harness] invalid: {p}' for p in invalid))
+        if not problems and not invalid:
+            print('[harness] adapters match the policy and the runtime '
+                  'accepts them')
+        return 1 if problems or invalid else 0
     changed = policy.sync(ROOT)
     print('\n'.join(f'[harness] wrote {c}' for c in changed)
           or '[harness] adapters already match the policy')
+    invalid = policy.validate(ROOT)
+    if invalid:
+        print('\n'.join(f'[harness] invalid: {p}' for p in invalid))
+        return 1
     return 0
 
 
@@ -431,4 +478,5 @@ COMMANDS = {
                 'guard': harness_guard, 'prompt': harness_prompt,
                 'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
-                'upgrade': harness_upgrade, 'init': harness_init}}
+                'upgrade': harness_upgrade, 'init': harness_init,
+                'dod': harness_dod}}

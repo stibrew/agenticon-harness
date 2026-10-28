@@ -116,6 +116,20 @@
           "*|*": "deny",
           "*$(*": "deny",
           "*<(*": "deny"
+        },
+        "edit": {
+          "*": "ask",
+          "lab_record/**": "allow",
+          "workspace/output/**": "allow",
+          "workspace/tmp/**": "allow",
+          "tests/baseline/**": "allow"
+        },
+        "write": {
+          "*": "ask",
+          "lab_record/**": "allow",
+          "workspace/output/**": "allow",
+          "workspace/tmp/**": "allow",
+          "tests/baseline/**": "allow"
         }
       },
       "prompt": "{file:../AGENTS.md}"

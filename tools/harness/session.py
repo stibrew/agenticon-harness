@@ -13,7 +13,11 @@ from harness import stats, util
 from harness.config import Solve, state_dir
 
 STATE_LINES = 80
-LOG_ENTRIES = 3
+# A fresh agent needs the recent history, not just the last three entries: the
+# decision that already ruled an approach out is often further back, and not
+# seeing it is what makes a long task re-litigate and re-run (drift fix D6).
+LOG_ENTRIES = 8
+DECISION_ENTRIES = 12
 RUNS_SHOWN = 3
 # A session that has not been heard from for this long is treated as dead
 # when the next session starts. Generous: an agent can spend a while in one
@@ -98,6 +102,15 @@ def context(root, session=None):
     lines.append(_head(root / labrecord.STATE, STATE_LINES))
     lines.append(f'--- last {LOG_ENTRIES} log entries ---')
     lines.append(labrecord.last_entries(root, LOG_ENTRIES) or '(none)')
+    prior = labrecord.entries_with_tags(root, labrecord.DECISION_TAGS,
+                                        DECISION_ENTRIES)
+    if prior:
+        lines.append(f'--- earlier decisions, deviations, dead-ends and '
+                     f'needs-human (last {DECISION_ENTRIES}) ---')
+        lines.append(prior)
+    if solve is not None:
+        from harness import dod  # lazy: avoids a config import cycle
+        lines.append(f'[harness] {dod.summary(root)}')
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')
@@ -136,6 +149,11 @@ def end(root, outcome, comment='', skills_gained='', task_complete=False,
     root = Path(root)
     session = current(root)
     session_id = session.get('id') or f'local-{util.stamp()}'
+    if task_complete:
+        # Refuse to declare the task done until every definition-of-done item
+        # is ticked in lab_record/dod.md (drift fix D4).
+        from harness import dod  # lazy: avoids a config import cycle
+        dod.check_complete(root)
     data = {'outcome': outcome, 'comment': comment,
             'skills_gained': skills_gained, 'task_complete': task_complete,
             'ended': util.utc_now()}
