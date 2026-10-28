@@ -137,12 +137,36 @@ D10. plan.md accretes. maintenance.py:174-199 appends harvest tasks with dedup o
 
 Ranked by how far they let the result quietly degrade: D2, D1, D6, D5, D8, D4, D10, D3, D7, D9.
 Not drift sources: the guard, secrecy rules, provenance timestamps and the lock are all mechanical and do not decay over time.
-Next: sglang-kimi review of this analysis (workspace/tmp/drift/kimi-review.log) before any fix is chosen.
+Next: sglang-kimi review of this analysis before any fix is chosen.
 
 ## 2026-10-28T12:30Z [learned] D11: the generated opencode adapter was silently invalid
 Found while launching the Kimi review: the generated .opencode/opencode.json used the plural key "providers", which this opencode build rejects ("Configuration is invalid ... Unrecognized key: providers"). Every harness session under opencode would fail to start. An uncommitted hand edit in this instance had the fix (singular "provider"); my earlier `harness sync` reverted it, and `sync --check` still reported clean because policy.py was wrong in the same way. Fixed policy.py:316 to emit "provider", regenerated the adapters, added test_opencode_config_uses_the_singular_provider_key, and `opencode debug config` now resolves.
 [learned] This is a drift mechanism in its own right: the generated adapters can be invalid for the installed runtime while `sync --check` passes, because the check compares the file to the same policy that produced the wrong output. A schema/runtime validation step is missing.
 Evidence: opencode debug config before -> "Unrecognized key: providers"; after -> resolves. Full suite 105 tests OK, 3 skipped; sync --check clean.
+
+## 2026-10-28T12:38Z [learned] D12: the default provider endpoint did not resolve
+Second adapter bug found the same way: DEFAULT_OPENCODE_BASE_URL was `http://0.0.0.0:18080/v1`, which does not resolve from this container (curl -> 000). The served models answer on `http://host.docker.internal:18080/v1` (with the key, 200). An opencode session against the default stalls on connect with no output, which is exactly the symptom seen when the first Kimi review appeared to hang.
+[decision] Changed DEFAULT_OPENCODE_BASE_URL to the host gateway, documented that a wrong value makes every session stall, and made the API key an opencode `{env:HARNESS_OPENCODE_API_KEY}` reference so no secret is ever written to the tracked adapter. The human then extended this to multiple providers with per-provider key env vars (see the 12:45Z entries).
+Evidence: curl to 0.0.0.0:18080 -> 000; to host.docker.internal:18080 with key -> 200; opencode debug config resolves; full suite green.
+
+## 2026-10-28T12:40Z [learned] sglang-kimi review of the drift analysis
+Reviewer: opencode run --model sglang-curiosity/kimi-k2.7-code --agent plan (run detached, output read and reconciled below; the raw log was scratch and is gone). Two adapter bugs had to be fixed before it could run at all (the plural provider key, D11; the baseURL default, D12 below).
+
+Verdicts: D1 CONFIRMED, D2 CONFIRMED, D3 CONFIRMED, D4 CONFIRMED, D5 PARTLY (wrong path: it is tools/harness/timers.py, not tools/verification/, and it takes the FIRST report containing integrate_nh, not an earlier one), D6 PARTLY (the retention claim is wrong: labrecord appends forever; the real problem is that context shows only the last 3 entries - accessibility, not retention), D7 CONFIRMED, D8 CONFIRMED, D9 PARTLY (empty history returns '', not +0/-0; only a rewritten checkpoint gives +0/-0), D10 CONFIRMED.
+Reviewer's additions, strongest first:
+R8. allowed-scope.write is enforced by nothing. guard.py blocks only sudo/push/raw mpirun, and hooks.py PreToolUse checks only Bash commands; no rule restricts Edit/Write to solve.json allowed-scope.write. A drifting agent can write anywhere. (Security and drift.)
+R2. The build series grows without bound: config.py next_env_dir makes increment_buildN forever; disk fills and icon status shows only current/next.
+R4. _metrics_from_other_logs (icon.py) takes the newest 10 *.log by mtime, so an old run's log touched late can supply the current run's timers.
+R5. Experiment parameters are overwritten: icon.py writes {exp}.values.json every icon experiment; no versioning, history lost except in runs.csv notes.
+R7. Source-dirty runs only warn; prepare_run proceeds, so an agent can compare dirty binaries unknowingly.
+R9. Stale-lock (900 s) and stale-session (1800 s) thresholds disagree; a session can look live for 15 min after its lock was reclaimed and a second GPU job started.
+R11. No baseline is forced: a speed claim can be recorded with no --baseline and no output check.
+R6. previous_run also ignores build/env_dir, not only experiment.
+R3. Registries grow unbounded; status shows only the last 5.
+R1. (path correction, folded into D5.) R10. (D11 restated.) R12. (wait_idle cancel, already backlogged.)
+Over-blown: D7 (low frequency, robustness not a spiral), D9 (minor), D10 (project hygiene, not ICON result quality).
+Reviewer's top three to fix: D2+D3 (make correctness gating the default), D1 (enforce the budget), D6+D11 (evidence accessible and self-checking).
+[decision] No fix chosen yet; this entry records the reviewed analysis. Candidate plan tasks: D1 budget enforcement, D2 a configurable SDPD regression threshold, R8 allowed-scope guard, D6 raise the log tail, D11 a schema check in sync --check.
 
 ## 2026-10-28T12:45Z [decision] Added sglang-leonardo provider to opencode adapters
 User asked for additional model endpoints on port 18081/v1 under provider name "sglang-leonardo" with models glm-4.7 and qwen3.8-flash-next. Refactored policy.py to support multiple providers via DEFAULT_OPENCODE_PROVIDERS, with HARNESS_OPENCODE_MODEL selecting provider-id/model-id and HARNESS_OPENCODE_BASE_URL overriding the active provider's endpoint.
