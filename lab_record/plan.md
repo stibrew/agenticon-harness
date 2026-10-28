@@ -133,3 +133,30 @@ as a [deviation] before any file is changed.
 - [x] lab_record/backlog/wait-idle-cannot-be-cancelled.md (D).
 - [x] [learned] entry in log.md with all four pockets and evidence.
 - [x] Verification: backlog files present; log entry dated.
+
+### Task 11: Fix the six quality-drift mechanisms (D2, D3, D4, R8, D6, D11)
+From the reviewed drift analysis (log.md 12:20Z and 12:40Z).
+- [x] D2: runcheck._sdpd_check fails a run slower than the reference beyond
+      `verify.max-slowdown-pct` (default 3); `--max-slowdown` overrides.
+- [x] D3: a comparison against --ref/--baseline is a speed claim; timing
+      warnings fail it by default, `--no-strict-timing` relaxes; no reference
+      stays a warning.
+- [x] D4: tools/harness/dod.py + `harness dod init|show` + lab_record/dod.md;
+      `session end --task-complete` refuses while any DoD box is unticked.
+- [x] R8: guard.check_write denies an Edit/Write outside allowed-scope.write
+      and the always-writable dirs; wired into hooks.pre_tool_use; the Claude
+      Code PreToolUse matcher includes the file tools; opencode gets edit/write
+      permissions (default ask, safe dirs allowed).
+- [x] D6: session context shows 8 log entries plus a dedicated earlier
+      decisions/deviations/dead-ends/needs-human block and the DoD summary.
+- [x] D11: policy.validate runs opencode on the generated config and
+      JSON-parses both adapters; `harness sync --check` fails on an invalid
+      adapter, not only on drift from policy.py.
+- [x] Tests: tests/test_dod.py (new), and additions to test_machine, test_guard,
+      test_hooks, test_adapters.
+- [x] plan-review APPROVED; two coverage additions applied (solve.json
+      max-slowdown override; stronger D6 context assertions).
+- [x] Docs: AGENTS.md verification standard and tools table; README
+      verify.max-slowdown-pct and the write-scope note; icon-workflow skill.
+- [x] Verification: full suite 129 tests OK, 3 skipped; sync --check clean and
+      the runtime accepts the adapters.

@@ -176,3 +176,15 @@ Evidence: tools/harness/policy.py carries DEFAULT_OPENCODE_PROVIDERS with sglang
 ## 2026-10-28T12:50Z [decision] Per-provider API key env vars
 User noted the two providers use different API keys. Added `api_key_env` to each entry in DEFAULT_OPENCODE_PROVIDERS: sglang-curiosity keeps HARNESS_OPENCODE_API_KEY for backward compatibility; sglang-leonardo uses HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY. The generated .opencode/opencode.json references the correct env var per provider.
 Evidence: policy.py DEFAULT_OPENCODE_PROVIDERS['sglang-leonardo']['api_key_env'] == 'HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY'; test_opencode_sglang_leonardo_provider asserts the apiKey field; full suite 108 tests OK, 3 skipped; harness sync --check clean.
+
+## 2026-10-28T13:20Z [learned] fixed six drift mechanisms (D2, D3, D4, R8, D6, D11)
+User asked for exactly these six from the reviewed drift analysis.
+- D2: runcheck._sdpd_check now fails a run slower than the reference beyond verify.max-slowdown-pct (default 3, solve.json or `icon verify --max-slowdown`). A "passing" 30% slowdown is no longer possible.
+- D3: verify treats any --ref/--baseline comparison as a speed claim, so timing warnings (mixed optimisation levels, other load) fail it by default; `--no-strict-timing` relaxes, and with no reference they stay warnings.
+- D4: tools/harness/dod.py, `harness dod init|show`, lab_record/dod.md. session.end(task_complete=True) calls dod.check_complete and refuses while any definition-of-done box is unticked. Refreshing dod.md preserves ticks by slot.
+- R8: guard.check_write denies an Edit/Write outside allowed-scope.write and lab_record/, workspace/output/, workspace/tmp/, tests/baseline/. Wired into hooks.pre_tool_use for Edit/Write/MultiEdit/NotebookEdit; the Claude Code PreToolUse matcher now covers those tools; the opencode build agent gets edit/write permissions (default ask; the four safe dirs allowed). [decision] opencode cannot run the hook, so its scope inside allowed-scope.write is prompt-gated rather than pre-approved; documented in AGENTS.md rule 3.
+- D6: session.context shows 8 log entries (was 3) plus a dedicated block of the last 12 [decision]/[deviation]/[dead-end]/[refused]/[needs-human] entries, and the dod summary. This is the anti-rework fix: a prior decision stays visible instead of scrolling away.
+- D11: policy.validate() runs `opencode debug config` on the generated adapter (and JSON-parses both adapters); `harness sync --check` now fails on an invalid adapter, not only on drift from the same policy that produced it. Verified by breaking the key on purpose: sync --check reported both "out of date" and "opencode rejected the config", exit 1.
+Docs: AGENTS.md verification standard, tools table and rule 3; README allowed-scope.write, verify.max-slowdown-pct; icon-workflow step 5.
+Evidence: full suite 129 tests OK, 3 skipped; sync --check clean and the runtime accepts the adapters; plan-review VERDICT APPROVE with two coverage additions applied.
+[note] task1.json appeared at the repo root during this session (a new hiopy-rust task definition); it is the human's, left untouched and uncommitted.

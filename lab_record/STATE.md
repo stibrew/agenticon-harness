@@ -1,21 +1,24 @@
 # State
-Task: harness hardening + drift analysis + sglang-leonardo endpoints (deviation from sdpd-tune)
-Updated: 2026-10-28T12:55Z
+Task: harness hardening + drift fixes + sglang providers (deviation from sdpd-tune)
+Updated: 2026-10-28T13:25Z
 
 ## Status
-Harness hardening from earlier sessions is committed. This session added:
-- The long-horizon quality-drift analysis (log.md 12:20Z, D1-D10) and its sglang-kimi review (12:40Z). Kimi confirmed D1-D4, D7, D8, D10; corrected D5 (path is tools/harness/timers.py; first report, not earlier), D6 (accessibility, not retention), D9 (overstated); and added R2-R12. Strongest new finding: R8, allowed-scope.write is enforced by nothing. Full text in log.md.
-- Two adapter bugs that had to be fixed for any opencode session to run: D11 the plural `providers` key (this build wants `provider`), D12 the default baseURL `0.0.0.0:18080` does not resolve (host.docker.internal does). The API key is now an `{env:...}` reference, so no secret is in the tracked adapter.
-- The human then added the sglang-leonardo provider (port 18081, models glm-4.7 and qwen3.8-flash-next) with per-provider API keys; policy.py carries DEFAULT_OPENCODE_PROVIDERS.
-Evidence: full suite 108 tests OK, 3 skipped; harness sync --check clean; opencode debug config resolves.
+Harness hardening, the drift analysis (log.md 12:20Z D1-D10 and its sglang-kimi review 12:40Z) and the sglang-leonardo provider work are committed. This session then fixed the six drift mechanisms the user chose (plan.md Task 11):
+- D2: a run slower than the reference beyond `verify.max-slowdown-pct` (default 3) now fails `icon verify`; `--max-slowdown` overrides.
+- D3: any `--ref`/`--baseline` comparison is a speed claim, so timing warnings fail it by default; `--no-strict-timing` relaxes. No reference stays a warning.
+- D4: `lab_record/dod.md` + `harness dod init|show`; `session end --task-complete` refuses while any definition-of-done box is unticked.
+- R8: Edit/Write outside `allowed-scope.write` and the always-writable dirs is denied (Claude Code PreToolUse hook; opencode permissions default ask).
+- D6: session context shows 8 log entries plus a block of earlier decisions/deviations/dead-ends/needs-human, and the DoD summary.
+- D11: `harness sync --check` now runs opencode on the generated adapter and fails on an invalid config, not only on drift from policy.py.
+Evidence: full suite 129 tests OK, 3 skipped; sync --check clean and the runtime accepts the adapters; plan-review APPROVE.
 
 ## Next step
-Choose which drift mechanism to fix first. The reviewer's top three: D2+D3 (make correctness gating the default), D1 (enforce the solve.json budget), D6+D11 (evidence accessible and self-checking). Then return to the sdpd-tune ICON task in solve.json.
+Still open from the drift analysis: D1 (enforce the solve.json budget), and backlog B/D (stop-gate escape, wait_idle cancel). Otherwise return to the sdpd-tune ICON task in solve.json, or the new task1.json (hiopy-rust) if the human intends to switch tasks.
 
 ## Open questions
-- Which drift fix first: D1 budget enforcement, D2 a configurable SDPD regression threshold, R8 an allowed-scope write guard, D6 a larger log tail, D11 a schema check in sync --check?
+- D1 (budget enforcement: refuse `icon run`/`build` past the solve.json caps) was not in this batch; fix it next, or leave it honour-only?
 - Should provider defaults move entirely to env vars so new endpoints do not need policy.py edits?
-- Should sync --check validate the generated config against the opencode binary schema, not just compare to policy.py? (Same as D11.)
+- opencode has no hooks, so its allowed-scope.write is prompt-gated, not pre-approved like Claude Code; acceptable, or add a wrapper?
 
 ## Needs human
 - none
