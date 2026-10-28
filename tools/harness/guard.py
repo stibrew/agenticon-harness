@@ -120,6 +120,226 @@ def check_command(command):
     return None
 
 
+# Shell command forms that write files. The file-tool guard (check_write)
+# cannot see these, so a command that redirects onto or edits a template path
+# must be caught here too.
+#
+# Detection is intentionally conservative: we only block commands that clearly
+# target a BOILERPLATE_PATHS entry. A false negative on an exotic shell form
+# is acceptable; a false positive that blocks legitimate lab_record,
+# workspace, or read-only inspection is not.
+_REDIRECT_RE = re.compile(r'(?:\d+|&)?(?:>>|>\|?)\s*(\S+)')
+_CMD_SPLIT_RE = re.compile(r'\s*(?:(?<![>])\|(?:\|)?|&&|;)\s*')
+
+
+def check_command_write(root, command, scope=None, maintenance=None):
+    """Reason a command must not run because it writes a template path.
+
+    Catches the shell forms the Edit/Write guard cannot see: a redirection
+    onto a template file, `sed -i/--in-place` on one, and common mutating
+    commands with a template path destination. A maintenance session or an
+    explicit allowed-scope.write entry lifts the denial.
+    """
+    if not command or _is_maintenance(maintenance):
+        return None
+    for segment in command.splitlines():
+        if _segment_writes_template(root, segment, scope):
+            return ('[harness] Denied: this command writes a harness template '
+                    'path. A task session must not edit the harness it runs '
+                    'on. Use `tools/bin/harness feedback add`, or run the '
+                    'session with HARNESS_MAINTENANCE=1 to edit it on '
+                    'purpose (AGENTS.md hard rule 3).')
+    return None
+
+
+def _segment_writes_template(root, segment, scope):
+    """Return True if a single command segment writes a template path."""
+    masked = _mask_quoted(segment)
+
+    # Output redirections bind to the command they follow.  Detect them on
+    # the masked line before splitting, because a split on '|' would also
+    # slice a '>|' redirect.
+    for token in _REDIRECT_RE.findall(masked):
+        if _is_template_write(root, token, scope):
+            return True
+
+    for sub in _split_commands(masked):
+        command, args = _command_and_args(sub)
+        if not command:
+            continue
+
+        if command == 'sed':
+            if _sed_is_inplace(args):
+                for token in _sed_files(args):
+                    if _is_template_write(root, token, scope):
+                        return True
+        elif command in ('cp', 'mv', 'install'):
+            positional = _positional_args(args)
+            if positional and _is_template_write(root, positional[-1], scope):
+                return True
+        elif command in ('tee', 'truncate', 'touch', 'rm', 'chmod', 'chown',
+                         'ln'):
+            for token in _positional_args(args):
+                if _is_template_write(root, token, scope):
+                    return True
+        elif command == 'dd':
+            for token in _dd_output_files(args):
+                if _is_template_write(root, token, scope):
+                    return True
+
+    return False
+
+
+def _mask_quoted(text):
+    """Return text with quoted spans replaced by spaces.
+
+    The result has the same length as text so offsets stay aligned.  Backslash
+    escaping is honoured outside single quotes; inside single quotes
+    everything is literal.
+    """
+    out = []
+    in_single = False
+    in_double = False
+    escape = False
+    for ch in text:
+        if escape:
+            out.append(' ')
+            escape = False
+            continue
+        if ch == '\\' and not in_single:
+            out.append(' ')
+            escape = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            out.append(' ')
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            out.append(' ')
+            continue
+        out.append(' ' if in_single or in_double else ch)
+    return ''.join(out)
+
+
+def _split_commands(masked):
+    """Split a masked command line on unquoted shell operators."""
+    parts = _CMD_SPLIT_RE.split(masked)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _command_and_args(masked_segment):
+    """Return (command_word, argument_tokens) for a masked shell segment."""
+    # Remove output/input redirects and their targets so they do not become
+    # positional arguments.  Also discard file-descriptor shuffles and comments.
+    rest = _REDIRECT_RE.sub(' ', masked_segment)
+    rest = re.sub(r'(?:\d+)?<\s*\S+', ' ', rest)
+    rest = re.sub(r'\d*>&\d+', ' ', rest)
+    rest = re.sub(r'#.*$', ' ', rest)
+    rest = rest.strip().rstrip('&').rstrip(')').strip()
+
+    # Skip leading environment assignments and command prefixes.
+    # After masking, a quoted value becomes whitespace, so the value part may
+    # be empty in the masked segment.
+    while True:
+        m = re.match(r'(\w+=\S*\s+)', rest)
+        if not m:
+            break
+        rest = rest[m.end():]
+    for prefix in (r'(?:exec|nohup|time|command)\s+', r'\(\s*'):
+        m = re.match(prefix, rest)
+        if m:
+            rest = rest[m.end():]
+
+    tokens = rest.split()
+    if not tokens:
+        return None, []
+    return tokens[0], tokens[1:]
+
+
+def _positional_args(args):
+    """Return args with option-looking tokens removed.
+
+    A '--' ends option processing and is itself removed.
+    """
+    result = []
+    options_done = False
+    for token in args:
+        if options_done:
+            result.append(token)
+            continue
+        if token == '--':
+            options_done = True
+            continue
+        if token.startswith('-'):
+            continue
+        result.append(token)
+    return result
+
+
+def _sed_is_inplace(args):
+    """Return True if the sed argument list includes -i or --in-place."""
+    for token in args:
+        if token == '--in-place' or token.startswith('--in-place='):
+            return True
+        if token.startswith('-i'):
+            return True
+    return False
+
+
+def _sed_files(args):
+    """Return the file arguments of a sed -i/--in-place invocation."""
+    files = []
+    i = 0
+    n = len(args)
+    while i < n:
+        token = args[i]
+        if token == '--':
+            files.extend(args[i + 1:])
+            break
+        if token.startswith('--'):
+            if token.startswith('--in-place'):
+                i += 1
+                continue
+            if token in ('--expression', '--file'):
+                i += 2
+                continue
+            # Other long option; an attached value is still part of the token.
+            i += 1
+            continue
+        if token.startswith('-') and len(token) > 1:
+            if token.startswith('-i'):
+                # -i or -iEXT (suffix attached).
+                i += 1
+                continue
+            opts = token[1:]
+            if 'e' in opts or 'f' in opts:
+                # Clustered -e/-f: value is the next token in the common case.
+                i += 2
+                continue
+            # Other short option.
+            i += 1
+            continue
+        files.append(token)
+        i += 1
+    return files
+
+
+def _dd_output_files(args):
+    """Yield output-file paths from a dd argument list."""
+    for token in args:
+        if token.startswith('of='):
+            yield token[3:]
+
+
+def _is_template_write(root, token, scope):
+    """Return True if token names a path that check_write denies as template."""
+    if not token:
+        return False
+    check = check_write(root, token, scope)
+    return check is not None and 'template path' in check
+
+
 def _strikes_path(root):
     return state_dir(root) / 'strikes.json'
 

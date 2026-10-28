@@ -77,6 +77,9 @@ def pre_tool_use(payload, root):
     reason = guard.check_command(command)
     if reason:
         return 2, '', reason
+    reason = guard.check_command_write(root, command, _write_scope(root))
+    if reason:
+        return 2, '', reason
     return 0, '', ''
 
 
