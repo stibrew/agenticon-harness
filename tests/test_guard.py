@@ -75,9 +75,29 @@ class WriteScopeTest(unittest.TestCase):
 
     def test_outside_scope_denied(self):
         scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
-        reason = guard.check_write(self.root, 'tools/harness/icon.py', scope)
+        reason = guard.check_write(self.root, 'notes/scratch.md', scope)
         self.assertIsNotNone(reason)
         self.assertIn('allowed-scope.write', reason)
+
+    def test_template_path_denied_for_a_task_session(self):
+        # A path the template owns is denied even when it is outside no scope
+        # named it; the message points at feedback or a maintenance session.
+        reason = guard.check_write(self.root, 'tools/harness/icon.py', [])
+        self.assertIsNotNone(reason)
+        self.assertIn('template path', reason)
+        self.assertIn('HARNESS_MAINTENANCE', reason)
+
+    def test_template_path_allowed_when_in_scope(self):
+        # A task that legitimately needs a machine config lists it in scope.
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/build_and_run_icon/gb10-hybrid/mkexp/x', scope))
+
+    def test_maintenance_session_may_edit_template(self):
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/harness/icon.py', [], maintenance=True))
+        self.assertIsNotNone(guard.check_write(
+            self.root, 'tools/harness/icon.py', [], maintenance=False))
 
     def test_absolute_path_outside_denied(self):
         self.assertIsNotNone(guard.check_write(self.root, '/etc/passwd', []))

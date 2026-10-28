@@ -9,6 +9,16 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = ROOT / 'tools'
 GB10_DIR = TOOLS_DIR / 'build_and_run_icon' / 'gb10-hybrid'
 SOLVE_FILE = 'solve.json'
+# Paths the template owns: versioned in the boilerplate, replaced wholesale by
+# `harness upgrade`, and off-limits to a task session (a template fix goes
+# through `harness feedback add` or a maintenance session). `maintenance.py`
+# imports this so the upgrade scope and the write guard cannot drift apart.
+BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
+                     '.gitignore', '.claude', '.opencode', '.agents',
+                     'skills', 'agents', 'tools', 'tests')
+# Env var that marks a session as harness maintenance: the template write
+# guard stands down so the session may edit the template.
+MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
 # icon.build-dir may end in this token: one build directory per iteration,
 # named baseline, increment_build1, increment_build2, ...
 SERIES_TOKEN = '{series}'
@@ -215,3 +225,16 @@ class Solve:
     def allowed_scope_write(self):
         """Paths the agent may change; empty means unconstrained."""
         return self.get('allowed-scope', 'write', default=[]) or []
+
+    @property
+    def output_target_repo(self):
+        """Where the session artifact is emitted; default workspace/output.
+
+        A path (absolute or relative to the harness root). Point it at the
+        repository where the implementation lives so the artifact lands next
+        to the work it describes.
+        """
+        value = self.get('output', 'target-repo')
+        if not value:
+            return None
+        return self._resolve(value)

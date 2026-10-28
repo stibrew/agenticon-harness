@@ -5,18 +5,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from harness import registry, stats
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 
-RUNS_HEADER = ('run_id,recorded_utc,exp_id,status,change,previous_run,'
-               'git_commit,source_dirty,sim_start,time_step_s,steps,'
-               'simulated_s,timer_total_s,timer_integrate_nh_s,sdpd_total,'
-               'sdpd_integrate,gpu_samples,gpu_busy_frac,gpu_peak_pct,'
-               'dataset,record,notes\n')
-STATS_HEADER = ('# optional from the 5th column\n'
-                'session_id,started,ended,runtime,tokens-in,tokens-out,'
-                'checkpoint-path,diff-to-previous-state,comments,'
-                'new-outcome,path-to-skills-gained,human-interventions\n')
+RUNS_HEADER = ','.join(registry.RUN_COLUMNS) + '\n'
+STATS_HEADER = stats.HEADER
 
 
 def make_root(solve=None, git=False):
@@ -42,3 +37,15 @@ def make_root(solve=None, git=False):
 
 def remove(root):
     shutil.rmtree(root, ignore_errors=True)
+
+
+def bare_root(git=False):
+    """A template clone before `harness init`: no instance files at all."""
+    root = Path(tempfile.mkdtemp(prefix='harness-bare-'))
+    if git:
+        for args in (['init', '-q'], ['-c', 'user.name=t', '-c',
+                                      'user.email=t@t', 'commit', '-q',
+                                      '--allow-empty', '-m', 'init']):
+            subprocess.run(['git', '-C', str(root), *args], check=True,
+                           capture_output=True)
+    return root

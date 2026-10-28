@@ -4,22 +4,24 @@ __pycache__/
 *.pyc
 .claude/settings.local.json
 
+# --- Instance files: a task session's state, not part of the template -------
+# A clone is turned into an instance by `tools/bin/harness init`, which
+# creates these. They are emitted as a persistable artifact (see
+# `harness artifact emit`), never committed to the template repository.
+solve.json
+lab_record/
+session_stats.csv
+.upstream
+tests/baseline/*
+workspace/output/*
+!workspace/output/.gitkeep
+
+# --- Ephemeral: large or reproducible ---------------------------------------
 # An ICON checkout placed inside the harness (solve.json icon.source-dir)
 # has its own git history and is never part of this repository.
 workspace/repo/
 # Builds, venvs and experiment output of the series under icon.build-dir.
 workspace/runtime/
-
-# Scratch and deliverables: keep the directories, not the contents.
+# Scratch.
 workspace/tmp/*
 !workspace/tmp/.gitkeep
-workspace/output/*
-!workspace/output/.gitkeep
-
-# Per-run artifacts that are large or reproducible; summaries and diffs stay.
-lab_record/runs/*/run.log
-lab_record/runs/*/runner.log
-lab_record/runs/*/gpu_samples.csv
-lab_record/runs/*/*.nc
-lab_record/runs/*/*.zarr
-lab_record/builds/*/build.log

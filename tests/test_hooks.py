@@ -97,6 +97,27 @@ class HookTest(unittest.TestCase):
         self.assertIn('allowed-scope.write', outside[2])
         self.assertEqual(inside[0], 0)
 
+    def test_template_write_denied(self):
+        # A task session may not edit the harness template (part B).
+        blocked = hooks.handle({'hook_event_name': 'PreToolUse',
+                                'tool_name': 'Edit',
+                                'tool_input': {'file_path':
+                                               'tools/harness/icon.py'}},
+                               self.root)
+        self.assertEqual(blocked[0], 2)
+        self.assertIn('template path', blocked[2])
+        # A maintenance session may.
+        os.environ['HARNESS_MAINTENANCE'] = '1'
+        try:
+            allowed = hooks.handle({'hook_event_name': 'PreToolUse',
+                                    'tool_name': 'Edit',
+                                    'tool_input': {'file_path':
+                                                   'tools/harness/icon.py'}},
+                                   self.root)
+        finally:
+            del os.environ['HARNESS_MAINTENANCE']
+        self.assertEqual(allowed[0], 0)
+
     def test_stop_gate(self):
         self.start()
         clean = hooks.handle({'hook_event_name': 'Stop'}, self.root)

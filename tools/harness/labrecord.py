@@ -91,6 +91,26 @@ def state_mtime(root):
         return 0.0
 
 
+def latest_mtime(path):
+    """Newest mtime under `path` (file or tree), or 0.0 if it does not exist.
+
+    Used to tell whether a session changed the lab record: the instance files
+    are gitignored in the template, so `git status` cannot see them.
+    """
+    path = Path(path)
+    if path.is_file():
+        return path.stat().st_mtime
+    if not path.is_dir():
+        return 0.0
+    newest = 0.0
+    for child in path.rglob('*'):
+        try:
+            newest = max(newest, child.stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
 def add_needs_human(root, command, why):
     """Adds a bullet under '## Needs human' in STATE.md and logs it."""
     path = Path(root) / STATE

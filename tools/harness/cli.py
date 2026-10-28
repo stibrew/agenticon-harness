@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from harness import HarnessError, dod, gitutil, guard, icon, labrecord
+from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
 from harness import hooks, maintenance, policy, session
 from harness.config import ROOT, Solve
 from verification import runcheck
@@ -233,6 +233,10 @@ def harness_session(argv):
                    help='path of a skill written this session')
     e.add_argument('--task-complete', action='store_true',
                    help='definition of done met; empties tmp if not persisted')
+    e.add_argument('--emit-artifact', action='store_true',
+                   help='also write the session artifact (lab record, '
+                        'deliverables, provenance) to solve.json '
+                        'output.target-repo')
     e.add_argument('--runtime', default='')
     e.add_argument('--tokens-in', default='')
     e.add_argument('--tokens-out', default='')
@@ -257,6 +261,13 @@ def harness_session(argv):
                                       a.runtime, a.tokens_in, a.tokens_out)
         print(f'[harness] session {session_id} outcome recorded'
               + ('' if row is None else '; stats row appended'))
+        if a.emit_artifact:
+            try:
+                out, info = artifact.emit(Solve.load(ROOT), session_id)
+                print(f'[harness] artifact written to {info["target"]} '
+                      f'({info["files"]} files)')
+            except HarnessError as e:
+                print(f'[harness] artifact not written: {e}', file=sys.stderr)
     elif a.cmd == 'needs-human':
         labrecord.add_needs_human(ROOT, a.command, a.why)
         print('[harness] added under "Needs human" in lab_record/STATE.md')
@@ -295,6 +306,37 @@ def harness_dod(argv):
           f"{path.relative_to(ROOT)}")
     done, total, _ = dod.status(ROOT)
     print(f'[harness] {done}/{total} ticked')
+    return 0
+
+
+def harness_artifact(argv):
+    p = _parser('harness artifact', 'Emit a session\'s lab record, '
+                'deliverables and provenance into one persistable directory '
+                'next to the implementation repo.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    e = sub.add_parser('emit', help='write the artifact for a session')
+    e.add_argument('--session', default='',
+                   help='session id (default: the current session)')
+    e.add_argument('--to', default='',
+                   help='target directory (default: solve.json '
+                        'output.target-repo, else workspace/output)')
+    e.add_argument('--no-runs', action='store_true',
+                   help='omit the run and build registries')
+    s = sub.add_parser('show', help='print the current artifact target and '
+                       'session')
+    a = p.parse_args(argv)
+    solve = Solve.load()
+    if a.cmd == 'show':
+        session_id = session.current(ROOT).get('id', '')
+        print(f'[harness] target: {artifact.artifact_root(solve)}')
+        print(f'[harness] session: {session_id or "(none)"}')
+        return 0
+    session_id = a.session or session.current(ROOT).get('id', '')
+    out, info = artifact.emit(solve, session_id, dest=a.to or None,
+                              include_runs=not a.no_runs)
+    print(f'[harness] artifact written to {info["target"]} '
+          f'({info["files"]} files)')
+    print(f'[harness] provenance: {out / "provenance.json"}')
     return 0
 
 
@@ -479,4 +521,4 @@ COMMANDS = {
                 'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
                 'upgrade': harness_upgrade, 'init': harness_init,
-                'dod': harness_dod}}
+                'dod': harness_dod, 'artifact': harness_artifact}}
