@@ -68,9 +68,11 @@ Two kinds of file live here, and they are not the same:
    runs on makes the template drift with every task. A template fix goes
    through `harness feedback add`; editing the template on purpose needs a
    maintenance session (`HARNESS_MAINTENANCE=1`). Enforced: under Claude
-   Code the `PreToolUse` hook denies an Edit/Write outside these rules; under
-   opencode only the always-writable directories are pre-approved, so a write
-   inside `allowed-scope.write` asks first (opencode has no hooks).
+   Code the `PreToolUse` hook denies an Edit/Write outside these rules, and a
+   shell command that writes a template path (redirection, `sed -i`, `cp`/`mv`
+   destination) too; under opencode only the always-writable directories are
+   pre-approved, so a write inside `allowed-scope.write` asks first (opencode
+   has no hooks).
 4. **Never clone ICON.** `icon.source-dir` in `solve.json` is the checkout to
    use. If it is empty or not a checkout, stop and ask.
 5. **Commit, never push.** Identity from `solve.json` `git`, through
