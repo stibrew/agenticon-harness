@@ -24,8 +24,9 @@ a rebuild of the same source reuses the current one.
 2. `tools/bin/icon build [all|source|gpu|cpu|venv|yac|hiopy]` wraps
    `build-icon.sh`. A hybrid run needs both the GPU and the CPU build; `all`
    does everything (10-60 minutes). Options: `--jobs`, `--unified-mem`,
-   `--gpu-target`, `--skip-hiopy`, `--skip-source`. Use `--detach` for a full
-   build and poll with `icon status`.
+   `--gpu-target`, `--skip-hiopy`, `--skip-source`. The build is detached by
+   default (it outlives the session); poll with `icon status`. Use `--wait` to
+   block in the foreground.
 3. `tools/bin/icon experiment [config] [KEY=VALUE ...]` generates the mkexp
    run scripts under `<build-dir>/<EXP_ID>/scripts/`, with executable, venv
    and launcher paths rewritten to this build. `FINAL_DATE=...` style
@@ -73,6 +74,11 @@ looked at.
 ## Traps (from tools/build_and_run_icon/gb10-hybrid/README.md)
 
 - One GPU: one job at a time. Builds and runs share the lock.
+- A lock held by a process that is alive but hung (a stalled runner) is
+  reclaimed after its heartbeat goes quiet for 900 s; a foreground job killed
+  by a signal or past `run.timeout-s` / `build.timeout-s` releases the lock
+  itself. `harness session reconcile` clears a lock and closes a session left
+  by a stall; `icon status` shows it.
 - `BUILD_JOBS` defaults to half the cores; all 20 can push the box into swap.
 - `INTERVAL` below 2.5 hours aborts in `atm_crosscheck` with
   `divdamp_order = 24`; use 3-hour chunks.

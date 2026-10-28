@@ -52,9 +52,26 @@ OPENCODE_MODEL_ENV = 'HARNESS_OPENCODE_MODEL'
 OPENCODE_CRITIC_MODEL_ENV = 'HARNESS_OPENCODE_CRITIC_MODEL'
 OPENCODE_BASE_URL_ENV = 'HARNESS_OPENCODE_BASE_URL'
 OPENCODE_API_KEY_ENV = 'HARNESS_OPENCODE_API_KEY'
+# Request bounds. A served model that hangs or streams nothing forever is a
+# known failure here; these make the runtime give up instead of wedging the
+# session. All optional: an env var left unset keeps the runtime's own
+# default. Values are milliseconds for the timeouts, a count for retries.
+OPENCODE_TIMEOUT_ENV = 'HARNESS_OPENCODE_TIMEOUT_MS'
+OPENCODE_HEADER_TIMEOUT_ENV = 'HARNESS_OPENCODE_HEADER_TIMEOUT_MS'
+OPENCODE_CHUNK_TIMEOUT_ENV = 'HARNESS_OPENCODE_CHUNK_TIMEOUT_MS'
+OPENCODE_MAX_RETRIES_ENV = 'HARNESS_OPENCODE_MAX_RETRIES'
+OPENCODE_SUBAGENT_STEPS_ENV = 'HARNESS_OPENCODE_SUBAGENT_STEPS'
 DEFAULT_OPENCODE_MODEL = 'sglang-curiosity/kimi-k2.7-code'
 DEFAULT_OPENCODE_CRITIC_MODEL = 'google/gemini-2.5-pro'
 DEFAULT_OPENCODE_BASE_URL = 'http://0.0.0.0:18080/v1'
+# Conservative bounds: a whole request, the time to first byte, and the gap
+# between streamed chunks. 300/120/120 s give a slow-but-alive endpoint room
+# while still failing a truly hung one. Subagent steps cap how many model
+# turns a read-only subagent may take, so a retry storm cannot loop forever.
+DEFAULT_OPENCODE_TIMEOUT_MS = '300000'
+DEFAULT_OPENCODE_HEADER_TIMEOUT_MS = '120000'
+DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS = '120000'
+DEFAULT_OPENCODE_SUBAGENT_STEPS = '50'
 
 # Tool sets shared by agent definitions.
 PRIMARY_TOOLS = {
@@ -116,31 +133,56 @@ def _opencode_model(env_var, default):
     return os.environ.get(env_var, default)
 
 
-def _opencode_providers():
-    """Custom provider definition derived from HARNESS_OPENCODE_MODEL.
+def _opencode_provider_options():
+    """Provider options from env, with defaults for the request bounds.
 
-    The provider id is the part before the slash in the model string; the
-    model id is the part after. baseURL and apiKey are optional overrides.
+    baseURL, apiKey and the timeout/retry keys are written only when known,
+    so an unset env var never injects a null the runtime would reject.
     """
-    model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
-    provider_id, _, model_id = model.partition('/')
     base_url = os.environ.get(OPENCODE_BASE_URL_ENV, DEFAULT_OPENCODE_BASE_URL)
     api_key = os.environ.get(OPENCODE_API_KEY_ENV, '')
     options = {'baseURL': base_url}
     if api_key:
         options['apiKey'] = api_key
+    if os.environ.get(OPENCODE_TIMEOUT_ENV, DEFAULT_OPENCODE_TIMEOUT_MS):
+        options['timeout'] = int(os.environ.get(OPENCODE_TIMEOUT_ENV,
+                                                DEFAULT_OPENCODE_TIMEOUT_MS))
+    if os.environ.get(OPENCODE_HEADER_TIMEOUT_ENV,
+                      DEFAULT_OPENCODE_HEADER_TIMEOUT_MS):
+        options['headerTimeout'] = int(os.environ.get(
+            OPENCODE_HEADER_TIMEOUT_ENV, DEFAULT_OPENCODE_HEADER_TIMEOUT_MS))
+    if os.environ.get(OPENCODE_CHUNK_TIMEOUT_ENV,
+                      DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS):
+        options['chunkTimeout'] = int(os.environ.get(
+            OPENCODE_CHUNK_TIMEOUT_ENV, DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS))
+    max_retries = os.environ.get(OPENCODE_MAX_RETRIES_ENV, '')
+    if max_retries:
+        options['maxRetries'] = int(max_retries)
+    return options
+
+
+def _opencode_providers():
+    """Custom provider definition derived from HARNESS_OPENCODE_MODEL.
+
+    The provider id is the part before the slash in the model string; the
+    model id is the part after. baseURL, apiKey and the request bounds
+    (timeout, headerTimeout, chunkTimeout, maxRetries) come from the
+    HARNESS_OPENCODE_* env vars.
+    """
+    model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
+    provider_id, _, model_id = model.partition('/')
     return {
         provider_id: {
             'npm': '@ai-sdk/openai-compatible',
             'name': provider_id,
-            'options': options,
+            'options': _opencode_provider_options(),
             'models': {model_id: {'name': model_id}}
         }
     }
 
 
 def _agent_dict(description, mode, temperature, tools, permission,
-                model=None, prompt=None):
+                model=None, prompt=None, steps=None):
     """Agent definition for the opencode `agents` block."""
     agent = {
         'description': description,
@@ -153,7 +195,15 @@ def _agent_dict(description, mode, temperature, tools, permission,
         agent['model'] = model
     if prompt is not None:
         agent['prompt'] = prompt
+    if steps is not None:
+        agent['steps'] = steps
     return agent
+
+
+def _subagent_steps():
+    """Model turns a read-only subagent may take before it is stopped."""
+    return int(os.environ.get(OPENCODE_SUBAGENT_STEPS_ENV,
+                              DEFAULT_OPENCODE_SUBAGENT_STEPS))
 
 
 def _build_agent():
@@ -178,7 +228,8 @@ def _explore_agent():
         temperature=0.1,
         tools=READONLY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')})
+            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')},
+        steps=_subagent_steps())
 
 
 def _plan_agent():
@@ -190,7 +241,8 @@ def _plan_agent():
         temperature=0.2,
         tools=READONLY_TOOLS,
         permission={'bash': _bash_permission_dict(
-            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')})
+            READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')},
+        steps=_subagent_steps())
 
 
 def _critic_agent():
@@ -204,7 +256,8 @@ def _critic_agent():
         permission={'bash': _bash_permission_dict(
             READONLY_ALLOWED_COMMANDS, SHELL_META_PATTERNS, 'deny')},
         model=_opencode_model(OPENCODE_CRITIC_MODEL_ENV,
-                              DEFAULT_OPENCODE_CRITIC_MODEL))
+                              DEFAULT_OPENCODE_CRITIC_MODEL),
+        steps=_subagent_steps())
 
 
 def claude_settings():
@@ -290,7 +343,8 @@ def opencode_agent(name, description):
     """Stub agent file for agents defined under agents/*.md.
 
     verifier and plan-review are read-only subagents: they get a restricted
-    tool set, explicit bash permissions, and edit/write denied.
+    tool set, explicit bash permissions, edit/write denied, and a step limit so
+    a stalled endpoint cannot turn them into an unbounded loop.
     """
     model = _opencode_model(OPENCODE_MODEL_ENV, DEFAULT_OPENCODE_MODEL)
     return (
@@ -298,6 +352,7 @@ def opencode_agent(name, description):
         f'description: {json.dumps(description)}\n'
         'mode: subagent\n'
         f'model: {json.dumps(model)}\n'
+        f'steps: {_subagent_steps()}\n'
         'temperature: 0.1\n'
         f'{_yaml_tools(READONLY_TOOLS)}'
         'permission:\n'

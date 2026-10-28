@@ -181,7 +181,8 @@
           "*$(*": "deny",
           "*<(*": "deny"
         }
-      }
+      },
+      "steps": 50
     },
     "plan": {
       "description": "Read-only software architect. Use the writing-plans skill. Designs implementation plans for complex tasks.",
@@ -244,7 +245,8 @@
           "*$(*": "deny",
           "*<(*": "deny"
         }
-      }
+      },
+      "steps": 50
     },
     "critic": {
       "description": "Adversarial reviewer for risky or hard-to-reverse decisions. Use the critic skill.",
@@ -308,7 +310,8 @@
           "*<(*": "deny"
         }
       },
-      "model": "google/gemini-2.5-pro"
+      "model": "google/gemini-2.5-pro",
+      "steps": 50
     }
   },
   "providers": {
@@ -316,7 +319,10 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "sglang-curiosity",
       "options": {
-        "baseURL": "http://0.0.0.0:18080/v1"
+        "baseURL": "http://0.0.0.0:18080/v1",
+        "timeout": 300000,
+        "headerTimeout": 120000,
+        "chunkTimeout": 120000
       },
       "models": {
         "kimi-k2.7-code": {

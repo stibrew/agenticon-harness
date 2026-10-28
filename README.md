@@ -29,7 +29,7 @@ tools/bin/harness sync                            # write the runtime adapters
 The tools work without any agent:
 
 ```bash
-tools/bin/icon build all
+tools/bin/icon build all        # detached by default; --wait to block
 tools/bin/icon experiment cpl_r2b4_gb10
 tools/bin/icon run cpl_r2b4_gb10 --change baseline
 tools/bin/icon status
@@ -60,6 +60,7 @@ Tests: `python3 -m unittest discover -s tests -t .`
 | `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 | `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
+| `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
 
 ## Where things are
 

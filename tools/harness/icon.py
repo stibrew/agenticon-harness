@@ -6,8 +6,10 @@ agent session that started it.
 """
 import getpass
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -26,6 +28,130 @@ SPAWN_WAIT_S = 15
 STEP_KINDS = {'all': ('cpu', 'gpu'), 'cpu': ('cpu',), 'gpu': ('gpu',)}
 OUTPUT_GLOBS = ('outdata/*.zarr', 'outdata/*.nc', 'outdata/**/*.nc',
                 'work/*.nc')
+# How often a running job proves it is alive by touching the machine lock.
+HEARTBEAT_INTERVAL_S = 15.0
+
+
+class Heartbeat:
+    """Touches the machine lock while a job runs, until stopped.
+
+    A job that hangs keeps its pid alive; the heartbeat is what lets a later
+    session tell "still working" from "wedged".
+    """
+
+    def __init__(self, lock, interval=HEARTBEAT_INTERVAL_S):
+        self.lock = lock
+        self.interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def _loop(self):
+        while not self._stop.is_set():
+            self.lock.heartbeat()
+            self._stop.wait(self.interval)
+
+    def start(self):
+        self.lock.heartbeat()
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=self.interval + 5)
+
+
+def _job_timeout(solve, kind):
+    """Wall-clock limit for a job in seconds, or None.
+
+    solve.json <kind>.timeout-s (0 or absent disables). A hung ICON run or
+    build must not hold the machine lock forever.
+    """
+    value = solve.get(kind, 'timeout-s')
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    return seconds if seconds > 0 else None
+
+
+def _run_command(cmd, log_fh, cwd, timeout_s, on_signal, env=None):
+    """Runs cmd in its own process group, bounded by timeout_s.
+
+    Returns the exit code. On timeout the whole process group is killed and a
+    non-zero code is returned so the job is recorded failed. SIGTERM/SIGINT
+    while waiting kill the group (the handler reads the live proc from
+    on_signal) and release the lock before the process exits.
+    """
+    proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT,
+                            cwd=cwd, env=env, start_new_session=True)
+    if on_signal is not None:
+        on_signal['proc'] = proc
+    try:
+        return proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        raise HarnessError(f'job timed out after {timeout_s:.0f}s: '
+                           f'{" ".join(map(str, cmd))}')
+    except BaseException:
+        _kill_group(proc)
+        raise
+    finally:
+        if on_signal is not None:
+            on_signal.pop('proc', None)
+
+
+# How long a killed job's process group gets to exit on SIGTERM before
+# SIGKILL. Short: the group is already being torn down and the machine lock
+# must be released promptly.
+KILL_GRACE_S = 10.0
+
+
+def _kill_group(proc, grace=KILL_GRACE_S):
+    try:
+        os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _install_signal_handlers(lock, owner, proc_holder, heartbeat=None):
+    """Releases the lock and exits on SIGTERM/SIGINT.
+
+    Python runs a signal handler only between bytecodes, so a handler cannot
+    rely on a clean exception unwinding through subprocess.wait. It kills the
+    child group (from proc_holder), stops the heartbeat, releases the lock
+    itself, then exits. Releasing here as well as in the caller's finally is
+    harmless: release is idempotent.
+    """
+    def handler(signum, _frame):
+        proc = proc_holder.get('proc')
+        if proc is not None:
+            _kill_group(proc)
+        if heartbeat is not None:
+            heartbeat.stop()
+        lock.release(owner)
+        raise SystemExit(128 + signum)
+    previous = {}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        previous[sig] = signal.getsignal(sig)
+        signal.signal(sig, handler)
+    return previous
+
+
+def _restore_signal_handlers(previous):
+    for sig, old in previous.items():
+        signal.signal(sig, old)
+
 
 
 def lock(solve):
@@ -51,10 +177,47 @@ def set_status(job_dir, state, **extra):
     util.write_json(job_dir / 'status.json', data)
 
 
-def job_status(job_dir):
+def _process_group_alive(pid):
+    """True if a live process still belongs to pid's process group.
+
+    The runner is started with start_new_session=True, so its pid is the
+    process-group id of the job. A runner whose own pid is gone but whose
+    group lives on (an orphaned mpirun/icon) is not a lost job.
+    """
+    if not pid:
+        return False
+    try:
+        pgid = os.getpgid(int(pid))
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
+    for entry in Path('/proc').iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / 'stat').read_text()
+        except OSError:
+            continue
+        rest = stat.rsplit(')', 1)[1].split()
+        if len(rest) >= 3 and int(rest[2]) == pgid:
+            return True
+    return False
+
+
+def job_status(job_dir, lock_holder=None):
     data = util.read_json(job_dir / 'status.json', {})
-    if data.get('state') == 'running' and not util.pid_alive(data.get('pid')):
-        data['state'] = 'stale'
+    if data.get('state') != 'running':
+        return data
+    pid = data.get('pid')
+    if util.pid_alive(pid):
+        return data
+    # The recorded pid is gone. If the machine lock is still held by this
+    # job's owner, or the process group lives on, the job is not lost.
+    owner = Path(job_dir).name
+    if lock_holder and owner in str(lock_holder.get('owner', '')):
+        return data
+    if _process_group_alive(pid):
+        return data
+    data['state'] = 'stale'
     return data
 
 
@@ -98,21 +261,35 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
 def execute_build(solve, job_dir):
     job = util.read_json(job_dir / 'job.json')
     lk = lock(solve)
-    lk.acquire(f"build:{job['id']}")
+    owner = f"build:{job['id']}"
+    lk.acquire(owner)
     log = job_dir / 'build.log'
+    heartbeat = Heartbeat(lk)
+    holder = {}
+    previous = _install_signal_handlers(lk, owner, holder, heartbeat)
     t0 = time.time()
+    rc = 1
+    error = ''
     try:
         set_status(job_dir, 'running', pid=os.getpid(), log=str(log))
+        heartbeat.start()
         with open(log, 'w') as f:
-            rc = subprocess.call(job['cmd'], stdout=f,
-                                 stderr=subprocess.STDOUT,
-                                 env={**os.environ, **job['env']},
-                                 cwd=job['cwd'])
+            rc = _run_command(job['cmd'], f, job['cwd'],
+                              _job_timeout(solve, 'build'), holder,
+                              env={**os.environ, **job['env']})
+    except HarnessError as e:
+        error = str(e)
+        rc = 1
     finally:
-        lk.release()
+        heartbeat.stop()
+        _restore_signal_handlers(previous)
+        lk.release(owner)
     duration = round(time.time() - t0)
     status = 'finished' if rc == 0 else 'failed'
-    set_status(job_dir, status, rc=rc, duration_s=duration)
+    extra = {'rc': rc, 'duration_s': duration}
+    if error:
+        extra['error'] = error
+    set_status(job_dir, status, **extra)
     registry.ensure_header(solve.builds_registry, BUILD_COLUMNS)
     registry.append(solve.builds_registry, {
         'build_id': job['id'], 'recorded_utc': util.utc_now(),
@@ -317,12 +494,17 @@ def execute_run(solve, run_dir):
     job = util.read_json(run_dir / 'job.json')
     log = run_dir / 'run.log'
     lk = lock(solve)
-    lk.acquire(f"run:{job['run_id']}")
+    owner = f"run:{job['run_id']}"
+    lk.acquire(owner)
     sampler = GpuSampler(job.get('sample_interval', 2.0),
                          run_dir / 'gpu_samples.csv')
     load_sampler = machine.LoadSampler(job.get('sample_interval', 2.0))
+    heartbeat = Heartbeat(lk)
+    holder = {}
+    previous = _install_signal_handlers(lk, owner, holder, heartbeat)
     t0 = time.time()
     rc = None
+    error = ''
     try:
         set_status(run_dir, 'running', pid=os.getpid(), log=str(log),
                    gate='waiting for an idle machine' if job.get('gate', True)
@@ -330,21 +512,26 @@ def execute_run(solve, run_dir):
         gate = _gate(solve, job)
         set_status(run_dir, 'running', **gate)
         t0 = time.time()
+        heartbeat.start()
         sampler.start()
         load_sampler.start()
+        timeout_s = _job_timeout(solve, 'run')
         with open(log, 'w') as f:
             if job.get('pre_script'):
-                rc = subprocess.call([job['pre_script'], '--destructive'],
-                                     cwd=job['scripts_dir'], stdout=f,
-                                     stderr=subprocess.STDOUT)
+                rc = _run_command([job['pre_script'], '--destructive'], f,
+                                  job['scripts_dir'], timeout_s, holder)
             if not rc:
-                rc = subprocess.call([job['run_start']],
-                                     cwd=job['scripts_dir'], stdout=f,
-                                     stderr=subprocess.STDOUT)
+                rc = _run_command([job['run_start']], f, job['scripts_dir'],
+                                  timeout_s, holder)
+    except HarnessError as e:
+        error = str(e)
+        rc = 1
     finally:
+        heartbeat.stop()
         gpu = sampler.stop()
         load = load_sampler.stop() if load_sampler.started else {}
-        lk.release()
+        _restore_signal_handlers(previous)
+        lk.release(owner)
     wall = round(time.time() - t0, 1)
     text = log.read_text(errors='replace')
     metrics = timers.atmosphere_metrics(text)
@@ -355,6 +542,7 @@ def execute_run(solve, run_dir):
     summary = {'run_id': job['run_id'], 'exp_id': job['exp_id'],
                'status': status, 'rc': rc, 'wall_s': wall, **metrics, **gpu,
                **checks, **gate, **load,
+               'error': error,
                'output': _find_output(Path(job['exp_root'])),
                'simulated_s': job.get('simulated_s'),
                'time_step_s': job.get('time_step_s'),
@@ -422,7 +610,13 @@ def _find_output(exp_root):
 # --- detached execution and status ------------------------------------------
 
 def spawn(job_dir):
-    """Starts harness.runner on job_dir in its own session; returns the pid."""
+    """Starts harness.runner on job_dir in its own session.
+
+    Returns (pid, status, started). `started` is True only when the runner
+    wrote a status, so a caller can tell "launched" from "runner died before
+    it began"; the latter comes back as started=False with whatever status
+    the runner left.
+    """
     runner_log = job_dir / 'runner.log'
     env = {**os.environ,
            'PYTHONPATH': str(TOOLS_DIR) + (
@@ -438,22 +632,32 @@ def spawn(job_dir):
     while time.time() < deadline:
         status = util.read_json(job_dir / 'status.json', {})
         if status.get('state'):
-            return proc.pid, status
+            return proc.pid, status, True
         if proc.poll() is not None:
             break
         time.sleep(0.5)
-    return proc.pid, util.read_json(job_dir / 'status.json', {})
+    status = util.read_json(job_dir / 'status.json', {})
+    return proc.pid, _spawn_failure(status), False
+
+
+def _spawn_failure(status):
+    """The status to report when the runner exited before writing one."""
+    if status.get('state'):
+        return status
+    return {**status, 'state': 'failed',
+            'error': 'runner exited before writing a status'}
 
 
 def jobs(solve):
     """All known jobs with their status, newest first."""
+    holder = lock(solve).status()
     found = []
     for base in (solve.runs_dir, solve.builds_dir):
         if not base.is_dir():
             continue
         for job_dir in sorted(base.iterdir(), reverse=True):
             if (job_dir / 'job.json').is_file():
-                found.append((job_dir, job_status(job_dir)))
+                found.append((job_dir, job_status(job_dir, holder)))
     return found
 
 

@@ -75,6 +75,60 @@ class PolicyTest(unittest.TestCase):
                 else:
                     os.environ[k] = v
 
+    def test_opencode_provider_has_request_bounds(self):
+        # A hung served model must not wedge the session: the provider carries
+        # a full-request timeout, a time-to-first-byte timeout and a
+        # between-chunks timeout by default.
+        options = policy.opencode_config()['providers'][
+            'sglang-curiosity']['options']
+        self.assertEqual(options['timeout'],
+                         int(policy.DEFAULT_OPENCODE_TIMEOUT_MS))
+        self.assertEqual(options['headerTimeout'],
+                         int(policy.DEFAULT_OPENCODE_HEADER_TIMEOUT_MS))
+        self.assertEqual(options['chunkTimeout'],
+                         int(policy.DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS))
+
+    def test_opencode_request_bound_env_overrides(self):
+        env = {
+            policy.OPENCODE_TIMEOUT_ENV: '9000',
+            policy.OPENCODE_HEADER_TIMEOUT_ENV: '8000',
+            policy.OPENCODE_CHUNK_TIMEOUT_ENV: '7000',
+            policy.OPENCODE_MAX_RETRIES_ENV: '2',
+        }
+        old = {k: os.environ.get(k) for k in env}
+        try:
+            os.environ.update(env)
+            options = policy.opencode_config()['providers'][
+                'sglang-curiosity']['options']
+            self.assertEqual(options['timeout'], 9000)
+            self.assertEqual(options['headerTimeout'], 8000)
+            self.assertEqual(options['chunkTimeout'], 7000)
+            self.assertEqual(options['maxRetries'], 2)
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_opencode_max_retries_omitted_when_unset(self):
+        old = os.environ.pop(policy.OPENCODE_MAX_RETRIES_ENV, None)
+        try:
+            options = policy.opencode_config()['providers'][
+                'sglang-curiosity']['options']
+            self.assertNotIn('maxRetries', options)
+        finally:
+            if old is not None:
+                os.environ[policy.OPENCODE_MAX_RETRIES_ENV] = old
+
+    def test_subagents_have_a_step_limit(self):
+        cfg = policy.opencode_config()
+        for name in ('explore', 'plan', 'critic'):
+            with self.subTest(agent=name):
+                self.assertEqual(cfg['agent'][name]['steps'],
+                                 int(policy.DEFAULT_OPENCODE_SUBAGENT_STEPS))
+        self.assertNotIn('steps', cfg['agent']['build'])
+
     def test_opencode_config_is_self_contained(self):
         cfg = policy.opencode_config()
         self.assertIn('model', cfg)
@@ -122,6 +176,8 @@ class PolicyTest(unittest.TestCase):
                 self.assertIn('permission', frontmatter)
                 self.assertEqual(frontmatter['permission'].get('edit'), 'deny')
                 self.assertEqual(frontmatter['permission'].get('write'), 'deny')
+                self.assertEqual(frontmatter['steps'],
+                                 int(policy.DEFAULT_OPENCODE_SUBAGENT_STEPS))
 
     def test_sync_round_trip(self):
         root = support.make_root()

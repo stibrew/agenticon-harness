@@ -46,8 +46,11 @@ def icon_build(argv):
     p.add_argument('--gpu-target', default='', help='e.g. cc121')
     p.add_argument('--skip-hiopy', action='store_true')
     p.add_argument('--skip-source', action='store_true')
-    p.add_argument('--detach', action='store_true',
-                   help='return at once; poll with icon status')
+    p.add_argument('--wait', dest='detach', action='store_false',
+                   help='block until the build ends; the default is detached')
+    p.add_argument('--detach', dest='detach', action='store_true',
+                   default=True,
+                   help='return at once; poll with icon status (default)')
     p.add_argument('--new', action='store_true',
                    help='build into the next directory of the build series '
                         '(baseline, increment_build1, ...)')
@@ -62,10 +65,13 @@ def icon_build(argv):
                                       a.skip_source, env_dir)
     print(f"[harness] build {job['id']}: {' '.join(job['cmd'])}")
     if a.detach:
-        pid, status = icon.spawn(job_dir)
+        pid, status, started = icon.spawn(job_dir)
         print(f"[harness] detached (pid {pid}) state={status.get('state')} "
               f"log={job_dir / 'build.log'}")
-        return 0 if status.get('state') == 'running' else 1
+        if not started:
+            print(f"[harness] the runner exited early; see "
+                  f"{job_dir / 'runner.log'}")
+        return 0 if started and status.get('state') == 'running' else 1
     rc = icon.execute_build(solve, job_dir)
     print(f"[harness] build {job['id']} {'finished' if rc == 0 else 'failed'}"
           f" (rc {rc}); log {job_dir / 'build.log'}")
@@ -133,11 +139,11 @@ def icon_run(argv):
         rc = icon.execute_run(solve, run_dir)
         print(runcheck.format_result(runcheck.verify(solve, job['run_id'])))
         return rc
-    pid, status = icon.spawn(run_dir)
+    pid, status, started = icon.spawn(run_dir)
     print(f"[harness] detached (pid {pid}) state={status.get('state')} "
           f"log={run_dir / 'run.log'}; poll with icon status, then "
           f"icon verify {job['run_id']}")
-    if status.get('state') != 'running':
+    if not started or status.get('state') != 'running':
         print(f"[harness] runner log: {run_dir / 'runner.log'}")
         return 1
     return 0
@@ -224,6 +230,13 @@ def harness_session(argv):
                        'STATE.md')
     n.add_argument('command')
     n.add_argument('why')
+    r = sub.add_parser('reconcile', help='close out a session that stalled '
+                       'without the end ritual; reap a stale lock and report '
+                       'still-running jobs')
+    r.add_argument('--stale-after', type=float,
+                   default=session.SESSION_STALE_AFTER_S,
+                   help='seconds without a heartbeat before a session counts '
+                        'as dead (default %(default)s)')
     sub.add_parser('status', help='current session marker')
     a = p.parse_args(argv)
     if a.cmd == 'start':
@@ -237,6 +250,10 @@ def harness_session(argv):
     elif a.cmd == 'needs-human':
         labrecord.add_needs_human(ROOT, a.command, a.why)
         print('[harness] added under "Needs human" in lab_record/STATE.md')
+    elif a.cmd == 'reconcile':
+        result = session.reconcile(ROOT, a.stale_after)
+        print(json.dumps(result, indent=2))
+        return 0 if result['interrupted'] or result['running_jobs'] else 1
     else:
         print(json.dumps(session.current(ROOT), indent=2))
     return 0

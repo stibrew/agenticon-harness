@@ -15,6 +15,10 @@ from harness.config import Solve, state_dir
 STATE_LINES = 80
 LOG_ENTRIES = 3
 RUNS_SHOWN = 3
+# A session that has not been heard from for this long is treated as dead
+# when the next session starts. Generous: an agent can spend a while in one
+# long tool call without a prompt or tool-use hook.
+SESSION_STALE_AFTER_S = 1800.0
 
 
 def session_file(root):
@@ -25,11 +29,33 @@ def current(root):
     return util.read_json(session_file(root), {})
 
 
+def heartbeat(root):
+    """Marks the current session as alive; called from the prompt/tool hooks."""
+    data = current(root)
+    if not data.get('id'):
+        return
+    now = time.time()
+    data['heartbeat'] = util.utc_now()
+    data['heartbeat_ts'] = now
+    util.write_json(session_file(root), data)
+
+
+def session_age_s(root, data=None):
+    """Seconds since the last session heartbeat, or None if never seen."""
+    data = data if data is not None else current(root)
+    ts = data.get('heartbeat_ts') or data.get('started_ts')
+    if not ts:
+        return None
+    return max(0.0, time.time() - ts)
+
+
 def start(root, session_id='', transcript=''):
     """Marks a session start and returns the context text for the agent."""
     session_id = session_id or f'local-{util.stamp()}'
+    now = time.time()
     data = {'id': session_id, 'started': util.utc_now(),
-            'started_ts': time.time(), 'transcript': transcript,
+            'started_ts': now, 'heartbeat': util.utc_now(),
+            'heartbeat_ts': now, 'transcript': transcript,
             'stop_blocks': 0}
     util.write_json(session_file(root), data)
     outcome = outcome_file(root, session_id)
@@ -173,3 +199,53 @@ def runs_since(solve, started):
             if row.get('recorded_utc', '') > started:
                 found.append(row.get(key, '?'))
     return found
+
+
+def reconcile(root, stale_after_s=SESSION_STALE_AFTER_S):
+    """Closes out a session that stalled or died without the end ritual.
+
+    Meant to be cheap and non-blocking: it reads session.json, the lock and
+    the job registry only, never waits on a running job or holds the lock. It
+    is idempotent: once the interrupted session is marked, a second call is a
+    no-op. Returns a dict describing what it did.
+    """
+    root = Path(root)
+    data = current(root)
+    session_id = data.get('id', '')
+    result = {'session': session_id, 'interrupted': False, 'stale_lock': '',
+              'running_jobs': []}
+    if not session_id:
+        return result
+    if outcome_file(root, session_id).is_file():
+        return result  # already ended cleanly
+    age = session_age_s(root, data)
+    if age is None or age <= stale_after_s:
+        return result  # live, or too young to judge
+    from harness import icon  # lazy: avoids an import cycle at module load
+    try:
+        solve = Solve.load(root)
+    except HarnessError:
+        solve = None
+    if solve is not None:
+        lk = icon.lock(solve)
+        had_lock = lk.path.exists()
+        if lk.status() is None and had_lock:
+            # status() dropped a stale holder: the file is gone now.
+            result['stale_lock'] = 'cleared'
+        for job_dir, status in icon.jobs(solve):
+            if status.get('state') in ('running', 'stale'):
+                result['running_jobs'].append(job_dir.name)
+    # Mark the dead session as interrupted and give it an outcome file so the
+    # stop-gate and session.end do not fight over it.
+    util.write_json(outcome_file(root, session_id), {
+        'outcome': 'interrupted: no heartbeat for '
+                   f'{age:.0f}s, closed by reconcile',
+        'comment': '', 'skills_gained': '', 'task_complete': False,
+        'ended': util.utc_now(), 'reconciled': True})
+    body = (f'session {session_id} had no heartbeat for {age:.0f}s and no '
+            'outcome; marked interrupted by reconcile')
+    if result['running_jobs']:
+        body += '; still running: ' + ', '.join(result['running_jobs'])
+    labrecord.append_log(root, 'session', f'{session_id} interrupted', body)
+    result['interrupted'] = True
+    return result

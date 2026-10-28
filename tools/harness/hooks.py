@@ -45,6 +45,9 @@ def _log_error(root, event, error):
 
 
 def session_start(payload, root):
+    # Close out a previous session that stalled without the end ritual, so a
+    # stale lock and an unrecorded session are not inherited silently.
+    session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
                          payload.get('transcript_path', ''))
     return 0, text, ''
@@ -53,10 +56,12 @@ def session_start(payload, root):
 def prompt(payload, root):
     if guard.is_shutdown(root):
         return 2, '', guard.shutdown_message()
+    session.heartbeat(root)
     return 0, PROMPT_REMINDER, ''
 
 
 def pre_tool_use(payload, root):
+    session.heartbeat(root)
     command = (payload.get('tool_input') or {}).get('command')
     if not isinstance(command, str):
         return 0, '', ''
