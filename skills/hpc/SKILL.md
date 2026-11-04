@@ -32,8 +32,10 @@ SDK 25.9 (`nvfortran`, `nvc++`, `nvcc`, HPC-X MPI), GCC 13.3. Profilers:
 `nsys`, `ncu`. Not installed: `likwid`, `perf`, Kokkos (needs the human).
 
 Consequences that recur:
-- Memory bandwidth, not FLOPs, bounds almost every ocean kernel (stencils on
-  an unstructured grid, indirect addressing). Bytes moved is the metric.
+- Memory bandwidth, not FLOPs, bounds most ICON kernels (stencils on an
+  unstructured grid with indirect addressing, in dynamics, transport and
+  the ocean). Bytes moved is the metric. Column physics heavy in
+  transcendentals can be compute bound: measure which one a kernel is.
 - CPU and GPU compete for the same memory bandwidth; a busy CPU slows the
   GPU. Timing runs need an idle machine (the harness warns on load).
 - Big and little cores differ markedly in speed: pin threads and ranks

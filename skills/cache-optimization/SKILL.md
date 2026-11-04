@@ -5,7 +5,7 @@ description: L1/L2/L3 cache and memory-hierarchy optimisation for ICON and its C
 
 # cache-optimization
 
-Ocean kernels are memory bound (`node-performance`): runtime is bytes moved
+Most ICON stencil kernels are memory bound (`node-performance`): runtime is bytes moved
 between levels of the memory hierarchy. Every technique below cuts bytes
 or makes them cheaper. Each one is a change to verify like any other:
 reordering a loop can reorder a sum.

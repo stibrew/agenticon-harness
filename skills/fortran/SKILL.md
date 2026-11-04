@@ -23,9 +23,13 @@ semantic detail below decides whether the C++ is the same computation.
   first and last block are partial: the index range, not `nproma`, is the
   bound. On GPU, ICON often uses `nproma` large and `nblks` 1.
 - **Connectivity**: `patch%cells%edge_idx(jc, jb, n)` and `edge_blk` are
-  separate index and block arrays; a neighbour is `(idx, blk)`. Ocean code
-  uses `patch_3d%p_patch_1d(1)%dolic_c` (number of wet levels per cell) and
-  `lsm_c` (land-sea mask): loops over levels go to `dolic`, not `nlev`.
+  separate index and block arrays; a neighbour is `(idx, blk)`.
+- **Component-specific bounds**: components narrow the loop bounds with
+  their own masks and level indices (the ocean's wet levels `dolic_c` and
+  land-sea mask `lsm_c`; the atmosphere's `nflatlev`, `kstart_moist`,
+  refinement-control ranges). The loop runs to those bounds, not to
+  `nlev` or the full index range; read them from the routine, never
+  assume.
 - **Column-major, 1-based**: `a(i, j)` is contiguous in `i`. A C++ port with
   `std::mdspan` uses `layout_left` and keeps 1-based indices in the index
   lists, or converts once at the boundary, explicitly, with a test.
@@ -42,8 +46,10 @@ semantic detail below decides whether the C++ is the same computation.
 - **Optional arguments**: `PRESENT(x)` branches are separate code paths; the
   port map and the tests must cover both.
 - **Pointers**: `POINTER` components and `=>` alias; ICON uses them for
-  `p_os%p_prog(nold(1))%h` time levels. `nold`/`nnew` swap each step: the
-  port must swap the same way, not copy.
+  time levels (`p_nh_state(jg)%prog(nnow(jg))%vn` in the atmosphere,
+  `p_os%p_prog(nold(1))%h` in the ocean). The time-level indices
+  (`nnow`/`nnew`, `nold`/`nnew`) swap each step: the port must swap the
+  same way, not copy.
 - **Integer arithmetic**: Fortran integer division truncates toward zero, as
   C++ does; `MOD` takes the sign of the first argument (C++ `%` too),
   `MODULO` the sign of the second (C++ needs a helper). `INT` truncates,
@@ -78,7 +84,7 @@ semantic detail below decides whether the C++ is the same computation.
 
 1. Read the routine and every routine it calls; list inputs, outputs, side
    effects (module variables, `SAVE`, I/O, `p_sum`/`sync_patch_array`).
-2. Write down the loop nest with exact bounds (index ranges, `dolic`),
+2. Write down the loop nest with exact bounds (index ranges, component level bounds),
    the order of reductions, and every `IF` that depends on namelist values.
 3. Port with the same names (Fortran name in a comment above the C++
    function) and the same loop order; then savepoint-test it

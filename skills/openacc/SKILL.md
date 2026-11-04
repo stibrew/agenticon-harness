@@ -1,12 +1,13 @@
 ---
 name: openacc
-description: OpenACC as ICON's ocean uses it (PARALLEL LOOP GANG VECTOR, DEFAULT(PRESENT), ASYNC(1), IF(lzacc), data regions) and as a C++ port may use it with nvc++ - the data model, async queues, reductions, unified memory on GB10, -Minfo, and how each directive maps to C++ (OpenACC, OpenMP target, Kokkos). Use before reading or writing any !$ACC or #pragma acc code, and when GPU results or GPU timings look wrong.
+description: OpenACC as ICON uses it (PARALLEL LOOP GANG VECTOR, DEFAULT(PRESENT), ASYNC(1), IF(lzacc), data regions) and as a C++ port may use it with nvc++ - the data model, async queues, reductions, unified memory on GB10, -Minfo, and how each directive maps to C++ (OpenACC, OpenMP target, Kokkos). Use before reading or writing any !$ACC or #pragma acc code, and when GPU results or GPU timings look wrong.
 ---
 
 # openacc
 
-The ocean reference runs on the GPU through OpenACC in nvfortran. Most of
-`src/ocean` follows one pattern; know it before reading any kernel.
+ICON's GPU path (atmosphere dynamics, transport, physics, ocean) runs
+through OpenACC in nvfortran. Most GPU kernels in `src/` follow one
+pattern; know it before reading any kernel.
 
 ## ICON's pattern
 
