@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
-from harness import HarnessError, dod, guard, issues
+from harness import HarnessError, dod, guard, issues, session
 from tests import support
 
 REPO = 'stibrew/icon-ocean-port'
@@ -170,3 +170,109 @@ class GitHubSourceTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+ISSUE_12 = ('Port the free-surface solver to C++.\n\n'
+            '- [ ] Port `solve_free_surface_eq_ab` '
+            '<!-- dod-evidence: {"kind": "compare", '
+            '"subject": "*/savepoints/free_surface*"} -->\n'
+            '- [x] Savepoints captured from the Fortran build\n'
+            '* [ ] Unit tests for every ported routine\n\n'
+            '```dod-evidence\n'
+            '{"kind": "run", "exp": "omip_r2b4", "against": "baseline"}\n'
+            '```\n')
+
+
+class FakeIssues:
+    """GET /repos/<repo>/issues/<n> at the HTTP boundary."""
+
+    def __init__(self, found, fail=False):
+        self.found = found
+        self.fail = fail
+
+    def __call__(self, method, url, body=None):
+        if self.fail:
+            raise OSError('network is unreachable')
+        number = int(urlparse(url).path.rsplit('/', 1)[1])
+        if number not in self.found:
+            raise issues.NotFound(url)
+        return self.found[number], None
+
+
+class IssueTaskTest(unittest.TestCase):
+    """solve.json github.issues: the issue is the session's task."""
+
+    def setUp(self):
+        self.root = support.make_root()
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['github'] = {'repo': REPO, 'issues': [12, 15]}
+        data['definition-of-done'] = ['solve.json add-on item']
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        self.fake = FakeIssues({
+            12: issue(12, 'Free-surface solver', ISSUE_12),
+            15: issue(15, 'Tracer advection', 'No checklist here.',
+                      state='closed', reason='completed')})
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_checklist_lines_become_items(self):
+        issues.sync(self.root, transport=self.fake)
+        specs = dod.item_specs(self.root)
+        self.assertEqual([t for t, _ in specs], [
+            'solve.json add-on item',
+            f'{REPO}#12 Free-surface solver',
+            f'{REPO}#12: Port `solve_free_surface_eq_ab`',
+            f'{REPO}#12: Savepoints captured from the Fortran build',
+            f'{REPO}#12: Unit tests for every ported routine',
+            f'{REPO}#15 Tracer advection'])
+        self.assertEqual(specs[1][1], [{'kind': 'run', 'exp': 'omip_r2b4',
+                                        'against': 'baseline'}])
+        self.assertEqual(specs[2][1], [{
+            'kind': 'compare', 'subject': '*/savepoints/free_surface*'}])
+        self.assertEqual(specs[3][1], [])
+        # A box ticked on GitHub is not ticked here: evidence decides.
+        self.assertFalse(any(done for done, _ in dod.parse(self.root)))
+
+    def test_issue_without_checklist_or_block_is_one_item(self):
+        issues.sync(self.root, transport=self.fake)
+        self.assertIn((f'{REPO}#15 Tracer advection', []),
+                      dod.item_specs(self.root))
+
+    def test_session_start_shows_the_issue_as_the_task(self):
+        with mock.patch.object(issues, 'http', self.fake):
+            text = session.start(self.root, 's1')
+        self.assertIn(f'work on {REPO}#12 Free-surface solver', text)
+        self.assertIn('https://x/12', text)
+        self.assertIn('Port the free-surface solver to C++.', text)
+        self.assertIn(f'{REPO}#15 Tracer advection', text)
+        self.assertIn('closed on GitHub', text)
+
+    def test_session_start_falls_back_to_the_snapshot(self):
+        issues.sync(self.root, transport=self.fake)
+        with mock.patch.object(issues, 'http', FakeIssues({}, fail=True)):
+            text = session.start(self.root, 's1')
+        self.assertIn('cannot read', text)
+        self.assertIn(f'work on {REPO}#12 Free-surface solver', text)
+
+    def test_missing_issue_or_pull_request_is_an_error(self):
+        for found, number in (({12: issue(12, 'x')}, 15),
+                              ({12: issue(12, 'x'),
+                                15: issue(15, 'y', pull=True)}, 15)):
+            with self.subTest(number=number):
+                with self.assertRaisesRegex(HarnessError, f'#{number}'):
+                    issues.sync(self.root, transport=FakeIssues(found))
+
+    def test_issues_and_milestone_together_are_an_error(self):
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['github']['milestone'] = 'Ocean v1'
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        with self.assertRaisesRegex(HarnessError, 'either'):
+            issues.sync(self.root, transport=self.fake)
+
+    def test_a_single_issue_number_is_accepted(self):
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['github']['issues'] = 12
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        issues.sync(self.root, transport=self.fake)
+        self.assertNotIn(f'{REPO}#15 Tracer advection', dod._items(self.root))

@@ -109,6 +109,9 @@ def context(root, session=None):
     except HarnessError as e:
         solve = None
         lines.append(f'[agenticon] {e}')
+    if solve is not None:
+        from harness import issues  # local: network only when configured
+        lines.extend(issues.task_lines(root))
     strikes = guard.strike_count(root, session.get('id'))
     if guard.is_shutdown(root):
         lines.append('[agenticon] SHUTDOWN flag is set: a human must run '

@@ -95,8 +95,12 @@ Start (the Claude Code `SessionStart` hook prints most of this):
    entries of `lab_record/log.md`; run `tools/bin/icon status`.
 2. `git status` here and in the ICON checkout. Uncommitted work from an earlier
    session is committed or explained in `log.md` before anything new starts.
-3. Take the first open task in `plan.md`. If `plan.md` is empty, write it from
-   `solve.json` and have the `plan-review` agent check it.
+3. When `solve.json` `github.issues` names issues, they are the work: the
+   session start prints each one (title, state, URL, body) and its checklist
+   is the definition of done in `dod.md`. Make sure `plan.md` covers them
+   (write tasks from the issue if not). Otherwise take the first open task
+   in `plan.md`; if `plan.md` is empty, write it from `solve.json`. Either
+   way, have the `plan-review` agent check a new plan.
 
 Work:
 - One task at a time; tick its boxes in `plan.md` as they complete.
@@ -171,18 +175,22 @@ done.
 
 The task cannot be closed before every definition-of-done item is ticked in
 `lab_record/dod.md` (create it with `tools/bin/harness dod init`). The items
-come from `solve.json` `definition-of-done` and, when `solve.json`
-`definition-of-done-source.github` names one, from a GitHub milestone or
-project board: one item per issue (`tools/bin/harness dod sync` reads them
-into `lab_record/dod-source.json`, which only the CLI writes). The harness
-reads GitHub and never writes to it: closing issues is the human's call.
+come from `solve.json` `definition-of-done` and from `solve.json` `github`:
+with `issues`, every checklist line of each named issue (plus the issue
+itself when it has a `dod-evidence` block or no checklist); with a
+`milestone` or `project` board, the same for every issue in it. The
+SessionStart hook and `tools/bin/harness dod sync` read GitHub into
+`lab_record/dod-source.json`, which only the CLI writes. A box ticked on
+GitHub does not tick `dod.md`; ledger evidence does. The harness reads
+GitHub and never writes to it: closing issues is the human's call.
 `harness session end --task-complete` re-reads GitHub, and refuses while any
 box is unticked, GitHub cannot be read, or a ticked item cites a ledger id
 that is not a canonical pass (`- [x] item (evidence: V-...)`; with
 `verify.dod-evidence = "required"`, every tick must cite one). An item with
-a `needs` line under it (a structured `solve.json` item, or an issue with a
-`dod-evidence` block) must cite canonical passes that match: the right kind,
-experiment, reference and count. An unrelated pass is refused.
+a `needs` line under it (a structured `solve.json` item, a `dod-evidence`
+block, or a checklist line with `<!-- dod-evidence: {...} -->`) must cite
+canonical passes that match: the right kind, experiment, reference and
+count. An unrelated pass is refused.
 
 ## Tools
 
