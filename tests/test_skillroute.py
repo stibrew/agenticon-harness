@@ -33,7 +33,13 @@ class SkillRouteTest(unittest.TestCase):
                                          'content': 'go'}}) + '\n')
 
     def tearDown(self):
-        support.remove(self.root)
+        # A handler that raised was swallowed by handle(): fail the test.
+        errors = self.root / '.harness' / 'hook-errors.log'
+        try:
+            self.assertFalse(errors.exists(), errors.exists()
+                             and errors.read_text())
+        finally:
+            support.remove(self.root)
 
     def use(self, *names):
         with open(self.transcript, 'a') as f:

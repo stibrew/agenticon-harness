@@ -1,9 +1,29 @@
 #!/usr/bin/env python3
+import json
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)),
                                 '..'))
-from harness.cli import main  # noqa: E402
+try:
+    from harness.cli import main  # noqa: E402
+except Exception as error:  # SyntaxError and ImportError included
+    if sys.argv[1:2] != ['hook']:
+        raise
+    # Claude Code treats exit 1 as a non-blocking hook error and runs the
+    # tool anyway, so a harness that cannot be imported would switch the
+    # guard off. Deny PreToolUse (exit 2); let every other event through.
+    try:
+        event = json.load(sys.stdin).get('hook_event_name', '')
+    except (ValueError, OSError, AttributeError):
+        event = ''
+    if event == 'PreToolUse':
+        sys.stderr.write(
+            f'[agenticon] The harness package cannot be imported ({error!r}),'
+            ' so the guard cannot check this call and it is denied. The '
+            'human (or a maintenance session from a working checkout) must '
+            'fix tools/harness.\n')
+        sys.exit(2)
+    sys.exit(0)
 
 main('harness')

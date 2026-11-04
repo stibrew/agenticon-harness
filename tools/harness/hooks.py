@@ -14,6 +14,11 @@ from harness import skillroute, stats, util
 from harness.config import ROOT, Solve, state_dir
 
 STOP_BLOCK_LIMIT = 3
+HOOK_ERRORS = 'hook-errors.log'
+HOOK_ERRORS_SEEN = 'hook-errors.seen'
+WRITE_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
+
+
 def handle(payload, root=ROOT):
     """Returns (exit_code, stdout_text, stderr_text)."""
     event = payload.get('hook_event_name', '')
@@ -24,17 +29,64 @@ def handle(payload, root=ROOT):
         return 0, '', ''
     try:
         return handler(payload, Path(root))
-    except Exception as e:  # a broken hook must never take the agent down
+    except Exception as e:
         _log_error(root, event, e)
+        # PreToolUse is the guard: failing open would let every call it
+        # exists to stop through. Every other event fails open, so a broken
+        # hook cannot stop a session from starting or ending.
+        if event == 'PreToolUse':
+            return _fail_closed(payload, Path(root), e)
         return 0, '', ''
+
+
+def _fail_closed(payload, root, error):
+    """Deny the call, except a write to the non-evidence lab record, so the
+    agent can still record the failure in STATE.md and log.md. Uses no
+    guard code: the guard may be what is broken."""
+    tool_input = payload.get('tool_input') or {}
+    if payload.get('tool_name') in WRITE_TOOLS:
+        target = (tool_input.get('file_path') or tool_input.get('path')
+                  or tool_input.get('notebook_path') or '')
+        lab = (root / config.LAB_RECORD_DIR).resolve()
+        try:
+            rel = (root / target).resolve().relative_to(lab).as_posix()
+        except (ValueError, OSError):
+            rel = None
+        if rel is not None and rel.endswith('.md') and not rel.startswith(
+                ('runs/', 'builds/', 'verify/', 'quality/')):
+            return 0, '', ''
+    return 2, '', (
+        f'[agenticon] The harness hook failed ({error!r}), so this call is '
+        'denied: the guard could not check it. Writes to lab_record/*.md '
+        'still work. Record the failure under "Needs human" in '
+        'lab_record/STATE.md; details are in .harness/hook-errors.log. A '
+        'maintenance session (or the human) fixes tools/harness.')
 
 
 def _log_error(root, event, error):
     try:
-        with open(state_dir(root) / 'hook-errors.log', 'a') as f:
+        with open(state_dir(root) / HOOK_ERRORS, 'a') as f:
             f.write(f'{util.utc_now()} {event}: {error!r}\n')
     except OSError:
         pass
+
+
+def _new_hook_errors(root):
+    """Hook errors logged since the last call, at most the last three."""
+    log = state_dir(root) / HOOK_ERRORS
+    seen = state_dir(root) / HOOK_ERRORS_SEEN
+    try:
+        lines = log.read_text().splitlines()
+    except OSError:
+        return []
+    try:
+        done = int(seen.read_text().strip() or 0)
+    except (OSError, ValueError):
+        done = 0
+    if done > len(lines):  # the log was truncated or rotated
+        done = 0
+    seen.write_text(f'{len(lines)}\n')
+    return lines[done:][-3:]
 
 
 def session_start(payload, root):
@@ -43,6 +95,10 @@ def session_start(payload, root):
     session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
                          payload.get('transcript_path', ''))
+    errors = _new_hook_errors(root)
+    if errors:
+        text += ('\n[agenticon] hook errors since the last check:\n'
+                 + '\n'.join(errors))
     return 0, text, ''
 
 
@@ -50,7 +106,13 @@ def prompt(payload, root):
     if guard.is_shutdown(root):
         return 2, '', guard.shutdown_message()
     session.heartbeat(root)
-    return 0, skillroute.prompt_reminder(root, payload.get('prompt', '')), ''
+    text = skillroute.prompt_reminder(root, payload.get('prompt', ''))
+    errors = _new_hook_errors(root)
+    if errors:
+        text += ('\n[agenticon] hook error(s) since the last prompt (the '
+                 'hook denied or skipped work because of them):\n'
+                 + '\n'.join(errors))
+    return 0, text, ''
 
 
 def pre_tool_use(payload, root):

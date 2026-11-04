@@ -18,6 +18,23 @@ DENIED = [
     'bash tools/build_and_run_icon/gb10-hybrid/build-icon.sh gpu',
     'su - root',
     'pkexec ls',
+    # Strings and heredocs that a shell or an interpreter executes.
+    "ssh host 'sudo reboot'",
+    'eval "git push origin main"',
+    "sh -c 'mpirun -n 2 ./icon'",
+    'echo "$(sudo id)"',
+    'echo "`sudo id`"',
+    "bash <<'EOF'\nsudo ls\nEOF",
+    'ssh host <<EOF\ngit push\nEOF',
+    "python3 -c \"import os; os.system('sudo ls')\"",
+    "python3 - <<'EOF'\nimport subprocess\n"
+    "subprocess.run(['sudo', 'ls'])\nEOF",
+    "cat > note.md <<'EOF'\ntext\nEOF\nsudo ls",
+    'cat > note.md <<"EOF"\ntext\nEOF\ngit push',
+    'cat > note.md <<EOF\ntext\nEOF\nmpirun -n 2 ./icon',
+    'echo "a <<X"\nsudo ls',
+    'xargs sudo rm < files.txt',
+    'timeout 10 mpirun -n 2 ./icon',
 ]
 ALLOWED = [
     'grep -rn sudo tools/',
@@ -30,6 +47,16 @@ ALLOWED = [
     'python3 -m unittest discover -s tests -t .',
     'ls summary.json',
     'git status',
+    # Text that only mentions a forbidden command is data, not a command.
+    "grep -n -i 'sudo' notes.md",
+    'grep -e "git push" -r skills/',
+    "echo 'never run mpirun yourself'",
+    "printf '%s\\n' push 'sudo' > pats.txt",
+    "cat > note.md <<'EOF'\nsudo and git push are human-only.\n"
+    "mpirun -np 4 is what icon run does for you.\nEOF",
+    "python3 - <<'EOF'\ntext = '''a hand-launched `mpirun`\n"
+    "sudo is human-only'''\nopen('x.md', 'w').write(text)\nEOF",
+    'git commit -m "Explain why sudo is denied" -- lab_record',
 ]
 
 

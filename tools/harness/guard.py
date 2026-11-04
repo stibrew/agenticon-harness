@@ -15,8 +15,11 @@ from harness.config import (BASELINE_DIR, BOILERPLATE_PATHS, LAB_RECORD_DIR,
 STRIKE_LIMIT = 3
 
 # A command word counts only at the start of a command segment, so that
-# `grep sudo file` or `echo "do not git push"` are not flagged.
-_START = r'(?:^|[;&|(`"\']\s*|\b(?:exec|nohup|time|command)\s+)'
+# `grep sudo file` is not flagged. Quoted strings and heredoc bodies are
+# data unless something executes them; _executable_parts decides that before
+# these patterns run.
+_START = (r'(?:^|[;&|(`]\s*|\b(?:exec|nohup|time|command|nice|'
+          r'xargs(?:\s+-\S+)*|timeout(?:\s+-\S+)*\s+\S+)\s+)')
 _ENV_PREFIX = r'(?:env\s+(?:\w+=\S*\s+)*)?'
 _GIT_OPTS = r'(?:\s+(?:-C\s+\S+|-c\s+\S+|--?[\w-]+(?:=\S+)?))*'
 
@@ -147,15 +150,138 @@ def _template_name(root, target):
     return None
 
 
+# What executes a quoted string or a heredoc body. A string right after one
+# of these prefixes is shell code (checked like a command line) or
+# interpreter code (checked for string literals that start with a forbidden
+# command, as in os.system('...') or ['git', 'push']). Every other quoted
+# string or heredoc body is data: grep patterns, commit messages, file text.
+_SHELLS = r'(?:(?:ba|z|da|k)?sh|ssh|su|eval|xargs|watch)'
+_CODERS = r'(?:python[\d.]*|perl|ruby|node)'
+_SHELL_STRING = re.compile(
+    r'(?:\b(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-\w*c\s*|\beval\s+|'
+    r'\bssh\s+(?:-\S+\s+)*\S+\s+|\bsu\s+(?:\S+\s+)*-c\s*|'
+    r'\bwatch\s+(?:-\S+\s+)*)$')
+_CODE_STRING = re.compile(r'\b' + _CODERS + r'\s+(?:-\S+\s+)*-[ce]\s*$')
+_LAST_COMMAND = re.compile(r'(?:^|[;&|(]\s*)((?:\w+=\S*\s+)*(?:env\s+)?\S+)'
+                           r'[^;&|(]*$')
+_HEREDOC = re.compile(r'<<-?\s*([\'"]?)(\w+)\1')
+_SUBSTITUTION = re.compile(r'\$\(([^)]*)\)|`([^`]*)`')
+_CODE_FORBIDDEN = re.compile(
+    r'[\'"]\s*(?:sudo|doas|pkexec|mpirun|mpiexec|orterun)\b|'
+    r'[\'"]\s*su\s+(?:-|root)|'
+    r'[\'"]git[\'"]?\s*,?\s*[\'"]?\s*push\b|'
+    r'[\'"][^\'"]*build-icon\.sh|[\'"][^\'"]*\.run_start\b')
+
+
+def _feeder(text_before):
+    """'shell', 'code' or None: what runs a heredoc opened after text."""
+    match = _LAST_COMMAND.search(text_before)
+    word = Path(match.group(1).split()[-1]).name if match else ''
+    if re.fullmatch(_SHELLS, word):
+        return 'shell'
+    if re.fullmatch(_CODERS, word):
+        return 'code'
+    return None
+
+
+def _split_quotes(line, shell, code):
+    """The line with data strings blanked; executed strings go to the
+    shell or code lists. Command substitutions inside double quotes run, so
+    they go to shell."""
+    out, i = [], 0
+    while i < len(line):
+        ch = line[i]
+        if ch == '\\':
+            out.append(line[i:i + 2])
+            i += 2
+            continue
+        if ch not in '\'"':
+            out.append(ch)
+            i += 1
+            continue
+        end = i + 1
+        while end < len(line) and line[end] != ch:
+            end += 2 if ch == '"' and line[end] == '\\' else 1
+        if end >= len(line):  # unterminated: treat the rest as code
+            out.append(line[i + 1:])
+            break
+        body = line[i + 1:end]
+        before = ''.join(out)
+        if _SHELL_STRING.search(before):
+            shell.append(body)
+        elif _CODE_STRING.search(before):
+            code.append(body)
+        elif ch == '"':
+            shell.extend(a or b for a, b in _SUBSTITUTION.findall(body))
+        out.append(' _ ')
+        i = end + 1
+    return ''.join(out)
+
+
+def _executable_parts(command, depth=0):
+    """(shell lines, code texts) of a command: what actually runs."""
+    shell_lines, code = [], []
+    lines = command.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        nested_shell = []
+        bare = _split_quotes(line, nested_shell, code)
+        shell_lines.append(bare)
+        # Matched on the raw line, since the opener's quotes (<<'EOF') are
+        # part of it, but only if the << survives outside quotes: `echo
+        # "<<X"` must not hide the lines after it.
+        heredoc = _HEREDOC.search(line) if '<<' in bare else None
+        if heredoc:
+            word = heredoc.group(2)
+            strip = heredoc.group(0).startswith('<<-')
+            body = []
+            i += 1
+            while i < len(lines) and (lines[i].strip() if strip
+                                      else lines[i]) != word:
+                body.append(lines[i])
+                i += 1
+            kind = _feeder(_split_quotes(line[:heredoc.start()], [], []))
+            if kind == 'shell':
+                nested_shell.append('\n'.join(body))
+            elif kind == 'code':
+                code.append('\n'.join(body))
+        for text in nested_shell:
+            if depth < 5:
+                inner_shell, inner_code = _executable_parts(text, depth + 1)
+                shell_lines.extend(inner_shell)
+                code.extend(inner_code)
+        i += 1
+    return shell_lines, code
+
+
 def check_command(command):
-    """Reason to deny a shell command, or None."""
-    for segment in command.splitlines():
+    """Reason to deny a shell command, or None.
+
+    Only what runs counts: command positions of the command line, strings
+    and heredocs handed to a shell (`bash -c`, `ssh host`, `eval`,
+    `bash <<EOF`), command substitutions, and string literals in code handed
+    to an interpreter (`python3 -c`, `python3 - <<EOF`). Text that only
+    mentions a forbidden command (grep patterns, commit messages, a heredoc
+    written to a file) is data.
+    """
+    shell_lines, code = _executable_parts(command)
+    for segment in shell_lines:
         if PRIVILEGE.search(segment) or SU.search(segment):
             return DENIED_PRIVILEGE
         if PUSH.search(segment):
             return DENIED_PUSH
         if RAW_RUN.search(segment):
             return DENIED_RUN
+    for text in code:
+        match = _CODE_FORBIDDEN.search(text)
+        if match:
+            hit = match.group(0)
+            if 'git' in hit:
+                return DENIED_PUSH
+            if re.search(r'mpirun|mpiexec|orterun|build-icon|run_start', hit):
+                return DENIED_RUN
+            return DENIED_PRIVILEGE
     return None
 
 
