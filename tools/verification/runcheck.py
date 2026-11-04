@@ -1,8 +1,17 @@
-"""The checks icon verify applies to a registered run."""
+"""The checks icon verify applies to a registered run.
+
+Verification is the gate a port must pass, so it is written to fail closed:
+a check that cannot be made (missing output, missing namelists, no physics
+spec, an unproven reference) fails or warns, it never passes by absence. Each
+invocation is appended to the ledger (verification.ledger) with the options
+that loosened it; only a canonical pass is evidence.
+"""
+import shutil
 from pathlib import Path
 
 from harness import HarnessError, machine, registry, util
-from verification import compare, logcheck
+from verification import (compare, integrity, ledger, logcheck, namelist,
+                          physics, tolerance)
 
 DEFAULT_MIN_GPU_BUSY = 0.5
 # A run compared against a reference may be this much slower before it fails.
@@ -10,12 +19,32 @@ DEFAULT_MIN_GPU_BUSY = 0.5
 # than the reference beyond noise must not pass: without this, "it passed"
 # becomes the bar and quality drifts down over a long task. Percent.
 DEFAULT_MAX_SLOWDOWN_PCT = 3.0
-# solve.json verify block overrides, see Solve.verify.
-VERIFY_DEFAULTS = {'max-slowdown-pct': DEFAULT_MAX_SLOWDOWN_PCT}
+# solve.json verify block overrides, see Solve.verify:
+#   max-slowdown-pct   float, the D2 threshold
+#   reference-env      build series member the reference (Fortran) runs come
+#                      from; a baseline from another member is refused
+#   namelist-allow     fnmatch patterns of namelist keys that may differ
+#   physics            "ocean" or a list of rules (verification.physics)
+#   manual-tolerance-ok  true when the human accepts hand-set baseline
+#                      tolerances; otherwise they fail the tolerance check
+#   dod-evidence       "required": every ticked DoD item cites a ledger id
+VERIFY_DEFAULTS = {'max-slowdown-pct': DEFAULT_MAX_SLOWDOWN_PCT,
+                   'reference-env': '', 'namelist-allow': [], 'physics': [],
+                   'manual-tolerance-ok': False, 'dod-evidence': 'optional'}
+TOLERANCE_SOURCES = ('default', 'ensemble', 'manual')
+# Checks whose warning ("could not be made") makes a pass non-canonical.
+PARITY_CHECKS = ('reference provenance', 'reference intact', 'namelists vs',
+                 'physics', 'run outputs intact')
+# --factor above this would let an ensemble excuse anything.
+MAX_FACTOR = tolerance.DEFAULT_FACTOR
 
 
 def baseline_path(solve, exp_id):
     return solve.root / 'tests' / 'baseline' / f'{exp_id}.json'
+
+
+def baseline_namelists(solve, exp_id):
+    return solve.root / 'tests' / 'baseline' / f'{exp_id}.namelists'
 
 
 def load_run(solve, run_id):
@@ -35,9 +64,57 @@ def run_row(solve, run_id):
     return registry.find_row(solve.registry, 'run_id', run_id) or {}
 
 
+def output_set(summary):
+    """{relative path: absolute path} of a run's outputs.
+
+    Runs recorded before 0.2 have only `output` (one file); they are keyed
+    by file name, and so is the other side of the comparison (_pair).
+    """
+    outputs = summary.get('outputs')
+    if outputs:
+        return dict(outputs)
+    single = summary.get('output')
+    return {Path(single).name: single} if single else {}
+
+
+def _pair(ref_files, run_files):
+    """Both sets keyed the same way: by file name if either is legacy."""
+    def by_name(files):
+        return {Path(k).name: v for k, v in files.items()}
+    if any('/' in k for k in ref_files) and any('/' in k for k in run_files):
+        return ref_files, run_files
+    return by_name(ref_files), by_name(run_files)
+
+
+def env_name(job):
+    env = job.get('env_dir') or ''
+    return Path(env).name if env else ''
+
+
+def overrides_of(solve, rtol=None, atol=None, min_gpu_busy=None,
+                 variables=None, max_slowdown_pct=None, strict_timing=None):
+    """The options of this invocation that loosen or narrow a check."""
+    out = []
+    if rtol is not None:
+        out.append(f'rtol={rtol}')
+    if atol is not None:
+        out.append(f'atol={atol}')
+    if min_gpu_busy is not None:
+        out.append(f'min_gpu_busy={min_gpu_busy}')
+    if variables:
+        out.append('vars=' + ','.join(variables))
+    default_slow = solve.verify.get('max-slowdown-pct',
+                                    DEFAULT_MAX_SLOWDOWN_PCT)
+    if max_slowdown_pct is not None and max_slowdown_pct != default_slow:
+        out.append(f'max_slowdown_pct={max_slowdown_pct}')
+    if strict_timing is False:
+        out.append('no-strict-timing')
+    return out
+
+
 def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
            min_gpu_busy=None, variables=None, timing=False,
-           max_slowdown_pct=None, strict_timing=None):
+           max_slowdown_pct=None, strict_timing=None, record=True):
     """Returns {'passed': bool, 'checks': [(name, ok, detail)], ...}.
 
     ok is None for a warning, which does not fail the run. A comparison
@@ -45,17 +122,24 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     max_slowdown_pct fails it (D2), and timing warnings (mixed optimisation
     levels, other load) fail it unless strict_timing is False (D3). Without a
     reference there is nothing to compare, so timing stays a warning.
+
+    With record=True the invocation is appended to the ledger and the result
+    carries its id ('ledger_id') and whether it is 'canonical' evidence.
     """
+    overrides = overrides_of(solve, rtol, atol, min_gpu_busy, variables,
+                             max_slowdown_pct, strict_timing)
     run_dir, job, summary = load_run(solve, run_id)
     base = util.read_json(baseline_path(solve, job['exp_id'])) if baseline \
         else None
     if baseline and not base:
         raise HarnessError(f'no baseline for {job["exp_id"]}; set one with '
                            'icon verify <run> --set-baseline')
-    rtol = rtol if rtol is not None else (base or {}).get(
-        'rtol', compare.DEFAULT_RTOL)
-    atol = atol if atol is not None else (base or {}).get(
-        'atol', compare.DEFAULT_ATOL)
+    if rtol is not None or atol is not None:
+        tol = compare.Tolerances(rtol, atol)
+    elif base:
+        tol = _baseline_tolerances(base)
+    else:
+        tol = compare.Tolerances()
     min_busy = min_gpu_busy if min_gpu_busy is not None else (
         base or {}).get('min_gpu_busy', DEFAULT_MIN_GPU_BUSY)
     if max_slowdown_pct is None:
@@ -64,7 +148,10 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     # A speed claim is any run checked against a reference; timing is fatal
     # there by default (D3) and a warning otherwise.
     compared = bool(ref or baseline)
-    strict = compared if strict_timing is None else strict_timing
+    if strict_timing is None:
+        strict = compared or bool(timing)
+    else:
+        strict = strict_timing
     checks = []
 
     def check(name, ok, detail):
@@ -87,26 +174,49 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
           + (f" (executable of {build.get('build_id')})" if build else
              ' (from the checkout at run time; no build stamp)'))
     busy = summary.get('gpu_busy_frac')
-    check('gpu busy', busy is not None and busy >= min_busy,
-          f'gpu_busy_frac={busy} (min {min_busy}, peak '
-          f"{summary.get('gpu_peak_pct')}%, {summary.get('gpu_samples')} "
-          'samples)')
+    if build.get('kind') == 'cpu':
+        check('gpu busy', None, 'CPU build: not applicable')
+    else:
+        check('gpu busy', busy is not None and busy >= min_busy,
+              f'gpu_busy_frac={busy} (min {min_busy}, peak '
+              f"{summary.get('gpu_peak_pct')}%, {summary.get('gpu_samples')} "
+              'samples)')
     result = {'run_id': run_id, 'exp_id': job['exp_id'], 'checks': checks,
               'sdpd_total': summary.get('sdpd_total'),
               'sdpd_integrate': summary.get('sdpd_integrate'),
               'max_slowdown_pct': max_slowdown_pct,
-              'output': summary.get('output', '')}
-    ref_output, ref_label = None, ''
+              'output': summary.get('output', ''),
+              'overrides': overrides}
+    ref_files, ref_label, ref_namelists, ref_replace = None, '', None, ()
     reasons = timing_reasons(solve, job, summary)
     if base:
-        ref_output, ref_label = base.get('output'), f"baseline {base.get('run_id')}"
+        ref_label = f"baseline {base.get('run_id')}"
+        ref_files = dict(base.get('outputs') or {}) or (
+            {Path(base['output']).name: base['output']}
+            if base.get('output') else {})
+        ref_namelists = baseline_namelists(solve, job['exp_id'])
+        ref_replace = _replacements(base)
+        _reference_checks(solve, check, run_id, job, base, ref_files)
         _sdpd_check(check, summary, base.get('metrics', {}), ref_label,
                     max_slowdown_pct)
         reasons += timing_reasons(solve, job, summary, base, base.get(
             'machine', {}), ref_label)
     if ref:
-        _, ref_job, ref_summary = load_run(solve, ref)
-        ref_output, ref_label = ref_summary.get('output'), f'run {ref}'
+        ref_dir, ref_job, ref_summary = load_run(solve, ref)
+        ref_files, ref_label = output_set(ref_summary), f'run {ref}'
+        ref_namelists = ref_dir / namelist.CAPTURE_DIR
+        ref_replace = _replacements(ref_job)
+        if ref == run_id:
+            check('distinct reference', False, 'a run compared with itself '
+                  'proves nothing')
+        wanted = solve.verify.get('reference-env') or ''
+        have = env_name(ref_job)
+        check('reference provenance', True if wanted and have == wanted
+              else None, f'reference run from build {have or "unknown"}; '
+              f'verify.reference-env is {wanted or "unset"}'
+              + ('' if wanted and have == wanted else
+                 ' (a comparison between two non-reference builds is not '
+                 'evidence of fidelity)'))
         if ref_job['exp_id'] != job['exp_id']:
             check('same experiment', False,
                   f"{ref_job['exp_id']} vs {job['exp_id']}")
@@ -115,13 +225,88 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
                                   ref_label)
     check('timing comparable', (False if strict else None) if reasons else True,
           '; '.join(reasons) or _levels_text(build.get('flags', {})))
-    if ref_output:
-        _output_check(check, result, summary.get('output'), ref_output,
-                      ref_label, rtol, atol, variables)
+    run_files = output_set(summary)
+    if summary.get('output_manifest'):
+        problems = integrity.check(run_files, summary['output_manifest'])
+        check('run outputs intact', not problems, '; '.join(problems[:5]) or
+              f"{len(summary['output_manifest'])} file(s) match their "
+              'sha256 at registration')
+    elif compared:
+        check('run outputs intact', None, 'run registered without an output '
+              'manifest (before 0.2); its outputs are unverified')
+    if compared:
+        _namelist_check(solve, check, ref_namelists, ref_replace,
+                        run_dir / namelist.CAPTURE_DIR, _replacements(job),
+                        ref_label)
+        _output_check(check, result, ref_files, run_files, ref_label, tol,
+                      variables)
+    _physics_check(solve, check, run_files, ref_files if compared else None)
     result['passed'] = all(ok is not False for _, ok, _ in checks)
+    # A check that could not be made is not evidence: a pass with a warning
+    # on any parity check is recorded, but not canonical.
+    unproven = [n for n, ok, _ in checks if ok is None and n.startswith(
+        PARITY_CHECKS)]
+    result['unproven'] = unproven
+    result['canonical'] = compared and not overrides and not unproven
+    if record:
+        failures = [f'{n}: {d}' for n, ok, d in checks if ok is False]
+        result['ledger_id'] = ledger.append(
+            solve, 'run', run_id, result['passed'], result['canonical'],
+            overrides + [f'unproven: {n}' for n in unproven], failures,
+            {'ref': ref or '', 'baseline': (base or {}).get('run_id', ''),
+             'exp_id': job['exp_id'], 'env': env_name(job),
+             'warnings': [n for n, ok, _ in checks if ok is None]})
     return result
 
 
+def _replacements(record):
+    """Run-specific directories to neutralise before a namelist diff."""
+    return tuple((v, f'<{k.upper()}>') for k, v in (
+        ('exp_root', record.get('exp_root', '')),
+        ('env_dir', record.get('env_dir', ''))) if v)
+
+
+def _baseline_tolerances(base):
+    if base.get('tolerances'):
+        return compare.Tolerances.from_dict(base['tolerances'])
+    return compare.Tolerances(base.get('rtol'), base.get('atol'))
+
+
+def _reference_checks(solve, check, run_id, job, base, ref_files):
+    """Where the baseline came from, and whether it is still what it was."""
+    if base.get('run_id') == run_id:
+        check('distinct reference', False, 'the baseline run compared with '
+              'itself proves nothing')
+    wanted = solve.verify.get('reference-env') or ''
+    have = base.get('env', '')
+    if wanted:
+        check('reference provenance', have == wanted,
+              f'baseline from build {have or "unknown"}; solve.json '
+              f'verify.reference-env is {wanted}')
+    else:
+        check('reference provenance', None,
+              f'baseline from build {have or "unknown"}; set solve.json '
+              'verify.reference-env so that only the reference '
+              'implementation can be a baseline')
+    source = base.get('tolerance_source', 'manual' if base.get('rtol') not in (
+        None, compare.DEFAULT_RTOL) else 'default')
+    if source == 'manual' and not solve.verify.get('manual-tolerance-ok'):
+        check('tolerance provenance', False,
+              'baseline tolerances were set by hand; derive them with '
+              '--tolerance-from, or the human sets verify.manual-tolerance-ok')
+    else:
+        check('tolerance provenance', True, source + (
+            f" ({', '.join(base.get('ensemble', []))})"
+            if base.get('ensemble') else ''))
+    manifest = base.get('manifest')
+    if manifest:
+        problems = integrity.check(ref_files, manifest)
+        check('reference intact', not problems,
+              '; '.join(problems[:5]) or f'{len(manifest)} file(s) match '
+              'their sha256 at baseline time')
+    else:
+        check('reference intact', None, 'baseline has no manifest (set '
+              'before 0.2); the reference output is unverified')
 def timing_reasons(solve, job, summary, ref_job=None, ref_summary=None,
                    label=''):
     """Why a timing of this run (against ref_job) may not mean what it says.
@@ -184,52 +369,200 @@ def _sdpd_check(check, summary, ref_metrics, label, max_slowdown_pct):
               f'{a} vs {b} ({change:+.1f}%; limit -{max_slowdown_pct}%)')
 
 
-def _output_check(check, result, output, ref_output, label, rtol, atol,
-                  variables):
-    if not output or not Path(output).exists():
-        check(f'output vs {label}', False, f'run output missing: {output!r}')
+def _namelist_check(solve, check, ref_dir, ref_replace, run_dir,
+                    run_replace, label):
+    ref = namelist.load(ref_dir, ref_replace) if ref_dir else {}
+    run = namelist.load(run_dir, run_replace)
+    name = f'namelists vs {label}'
+    if not ref:
+        check(name, None, 'reference has no captured namelists; '
+              'configuration parity is unproven')
         return
-    if not ref_output or not Path(ref_output).exists():
-        check(f'output vs {label}', False,
-              f'reference output missing: {ref_output!r}')
+    if not run:
+        check(name, False, 'run has no captured namelists, the reference '
+              f'has {len({k.split(":")[0] for k in ref})} file(s)')
+        return
+    allow = solve.verify.get('namelist-allow') or []
+    differences, allowed = namelist.diff(ref, run, allow)
+    detail = (f'{len(ref)} keys; '
+              + (f'{len(differences)} differ: ' + '; '.join(
+                  f'{k} {a!r} -> {b!r}' for k, a, b in differences[:5])
+                 if differences else 'identical')
+              + (f'; {len(allowed)} allowed difference(s)' if allowed
+                 else ''))
+    check(name, not differences, detail)
+
+
+def _physics_check(solve, check, run_files, ref_files):
+    try:
+        spec = physics.spec_from(solve.verify.get('physics'))
+    except ValueError as e:
+        check('physics', False, str(e))
+        return
+    if not spec:
+        check('physics', None, 'no physics invariants configured (solve.json '
+              'verify.physics, e.g. "ocean")')
+        return
+    if not run_files:
+        check('physics', False, 'run has no output files')
         return
     try:
-        comparison = compare.compare_outputs(ref_output, output, rtol, atol,
-                                             variables)
+        results = physics.check(run_files, spec, ref_files)
+    except Exception as e:  # unreadable output: a failure, not a crash
+        check('physics', False, f'physics check failed: {e!r}')
+        return
+    if not results:
+        check('physics', False, 'every rule was optional and none applied')
+    for name, ok, detail in results:
+        check(name, ok, detail)
+
+
+def _output_check(check, result, ref_files, run_files, label, tol,
+                  variables):
+    name = f'output vs {label}'
+    if not run_files:
+        check(name, False, 'run has no output files')
+        return
+    if not ref_files:
+        check(name, False, 'reference has no output files')
+        return
+    ref_files, run_files = _pair(ref_files, run_files)
+    same = [k for k in ref_files if k in run_files and
+            Path(ref_files[k]).resolve() == Path(run_files[k]).resolve()]
+    if same:
+        check(name, False, 'run and reference outputs are the same files: '
+              + ', '.join(same[:3]))
+        return
+    try:
+        comparison = compare.compare_output_sets(ref_files, run_files, tol,
+                                                 variables)
     except Exception as e:  # any reader failure is a failed check, not a crash
-        check(f'output vs {label}', False, f'comparison failed: {e!r}')
+        check(name, False, f'comparison failed: {e!r}')
         return
     result['comparison'] = comparison
-    bad = [(g, v) for g, c in comparison['groups'].items()
-           for v, e in c.get('variables', {}).items() if not e.get('ok')]
-    missing = [(g, v) for g, c in comparison['groups'].items()
-               for v in c.get('missing', [])]
     top = compare.worst(comparison)
-    detail = (f'rtol={rtol} atol={atol}; '
-              + (f'worst {top[0]}/{top[1]} max_rel={top[2].get("max_rel"):.3g}'
+    loose = tol.loosest()
+    reasons = compare.failures(comparison)
+    detail = (f'{len(ref_files)} file(s), {comparison["n_compared"]} '
+              f'variable(s); tolerance default rtol={tol.rtol} atol={tol.atol}'
+              f', {len(tol.variables)} per-variable (loosest rtol={loose[0]} '
+              f'atol={loose[1]}); '
+              + (f'worst {top[0]}/{top[1]} max_abs={top[2].get("max_abs"):.3g}'
+                 f' max_rel={top[2].get("max_rel"):.3g}'
                  if top else 'no numeric variables')
-              + (f'; {len(bad)} variable(s) outside tolerance: '
-                 + ', '.join(f'{g}/{v}' for g, v in bad[:5]) if bad else '')
-              + (f'; missing: ' + ', '.join(f'{g}/{v}' for g, v in missing[:5])
-                 if missing else ''))
-    check(f'output vs {label}', comparison['passed'], detail)
+              + (f'; {len(reasons)} problem(s): ' + '; '.join(reasons[:5])
+                 if reasons else '')
+              + (f"; extra in run: {', '.join(comparison['extra_files'][:3])}"
+                 if comparison['extra_files'] else ''))
+    check(name, comparison['passed'], detail)
 
 
-def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None):
-    """Stores run_id as the known-good reference for its experiment."""
-    _, job, summary = load_run(solve, run_id)
+def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
+                 tolerance_from=None, factor=None):
+    """Stores run_id as the known-good reference for its experiment.
+
+    Refuses to replace an existing baseline (that is a human action: delete
+    the file), a run that did not finish, a run from a dirty tree, a run
+    without outputs, and, when solve.json verify.reference-env is set, a run
+    from any other build. Tolerances come from an ensemble of reference runs
+    (tolerance_from, see verification.tolerance), else from rtol/atol
+    (recorded as 'manual'), else the defaults.
+    """
+    path = baseline_path(solve, '')
+    run_dir, job, summary = load_run(solve, run_id)
+    path = baseline_path(solve, job['exp_id'])
+    if path.exists():
+        raise HarnessError(
+            f'{path} exists (baseline {util.read_json(path, {}).get("run_id")}'
+            '). A baseline is set once; replacing it is a human action: the '
+            'human deletes the file (and its .namelists directory) and says '
+            'why in log.md. File it under ## Needs human.')
     if summary.get('status') != 'finished':
         raise HarnessError(f'{run_id} did not finish; not a baseline')
+    if job.get('source_dirty') != 'no':
+        raise HarnessError(f'{run_id} was built from a dirty tree '
+                           f"(dirty={job.get('source_dirty')}); a baseline "
+                           'must be reproducible from a commit')
+    wanted = solve.verify.get('reference-env') or ''
+    if wanted and env_name(job) != wanted:
+        raise HarnessError(f'{run_id} ran from build {env_name(job)!r}; '
+                           f'verify.reference-env is {wanted!r}: only the '
+                           'reference implementation can be a baseline')
+    outputs = output_set(summary)
+    if not outputs:
+        raise HarnessError(f'{run_id} has no output files; a baseline '
+                           'without outputs cannot check anything')
+    ensemble = list(tolerance_from or [])
+    report = {}
+    if ensemble:
+        if not wanted:
+            raise HarnessError('--tolerance-from needs solve.json '
+                               'verify.reference-env: ensemble members must '
+                               'provably be reference runs')
+        if len(set(ensemble)) != len(ensemble):
+            raise HarnessError('ensemble members must be distinct runs')
+        if factor is not None and factor > MAX_FACTOR:
+            raise HarnessError(f'--factor {factor} exceeds {MAX_FACTOR}; a '
+                               'larger factor would excuse any difference')
+        base_nl = namelist.load(run_dir / namelist.CAPTURE_DIR,
+                                _replacements(job))
+        members = []
+        for member in ensemble:
+            mdir, mjob, msummary = load_run(solve, member)
+            if member == run_id:
+                raise HarnessError('the baseline run cannot be its own '
+                                   'ensemble member')
+            if mjob['exp_id'] != job['exp_id'] or env_name(mjob) != wanted \
+                    or msummary.get('status') != 'finished' or \
+                    mjob.get('source_dirty') != 'no':
+                raise HarnessError(f'ensemble member {member} is not a '
+                                   f"finished clean reference run of "
+                                   f"{job['exp_id']} from {wanted}")
+            differences, _ = namelist.diff(base_nl, namelist.load(
+                mdir / namelist.CAPTURE_DIR, _replacements(mjob)),
+                solve.verify.get('namelist-allow') or [])
+            if differences:
+                raise HarnessError(
+                    f'ensemble member {member} ran another configuration: '
+                    + '; '.join(f'{k} {a!r} -> {b!r}'
+                                for k, a, b in differences[:3]))
+            members.append(_pair(outputs, output_set(msummary))[1])
+        try:
+            tol, report = tolerance.derive(
+                _pair(outputs, outputs)[0], members,
+                factor or tolerance.DEFAULT_FACTOR)
+        except ValueError as e:
+            raise HarnessError(f'tolerance ensemble: {e}')
+        if not report['perturbation_effective']:
+            raise HarnessError('every ensemble member is identical to the '
+                               'baseline: the perturbation did nothing, so '
+                               'the spread is no evidence. Perturb the '
+                               'initial state or the decomposition.')
+        source = 'ensemble'
+    elif rtol is not None or atol is not None:
+        tol, source = compare.Tolerances(rtol, atol), 'manual'
+    else:
+        tol, source = compare.Tolerances(), 'default'
+    nl_dest = baseline_namelists(solve, job['exp_id'])
+    nl_src = run_dir / namelist.CAPTURE_DIR
+    if nl_src.is_dir():
+        shutil.copytree(nl_src, nl_dest, dirs_exist_ok=False)
     data = {'exp_id': job['exp_id'], 'run_id': run_id,
-            'output': summary.get('output', ''),
+            'output': summary.get('output', ''), 'outputs': outputs,
+            'manifest': integrity.manifest(outputs),
             'git_commit': job.get('git_commit'),
             'source_dirty': job.get('source_dirty'),
-            'build': job.get('build') or {},
+            'build': job.get('build') or {}, 'env': env_name(job),
+            'env_dir': job.get('env_dir', ''),
+            'exp_root': job.get('exp_root', ''),
+            'namelists': sorted(p.name for p in nl_dest.iterdir())
+            if nl_dest.is_dir() else [],
             'machine': {k: summary.get(k) for k in (
                 'gate', 'load_start', 'gpu_start_pct', 'foreign_cpu_cores',
                 'load_max', 'gpu_peak_pct')},
-            'rtol': rtol if rtol is not None else compare.DEFAULT_RTOL,
-            'atol': atol if atol is not None else compare.DEFAULT_ATOL,
+            'rtol': tol.rtol, 'atol': tol.atol,
+            'tolerances': tol.to_dict(), 'tolerance_source': source,
+            'ensemble': ensemble, 'ensemble_report': report,
             'min_gpu_busy': min_gpu_busy if min_gpu_busy is not None
             else DEFAULT_MIN_GPU_BUSY,
             'metrics': {k: summary.get(k) for k in (
@@ -237,7 +570,6 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None):
                 'timer_integrate_nh_s', 'gpu_busy_frac', 'gpu_peak_pct',
                 'wall_s')},
             'set_at': util.utc_now()}
-    path = baseline_path(solve, job['exp_id'])
     util.write_json(path, data)
     return path
 
@@ -251,4 +583,9 @@ def format_result(result):
         lines.append(f'  [{marks[ok]}] {name}: {detail}')
     if result.get('output'):
         lines.append(f"  output: {result['output']}")
+    if 'ledger_id' in result:
+        lines.append(f"  ledger: {result['ledger_id']} "
+                     + ('canonical' if result.get('canonical') else
+                        'NOT canonical (' + (', '.join(result['overrides'])
+                                             or 'no reference') + ')'))
     return '\n'.join(lines)

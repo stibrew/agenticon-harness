@@ -38,6 +38,8 @@ READONLY_ALLOWED_COMMANDS = (
     'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
     'tools/bin/icon status *', 'tools/bin/icon verify *',
     './tools/bin/icon status *', './tools/bin/icon verify *',
+    'tools/bin/icon portmap check *', './tools/bin/icon portmap check *',
+    'tools/bin/icon compare *', './tools/bin/icon compare *',
     'tools/bin/harness session status',
     './tools/bin/harness session status')
 # Shell metacharacters that defeat token-based allowlists. Denied in opencode
@@ -45,8 +47,10 @@ READONLY_ALLOWED_COMMANDS = (
 # commands the way Claude Code does.
 SHELL_META_PATTERNS = ('*;*', '*&&*', '*||*', '*|*', '*$(*', '*<(*')
 # Claude Code Edit rules; '/' is the repository root, '//' the filesystem.
-READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**',
-                   '/lab_record/runs.csv', '/lab_record/builds.csv')
+# Evidence paths (guard.EVIDENCE_PATHS) are added below so the CLIs stay their
+# only writer under both runtimes.
+READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**') + tuple(
+    '/' + p + ('**' if p.endswith('/') else '') for p in guard.EVIDENCE_PATHS)
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
 # PreToolUse covers Bash (the command policy) and the file-writing tools (the
@@ -282,10 +286,18 @@ def _build_agent():
 WRITE_ALWAYS_GLOBS = tuple(p.rstrip('/') + '/**' for p in guard.WRITE_ALWAYS)
 
 
+# Evidence is denied after the allow globs: opencode applies the last matching
+# rule, so lab_record/runs/** is denied although lab_record/** is allowed.
+EVIDENCE_GLOBS = tuple(p + ('**' if p.endswith('/') else '')
+                       for p in guard.EVIDENCE_PATHS)
+
+
 def _write_permission():
     perms = {'*': 'ask'}
     for glob in WRITE_ALWAYS_GLOBS:
         perms[glob] = 'allow'
+    for glob in EVIDENCE_GLOBS:
+        perms[glob] = 'deny'
     return {'edit': perms, 'write': perms}
 
 

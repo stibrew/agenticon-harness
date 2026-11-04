@@ -166,11 +166,23 @@ def icon_verify(argv):
     p.add_argument('--baseline', action='store_true',
                    help='compare against tests/baseline/<exp_id>.json')
     p.add_argument('--set-baseline', action='store_true',
-                   help='store this run as the baseline for its experiment')
-    p.add_argument('--rtol', type=float)
-    p.add_argument('--atol', type=float)
-    p.add_argument('--min-gpu-busy', type=float)
-    p.add_argument('--vars', default='', help='comma-separated variables')
+                   help='store this run as the baseline for its experiment '
+                        '(once: an existing baseline is never replaced)')
+    p.add_argument('--tolerance-from', default='',
+                   help='with --set-baseline: comma-separated perturbed '
+                        'reference runs; per-variable tolerances are derived '
+                        'from their spread (verification.tolerance)')
+    p.add_argument('--factor', type=float, default=None,
+                   help='with --tolerance-from: safety factor on the spread '
+                        '(default 5)')
+    p.add_argument('--rtol', type=float,
+                   help='override every tolerance (makes the result '
+                        'non-canonical: it is not evidence)')
+    p.add_argument('--atol', type=float, help='as --rtol')
+    p.add_argument('--min-gpu-busy', type=float,
+                   help='override (non-canonical)')
+    p.add_argument('--vars', default='',
+                   help='comma-separated variables to compare (non-canonical)')
     p.add_argument('--json', action='store_true')
     p.add_argument('--timing', action='store_true',
                    help='force the run to be treated as a speed claim: timing '
@@ -188,9 +200,12 @@ def icon_verify(argv):
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.set_baseline:
+        members = [r for r in a.tolerance_from.split(',') if r]
         path = runcheck.set_baseline(solve, a.run_id, a.rtol, a.atol,
-                                     a.min_gpu_busy)
+                                     a.min_gpu_busy, members, a.factor)
         print(f'[agenticon] baseline written: {path}')
+        # The baseline's own tolerances are not an override of this check.
+        a.rtol = a.atol = a.min_gpu_busy = None
     variables = [v for v in a.vars.split(',') if v] or None
     strict = False if a.no_strict else (True if a.timing else None)
     result = runcheck.verify(solve, a.run_id, a.ref or None, a.baseline,
@@ -198,6 +213,133 @@ def icon_verify(argv):
                              a.timing, a.max_slowdown, strict)
     print(json.dumps(result, indent=2, default=str) if a.json
           else runcheck.format_result(result))
+    return 0 if result['passed'] else 1
+
+
+def _files_under(path):
+    """{relative path: absolute} of the outputs under a file or directory."""
+    from verification import compare
+    path = Path(path)
+    if path.is_file() or compare.is_store(path):
+        return {path.name: str(path)}
+    found = {}
+    for sub in sorted(path.rglob('*')):
+        rel = sub.relative_to(path)
+        if any(part.endswith('.zarr') for part in rel.parts[:-1]):
+            continue
+        if (sub.is_file() and sub.suffix == '.nc') or (
+                sub.is_dir() and compare.is_store(sub)):
+            found[str(rel)] = str(sub)
+    return found
+
+
+def icon_compare(argv):
+    p = _parser('icon compare', 'Compare two output sets (a file, a zarr '
+                'store, or a directory of them, paired by relative path): '
+                'kernel savepoints of the Fortran reference against the '
+                'port, or any two outputs. Recorded in the verify ledger.')
+    p.add_argument('reference')
+    p.add_argument('candidate')
+    p.add_argument('--rtol', type=float, help='non-canonical override')
+    p.add_argument('--atol', type=float, help='non-canonical override')
+    p.add_argument('--vars', default='', help='non-canonical subset')
+    p.add_argument('--json', action='store_true')
+    a = p.parse_args(argv)
+    from verification import compare, ledger
+    solve = Solve.load()
+    variables = [v for v in a.vars.split(',') if v] or None
+    overrides = [o for o, v in (('rtol', a.rtol), ('atol', a.atol),
+                                ('vars', variables)) if v is not None]
+    tol = compare.Tolerances(a.rtol, a.atol)
+    ref, run = _files_under(a.reference), _files_under(a.candidate)
+    result = compare.compare_output_sets(ref, run, tol, variables)
+    problems = compare.failures(result)
+    record_id = ledger.append(
+        solve, 'compare', f'{a.reference} vs {a.candidate}', result['passed'],
+        not overrides, overrides, problems,
+        {'files': len(ref), 'n_compared': result['n_compared']})
+    if a.json:
+        print(json.dumps({**result, 'ledger_id': record_id}, indent=2,
+                         default=str))
+    else:
+        top = compare.worst(result)
+        print(f"{'PASS' if result['passed'] else 'FAIL'} {len(ref)} file(s), "
+              f"{result['n_compared']} variable(s)"
+              + (f'; worst {top[0]}/{top[1]} max_abs='
+                 f"{top[2]['max_abs']:.3g}" if top else ''))
+        for line in problems[:20]:
+            print(f'  {line}')
+        print(f'  ledger: {record_id}'
+              + ('' if not overrides else
+                 f" NOT canonical ({', '.join(overrides)})"))
+    return 0 if result['passed'] else 1
+
+
+def icon_quality(argv):
+    p = _parser('icon quality', 'Run the software-engineering gate in '
+                'solve.json quality (build with warnings as errors, static '
+                'analysis, format, tests, sanitizers, coverage floor, port '
+                'map) under the machine lock. Recorded in the verify ledger.')
+    p.add_argument('--json', action='store_true')
+    a = p.parse_args(argv)
+    from verification import quality
+    solve = Solve.load()
+    lk = icon.lock(solve)
+    owner = f'quality:{os.getpid()}'
+    lk.acquire(owner)
+    heartbeat = icon.Heartbeat(lk)
+    heartbeat.start()
+    try:
+        result = quality.run(solve)
+    finally:
+        heartbeat.stop()
+        lk.release(owner)
+    print(json.dumps(result, indent=2, default=str) if a.json
+          else quality.format_result(result))
+    return 0 if result['passed'] else 1
+
+
+def icon_portmap(argv):
+    p = _parser('icon portmap', 'The Fortran-to-C++ port map: init writes a '
+                'skeleton with every procedure in scope; check validates one '
+                '(unmapped, missing, stub or still-linked procedures fail).')
+    p.add_argument('action', choices=['init', 'check'])
+    p.add_argument('path', help='port map JSON (e.g. '
+                   'workspace/output/port/portmap.json)')
+    p.add_argument('--fortran-dir', action='append', default=[],
+                   help='with init: directory under icon.source-dir, '
+                        'repeatable (default src/ocean)')
+    p.add_argument('--executable', default='',
+                   help='with check: candidate executable for the link check')
+    a = p.parse_args(argv)
+    from harness import util
+    from verification import portmap
+    solve = Solve.load()
+    src = solve.require_icon()
+    path = Path(a.path)
+    if a.action == 'init':
+        if path.exists():
+            raise HarnessError(f'{path} exists; init writes a new map only')
+        data = portmap.skeleton(src, a.fortran_dir or ['src/ocean'])
+        util.write_json(path, data)
+        print(f"[agenticon] {len(data['entries'])} procedures in {path}")
+        return 0
+    data = util.read_json(path)
+    if data is None:
+        raise HarnessError(f'{path} missing or not JSON')
+    result = portmap.check(data, src, solve.get(
+        'port', 'excluded-approved', default=[]) or [],
+        a.executable or None)
+    c = result['counts']
+    print(f"{'PASS' if result['passed'] else 'FAIL'} port map: "
+          f"{c['procedures']} procedures, {c['ported']} ported, "
+          f"{c['excluded']} excluded, {c['unmapped']} unmapped")
+    for line in result['problems'][:30]:
+        print(f'  [FAIL] {line}')
+    if len(result['problems']) > 30:
+        print(f"  ... {len(result['problems']) - 30} more")
+    for line in result['warnings'][:10]:
+        print(f'  [WARN] {line}')
     return 0 if result['passed'] else 1
 
 
@@ -540,7 +682,9 @@ def harness_hook(argv):
 
 COMMANDS = {
     'icon': {'build': icon_build, 'experiment': icon_experiment,
-             'run': icon_run, 'status': icon_status, 'verify': icon_verify},
+             'run': icon_run, 'status': icon_status, 'verify': icon_verify,
+             'compare': icon_compare, 'quality': icon_quality,
+             'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
                 'guard': harness_guard, 'prompt': harness_prompt,
                 'feedback': harness_feedback, 'hook': harness_hook,
