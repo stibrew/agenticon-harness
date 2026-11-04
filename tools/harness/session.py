@@ -110,8 +110,17 @@ def context(root, session=None):
         solve = None
         lines.append(f'[agenticon] {e}')
     if solve is not None:
-        from harness import issues  # local: network only when configured
+        from harness import issues, pr  # local: network only when configured
         lines.extend(issues.task_lines(root))
+        record = pr.load(root)
+        if record:
+            lines.append(
+                f"[agenticon] PR for {record['repo']} issue(s) "
+                f"{record['issues']}: {record['status']}"
+                + (f" {record['url']}" if record.get('url') else
+                   f" (branch {record['branch']}, not opened yet)")
+                + '; `tools/bin/harness pr status` re-checks; the task is '
+                'done when it is merged and closed the issue')
     strikes = guard.strike_count(root, session.get('id'))
     if guard.is_shutdown(root):
         lines.append('[agenticon] SHUTDOWN flag is set: a human must run '
@@ -175,8 +184,11 @@ def end(root, outcome, comment='', skills_gained='', task_complete=False,
     if task_complete:
         # Refuse to declare the task done until every definition-of-done item
         # is ticked in lab_record/dod.md (drift fix D4).
-        from harness import dod  # lazy: avoids a config import cycle
+        from harness import dod, pr  # lazy: avoids a config import cycle
         dod.check_complete(root)
+        # With solve.json github.issues the work is done only through a
+        # merged PR that closed the issue(s).
+        pr.check_merged(root)
     data = {'outcome': outcome, 'comment': comment,
             'skills_gained': skills_gained, 'task_complete': task_complete,
             'ended': util.utc_now()}
