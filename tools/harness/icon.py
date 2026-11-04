@@ -18,7 +18,7 @@ from harness import (HarnessError, gitutil, machine, mkexp, registry, timers,
 from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
 from harness.gpu import GpuSampler
 from harness.lock import Lock
-from verification import logcheck
+from verification import integrity, logcheck, namelist
 
 BUILD_COLUMNS = registry.BUILD_COLUMNS
 SPAWN_WAIT_S = 15
@@ -570,6 +570,11 @@ def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
                **checks, **gate, **load,
                'error': error,
                'output': _find_output(Path(job['exp_root'])),
+               'outputs': find_outputs(Path(job['exp_root'])),
+               'output_manifest': integrity.manifest(
+                   find_outputs(Path(job['exp_root']))),
+               'namelists': namelist.capture(job['exp_root'],
+                                             run_dir / namelist.CAPTURE_DIR),
                'simulated_s': job.get('simulated_s'),
                'time_step_s': job.get('time_step_s'),
                'sdpd_total': _sdpd(job.get('simulated_s'),
@@ -623,6 +628,23 @@ def _metrics_from_other_logs(exp_root):
         if metrics['timer_total_s'] is not None:
             return metrics
     return None
+
+
+def find_outputs(exp_root):
+    """{path relative to exp_root: absolute path} of every model output.
+
+    The comparison pairs files by this relative path, so the reference and
+    the run must write the same set; a file the run did not write fails.
+    A .nc file inside a .zarr store is part of the store, not an output.
+    """
+    found = {}
+    for pattern in OUTPUT_GLOBS:
+        for path in sorted(exp_root.glob(pattern)):
+            if any(part.endswith('.zarr') for part in
+                   path.relative_to(exp_root).parts[:-1]):
+                continue
+            found[str(path.relative_to(exp_root))] = str(path)
+    return found
 
 
 def _find_output(exp_root):

@@ -48,6 +48,11 @@
       "Edit(/workspace/input/**)",
       "Edit(//opt/**)",
       "Edit(//usr/**)",
+      "Edit(/lab_record/runs/**)",
+      "Edit(/lab_record/builds/**)",
+      "Edit(/lab_record/verify/**)",
+      "Edit(/lab_record/quality/**)",
+      "Edit(/tests/baseline/**)",
       "Edit(/lab_record/runs.csv)",
       "Edit(/lab_record/builds.csv)"
     ]

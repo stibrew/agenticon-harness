@@ -46,6 +46,41 @@ WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
                                        BASELINE_DIR))
 
 
+# Evidence: written only by the CLIs (icon run, icon build, icon verify,
+# icon quality), never by an agent's file tools or shell redirections, in any
+# session, maintenance included. Verification reads these files; if the agent
+# could edit summary.json, a baseline or a ledger record, every check behind
+# them would be advisory. The CLIs write them from Python, which the hooks do
+# not see. Relative to the repo root; a trailing '/' marks a directory.
+EVIDENCE_PATHS = (LAB_RECORD_DIR + '/runs/', LAB_RECORD_DIR + '/builds/',
+                  LAB_RECORD_DIR + '/verify/', LAB_RECORD_DIR + '/quality/',
+                  BASELINE_DIR + '/', LAB_RECORD_DIR + '/runs.csv',
+                  LAB_RECORD_DIR + '/builds.csv')
+DENIED_EVIDENCE = (
+    '[agenticon] Denied: {path} is verification evidence (run records, '
+    'build records, the verify ledger, quality records, baselines). Only the '
+    'CLIs write it: icon run/build register runs, icon verify records checks, '
+    'icon verify --set-baseline sets a baseline once. Replacing a baseline or '
+    'correcting a record is a human action; file it under ## Needs human in '
+    'lab_record/STATE.md.')
+
+
+def evidence_name(root, path):
+    """The EVIDENCE_PATHS entry `path` falls under, or None."""
+    root = Path(root)
+    target = Path(path)
+    if not target.is_absolute():
+        target = root / target
+    for entry in EVIDENCE_PATHS:
+        base = root / entry.rstrip('/')
+        if entry.endswith('/'):
+            if _is_within(target, base):
+                return entry
+        elif target.resolve() == base.resolve():
+            return entry
+    return None
+
+
 def _is_within(path, base):
     try:
         Path(path).resolve().relative_to(Path(base).resolve())
@@ -58,7 +93,9 @@ def check_write(root, path, scope=None, maintenance=None):
     """Reason to deny a write to `path`, or None.
 
     `scope` is the allowed-scope.write list from solve.json (may be empty).
-    Writes inside the scope and inside WRITE_ALWAYS are allowed. A write to a
+    Evidence (EVIDENCE_PATHS) is denied first, in every session: only the
+    CLIs write it. Writes inside the scope and inside WRITE_ALWAYS are
+    allowed. A write to a
     template path (BOILERPLATE_PATHS) is additionally denied unless the scope
     names it: a task session must not edit the harness it runs on, or the
     template drifts with every task. A maintenance session (env
@@ -67,6 +104,8 @@ def check_write(root, path, scope=None, maintenance=None):
     root = Path(root)
     if not path:
         return None
+    if evidence_name(root, path) is not None:
+        return DENIED_EVIDENCE.format(path=path)
     target = Path(path)
     if not target.is_absolute():
         target = root / target
@@ -140,7 +179,13 @@ def check_command_write(root, command, scope=None, maintenance=None):
     commands with a template path destination. A maintenance session or an
     explicit allowed-scope.write entry lifts the denial.
     """
-    if not command or _is_maintenance(maintenance):
+    if not command:
+        return None
+    for segment in command.splitlines():
+        hit = _segment_writes(root, segment, scope, _is_evidence_write)
+        if hit:
+            return DENIED_EVIDENCE.format(path=hit)
+    if _is_maintenance(maintenance):
         return None
     for segment in command.splitlines():
         if _segment_writes_template(root, segment, scope):
@@ -154,14 +199,19 @@ def check_command_write(root, command, scope=None, maintenance=None):
 
 def _segment_writes_template(root, segment, scope):
     """Return True if a single command segment writes a template path."""
+    return bool(_segment_writes(root, segment, scope, _is_template_write))
+
+
+def _segment_writes(root, segment, scope, predicate):
+    """The first path a command segment writes for which predicate holds."""
     masked = _mask_quoted(segment)
 
     # Output redirections bind to the command they follow.  Detect them on
     # the masked line before splitting, because a split on '|' would also
     # slice a '>|' redirect.
     for token in _REDIRECT_RE.findall(masked):
-        if _is_template_write(root, token, scope):
-            return True
+        if predicate(root, token, scope):
+            return token
 
     for sub in _split_commands(masked):
         command, args = _command_and_args(sub)
@@ -171,23 +221,23 @@ def _segment_writes_template(root, segment, scope):
         if command == 'sed':
             if _sed_is_inplace(args):
                 for token in _sed_files(args):
-                    if _is_template_write(root, token, scope):
-                        return True
+                    if predicate(root, token, scope):
+                        return token
         elif command in ('cp', 'mv', 'install'):
             positional = _positional_args(args)
-            if positional and _is_template_write(root, positional[-1], scope):
-                return True
+            if positional and predicate(root, positional[-1], scope):
+                return positional[-1]
         elif command in ('tee', 'truncate', 'touch', 'rm', 'chmod', 'chown',
                          'ln'):
             for token in _positional_args(args):
-                if _is_template_write(root, token, scope):
-                    return True
+                if predicate(root, token, scope):
+                    return token
         elif command == 'dd':
             for token in _dd_output_files(args):
-                if _is_template_write(root, token, scope):
-                    return True
+                if predicate(root, token, scope):
+                    return token
 
-    return False
+    return None
 
 
 def _mask_quoted(text):
@@ -330,6 +380,11 @@ def _dd_output_files(args):
     for token in args:
         if token.startswith('of='):
             yield token[3:]
+
+
+def _is_evidence_write(root, token, _scope=None):
+    """Return True if token names an evidence path (EVIDENCE_PATHS)."""
+    return bool(token) and evidence_name(root, token) is not None
 
 
 def _is_template_write(root, token, scope):

@@ -16,7 +16,8 @@ from harness.config import ROOT, Solve, state_dir
 STOP_BLOCK_LIMIT = 3
 PROMPT_REMINDER = (
     '[agenticon] Before acting: check skills/ for a relevant skill (git, '
-    'code-style, lab-record, icon-workflow, writing-style, '
+    'code-style, lab-record, icon-workflow, port-verification, '
+    'writing-style, '
     'root-cause-investigator, dialectic, backlog, learn, dead-end) and '
     'activate every relevant one with the Skill tool, then proceed. sudo and '
     'git push are human-only (hard rule 1); builds and runs go through '

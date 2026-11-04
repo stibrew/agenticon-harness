@@ -1,0 +1,146 @@
+"""Physical invariants of a run's output, independent of any reference.
+
+A comparison against a reference proves the port does what the reference
+does; it cannot catch a reference and a port that are both wrong, and it is
+silent where the tolerance is loose. These checks state what any correct
+ocean run must satisfy: fields within physical bounds, conserved quantities
+conserved, and (against a reference) drifts no larger than the reference's.
+
+A spec is a list of rules, from solve.json `verify.physics`:
+
+  {"var": "to", "min": -2.5, "max": 40.0}           bounds over finite values
+  {"var": "total_salt", "max-rel-drift": 1e-10}     |last - first| / |first|
+  {"var": "volume", "match-ref-drift": 1e-12}       |drift_run - drift_ref|
+
+or the string "ocean" for OCEAN_DEFAULT. Rules apply to every file holding the
+variable; drift is taken along the first axis (time), files concatenated in
+path order, of the variable's sum over all other axes. A rule whose variable is in
+no output file fails: a spec that silently checks nothing is the hole this
+module exists to close.
+"""
+from verification import compare
+
+# ICON ocean names (src/ocean/dynamics/mo_ocean_state.f90, sea_ice). Bounds
+# are generous physical limits, not climatology: they catch blow-ups, sign
+# errors and unit slips, not model bias. Conservation rules are relative to
+# the reference's own drift, because ICON's ocean is not exactly conservative
+# with every configuration (surface fluxes, relaxation).
+OCEAN_DEFAULT = (
+    {'var': 'to', 'min': -3.0, 'max': 45.0},
+    {'var': 'so', 'min': 0.0, 'max': 50.0},
+    {'var': 'conc', 'min': 0.0, 'max': 1.0, 'optional': True},
+    {'var': 'hi', 'min': 0.0, 'optional': True},
+    {'var': 'hs', 'min': 0.0, 'optional': True},
+    {'var': 'total_salt', 'match-ref-drift': 1e-12, 'optional': True},
+    {'var': 'volume', 'match-ref-drift': 1e-12, 'optional': True},
+)
+PRESETS = {'ocean': OCEAN_DEFAULT}
+
+
+def spec_from(value):
+    """A list of rules from a solve.json value: a preset name or a list."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        if value not in PRESETS:
+            raise ValueError(f'unknown physics preset {value!r}; have '
+                             + ', '.join(PRESETS))
+        return [dict(r) for r in PRESETS[value]]
+    return [dict(r) for r in value]
+
+
+def _find(files, name):
+    """(where, [DataArray, ...]) of every file holding `name`, in path order,
+    or None. A rule applies to all of them: with one file per output
+    interval, checking the first would check the first interval only."""
+    found = []
+    for rel in sorted(files):
+        for group, ds in compare.open_datasets(files[rel]).items():
+            if name in ds.data_vars:
+                found.append((f'{rel}:{group}', ds[name]))
+    if not found:
+        return None
+    where = found[0][0] if len(found) == 1 else f'{len(found)} files'
+    return where, [d for _, d in found]
+
+
+def _series(np, data):
+    values = np.asarray(data.values, dtype=float)
+    if values.ndim == 0:
+        return values.reshape(1)
+    if values.ndim == 1:
+        return values
+    return np.nansum(values.reshape(values.shape[0], -1), axis=1)
+
+
+def _drift(np, parts):
+    """Relative drift over the time axis of all parts, concatenated."""
+    series = np.concatenate([_series(np, d) for d in parts])
+    finite = series[np.isfinite(series)]
+    if finite.size < 2:
+        return None
+    first, last = finite[0], finite[-1]
+    return float(abs(last - first) / max(abs(first), 1e-300))
+
+
+def check(files, spec, ref_files=None):
+    """[(name, ok, detail)] for every rule; ok is False on a violation.
+
+    files and ref_files map relative output paths to absolute paths, as in
+    compare.compare_output_sets.
+    """
+    np = compare._numpy()
+    results = []
+    for rule in spec:
+        name = rule.get('var', '')
+        label = f'physics {name}'
+        found = _find(files, name)
+        if found is None:
+            if rule.get('optional'):
+                continue
+            results.append((label, False, 'variable in no output file'))
+            continue
+        where, data = found
+        finite = np.concatenate([
+            v[np.isfinite(v)] for v in
+            (np.asarray(d.values, dtype=float).ravel() for d in data)])
+        if 'min' in rule or 'max' in rule:
+            if finite.size == 0:
+                results.append((f'{label} bounds', False,
+                                f'{where}: no finite value'))
+            else:
+                lo, hi = float(finite.min()), float(finite.max())
+                ok = (('min' not in rule or lo >= rule['min'])
+                      and ('max' not in rule or hi <= rule['max']))
+                results.append((f'{label} bounds', ok,
+                                f'{where}: [{lo:.6g}, {hi:.6g}] within '
+                                f"[{rule.get('min', '-inf')}, "
+                                f"{rule.get('max', 'inf')}]"))
+        if 'max-rel-drift' in rule:
+            drift = _drift(np, data)
+            ok = drift is not None and drift <= rule['max-rel-drift']
+            results.append((f'{label} drift', ok,
+                            f'{where}: rel drift {drift} (limit '
+                            f"{rule['max-rel-drift']})" if drift is not None
+                            else f'{where}: fewer than two time steps'))
+        if 'match-ref-drift' in rule:
+            if not ref_files:
+                results.append((f'{label} drift vs ref', None,
+                                'no reference to compare drift against'))
+                continue
+            ref_found = _find(ref_files, name)
+            if ref_found is None:
+                results.append((f'{label} drift vs ref', False,
+                                'variable not in the reference output'))
+                continue
+            a, b = _drift(np, data), _drift(np, ref_found[1])
+            if a is None or b is None:
+                results.append((f'{label} drift vs ref', False,
+                                f'fewer than two time steps (run {a}, '
+                                f'ref {b})'))
+                continue
+            ok = abs(a - b) <= rule['match-ref-drift']
+            results.append((f'{label} drift vs ref', ok,
+                            f'run {a:.3g} vs ref {b:.3g} (limit '
+                            f"{rule['match-ref-drift']})"))
+    return results

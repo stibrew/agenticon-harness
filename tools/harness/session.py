@@ -129,6 +129,8 @@ def context(root, session=None):
     if solve is not None:
         from harness import dod  # lazy: avoids a config import cycle
         lines.append(f'[agenticon] {dod.summary(root)}')
+        from verification import ledger  # lazy, as above
+        lines.append(f'[agenticon] {ledger.summary(solve)}')
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')

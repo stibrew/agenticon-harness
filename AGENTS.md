@@ -38,7 +38,7 @@ Two kinds of file live here, and they are not the same:
 | `tools/bin/` | Template. Two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | Template. Machine-specific ICON build and run scripts the CLIs wrap. |
 | `tools/verification/` | Template. Output and log checks behind `icon verify`. |
-| `lab_record/` | Instance. Durable memory: `STATE.md` (current state, rewritten), `log.md` (append-only), `plan.md` (tasks with checkboxes), `dod.md` (definition-of-done checklist), `backlog/`, `runs.csv` and `runs/<id>/` (every run), `builds/`. |
+| `lab_record/` | Instance. Durable memory: `STATE.md` (current state, rewritten), `log.md` (append-only), `plan.md` (tasks with checkboxes), `dod.md` (definition-of-done checklist), `backlog/`, `runs.csv` and `runs/<id>/` (every run, with its namelists), `builds/`, `verify/ledger.jsonl` (every check), `quality/`. |
 | `lab_record/harness-feedback/` | Instance, harvested by the boilerplate. Feedback about the harness template, one file per item. |
 | `session_stats.csv` | Instance. One row per session, appended by the harness. |
 | `VERSION` | Template. Harness version; `harness upgrade` pulls newer ones into an instance. `.upstream` (instances only) records the boilerplate commit last synced. |
@@ -61,7 +61,10 @@ Two kinds of file live here, and they are not the same:
    `build-icon.sh` yourself. The CLIs take the machine lock (one GPU, one job
    at a time), record provenance, sample the GPU and register the result.
 3. **Write only inside `allowed-scope.write` of `solve.json`** plus
-   `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`.
+   `lab_record/`, `workspace/output/` and `workspace/tmp/`. Evidence
+   (`lab_record/runs/`, `builds/`, `verify/`, `quality/`, `runs.csv`,
+   `builds.csv`, `tests/baseline/`) is written only by the CLIs, in every
+   session.
    `workspace/input/`, `/opt` and `/usr` are read-only. **Do not edit the
    harness template** (`AGENTS.md`, `README.md`, `skills/`, `agents/`,
    `tools/`, `tests/`, the adapters): a task session that edits the harness it
@@ -138,17 +141,40 @@ and short; `log.md` is append-only, dated and tagged (`[run]`, `[build]`,
 
 A run counts as working when `icon verify` reports: finished, no NaN or abort
 in the log, timer report present, GPU busy fraction above the threshold for a
-GPU run, and outputs within tolerance of the baseline in `tests/baseline/`.
-A check against `--ref` or `--baseline` is a performance claim: a run slower
-than the reference beyond `verify.max-slowdown-pct` (default 3) fails, and so
-do timing warnings (mixed optimisation levels, other load) unless
-`--no-strict-timing` says otherwise. Without a reference there is nothing to
-compare, so timing stays a warning; pass `--timing` to force it. Use the
-`verifier` agent for a fresh-context check before calling a milestone done.
+GPU run, and, against `--baseline` or `--ref`, every output file, variable and
+coordinate within tolerance, the same namelists as the reference, the physics
+invariants of `verify.physics` held, and the reference provably the reference
+(`reference provenance`, `tolerance provenance`, `reference intact`). A check
+that cannot be made fails or warns; nothing passes by absence.
+
+A check against `--ref` or `--baseline` is also a performance claim: a run
+slower than the reference beyond `verify.max-slowdown-pct` (default 3) fails,
+and so do timing warnings (mixed optimisation levels, other load) unless
+`--no-strict-timing` says otherwise. Without a reference timing stays a
+warning; `--timing` forces it.
+
+Every `icon verify`, `icon compare` and `icon quality` lands in the ledger
+(`lab_record/verify/ledger.jsonl`). Only a **canonical** pass (against a
+reference, no override such as `--rtol`, `--atol`, `--vars`,
+`--no-strict-timing`) is evidence; a claim in `log.md` cites its ledger id.
+Run records, build records, the ledger, quality records and baselines are
+written only by the CLIs: the guard denies any other write to them, in every
+session. A baseline is set once, from the reference build
+(`verify.reference-env`), with tolerances derived from an ensemble
+(`--tolerance-from`); replacing it is a human action.
+
+For a port of ICON code (the ocean model to C++), the `port-verification`
+skill is mandatory reading: the port map (`icon portmap`), kernel savepoints
+(`icon compare`), the quality gate (`icon quality`) and the forbidden moves.
+Use the `verifier` agent for a fresh-context check before calling a milestone
+done.
 
 The task cannot be closed before every `solve.json` `definition-of-done` item
 is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
-`harness session end --task-complete` refuses while any box is unticked.
+`harness session end --task-complete` refuses while any box is unticked, or
+while a ticked item cites a ledger id that is not a canonical pass
+(`- [x] item (evidence: V-...)`; with `verify.dod-evidence = "required"`,
+every tick must cite one).
 
 ## Tools
 
@@ -158,7 +184,10 @@ is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
 | `icon experiment [config] [KEY=VALUE ...]` | Generate the mkexp run scripts for an experiment config against this build. |
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |
-| `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD. |
+| `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, outputs, namelists, physics, reference provenance, SDPD; ledger record. `--set-baseline [--tolerance-from RUNS]` sets a baseline once. |
+| `icon compare REF CAND` | Compare two output sets (kernel savepoints, any NetCDF/zarr); ledger record. |
+| `icon portmap init\|check MAP` | Fortran-to-C++ port map: every procedure mapped, no stubs, no linked Fortran originals. |
+| `icon quality` | Software-engineering gate from `solve.json` `quality` (warnings as errors, static analysis, format, tests, sanitizers, coverage, port map); ledger record. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init` | The definition-of-done checklist; `session end --task-complete` refuses while any box is unticked. |
@@ -198,7 +227,8 @@ record. Three rules keep the two in step:
 
 ## Skills
 
-`git`, `code-style`, `lab-record`, `icon-workflow` are harness-specific;
+`git`, `code-style`, `lab-record`, `icon-workflow`, `port-verification` are
+harness-specific;
 `harvest` is for maintenance sessions in the boilerplate only.
 `writing-style`, `root-cause-investigator`, `dialectic`, `backlog`, `learn`,
 `dead-end` are adapted from umputun/cc-thingz (MIT). Activate the ones that

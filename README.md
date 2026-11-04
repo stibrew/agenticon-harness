@@ -188,6 +188,13 @@ missing or stale.
 | `run-gate` | Optional. `icon run` waits for an idle machine before starting: `enabled` (default `true`; `icon run --no-gate` skips it for one run), `max-load` (1-minute load, 1.5), `max-gpu-pct` (5, GPU runs only), `checks` (3 in a row), `interval-s` (10), `timeout-s` (1800, then the run starts and is marked), `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable). |
 | `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
 | `verify.max-slowdown-pct` | How much slower than the reference `icon verify` tolerates before a run fails (default 3). A check against `--ref` or `--baseline` is a speed claim: the slowdown gate and the timing checks apply, and `--no-strict-timing` relaxes the latter. |
+| `verify.reference-env` | Build series member the reference implementation runs from (e.g. `baseline`). `--set-baseline` refuses runs from any other member; unset, `reference provenance` warns. |
+| `verify.namelist-allow` | fnmatch patterns over `<file>:<group>.<key>` of namelist keys that may differ from the reference (e.g. `NAMELIST_oce:parallel_nml.*`). Any other difference fails. |
+| `verify.physics` | Physics invariants checked on every run: `"ocean"` (bounds on to, so, sea ice; salt and volume drift against the reference) or a list of rules (`var`, `min`, `max`, `max-rel-drift`, `match-ref-drift`, `optional`). |
+| `verify.manual-tolerance-ok` | `true` when the human accepts baseline tolerances set by hand (`--rtol/--atol` at `--set-baseline`); otherwise they fail. Ensemble-derived tolerances (`--tolerance-from`) need no approval. |
+| `verify.dod-evidence` | `"required"`: every ticked `dod.md` item cites a canonical ledger pass (`(evidence: V-...)`). Default `"optional"`: cited ids are checked, uncited ticks pass. |
+| `quality` | The `icon quality` gate: `commands` (name, cmd), `coverage` (cmd, `min-line-pct`, `regex`), `portmap` (path), `executable` (for the link check), `cwd`, `timeout-s`, `required` (default all three parts). See `tools/verification/quality.py`. |
+| `port.excluded-approved` | Fortran procedures (`module::procedure`) the human has approved leaving out of the port. Any other `excluded` port-map entry fails. |
 
 ## Command reference
 
@@ -197,7 +204,10 @@ missing or stale.
 | `icon experiment [config] [KEY=VALUE ...]` | Generate the mkexp run scripts for the current build. |
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |
-| `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD, slowdown gate. |
+| `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, outputs (every file, variable, coordinate), namelists, physics, reference provenance, SDPD, slowdown gate; one ledger record per call. `--set-baseline [--tolerance-from RUNS]` sets a baseline once. |
+| `icon compare REF CAND` | Compare two output sets (files, zarr stores or directories paired by relative path), e.g. kernel savepoints; ledger record. |
+| `icon portmap init\|check MAP` | The Fortran-to-C++ port map: inventory, then check for unmapped procedures, stubs and linked Fortran originals. |
+| `icon quality` | The software-engineering gate in `solve.json` `quality`; ledger record. |
 | `harness init` | Turn a clone into a fresh instance. |
 | `harness sync [--check]` | Regenerate / check the runtime adapters from `tools/harness/policy.py`. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; `--emit-artifact` on `end`. |

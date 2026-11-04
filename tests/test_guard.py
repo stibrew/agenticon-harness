@@ -61,11 +61,31 @@ class WriteScopeTest(unittest.TestCase):
         support.remove(self.root)
 
     def test_always_writable_dirs_allowed(self):
-        for path in ('lab_record/STATE.md', 'lab_record/runs/r1/job.json',
-                     'workspace/output/best.md', 'workspace/tmp/x',
-                     'tests/baseline/exp.json'):
+        for path in ('lab_record/STATE.md', 'lab_record/log.md',
+                     'workspace/output/best.md', 'workspace/tmp/x'):
             with self.subTest(path=path):
                 self.assertIsNone(guard.check_write(self.root, path, []))
+
+    def test_evidence_denied_in_every_session(self):
+        # Verification reads these; an agent that could edit them could pass
+        # any check. Maintenance mode does not lift it, nor does the scope.
+        for path in ('lab_record/runs/r1/summary.json',
+                     'lab_record/builds/b1/job.json',
+                     'lab_record/verify/r1/v1.json',
+                     'lab_record/quality/q1.json',
+                     'tests/baseline/exp.json', 'lab_record/runs.csv',
+                     'lab_record/builds.csv'):
+            for maintenance in (False, True):
+                with self.subTest(path=path, maintenance=maintenance):
+                    reason = guard.check_write(self.root, path, ['lab_record/'],
+                                               maintenance=maintenance)
+                    self.assertIn('verification evidence', reason)
+
+    def test_evidence_lookalikes_allowed(self):
+        for path in ('lab_record/runs.csv.md', 'lab_record/runsheet.md',
+                     'tests/baseline_notes.md'):
+            with self.subTest(path=path):
+                self.assertIsNone(guard.evidence_name(self.root, path))
 
     def test_scope_write_allowed(self):
         scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
@@ -114,6 +134,26 @@ class CommandWriteTest(unittest.TestCase):
 
     def tearDown(self):
         support.remove(self.root)
+
+    def test_shell_writes_to_evidence_denied(self):
+        for command in ('echo x > lab_record/runs/r1/summary.json',
+                        "sed -i 's/failed/finished/' lab_record/runs/r/summary.json",
+                        'cp /tmp/b.json tests/baseline/exp.json',
+                        'rm -rf lab_record/verify',
+                        'tee -a lab_record/runs.csv'):
+            for maintenance in (False, True):
+                with self.subTest(command=command, maintenance=maintenance):
+                    reason = guard.check_command_write(
+                        self.root, command, maintenance=maintenance)
+                    self.assertIsNotNone(reason)
+                    self.assertIn('verification evidence', reason)
+
+    def test_reading_evidence_allowed(self):
+        for command in ('cat lab_record/runs/r1/summary.json',
+                        'grep x tests/baseline/exp.json > workspace/tmp/x'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.check_command_write(self.root,
+                                                            command))
 
     def test_redirection_onto_template_denied(self):
         for command in ('echo x > tools/harness/icon.py',
