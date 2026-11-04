@@ -29,6 +29,24 @@ CONTAINS
   END SUBROUTINE mix
 END MODULE mo_demo
 """
+BIND_FORTRAN = """MODULE mo_bind
+  USE iso_c_binding
+CONTAINS
+  REAL(c_double) FUNCTION named(a) BIND(C, name='icon_named')
+    REAL(c_double), VALUE :: a
+    named = a
+  END FUNCTION named
+  REAL(c_double) FUNCTION defaulted(a) bind(c)
+    REAL(c_double), VALUE :: a
+    defaulted = a
+  END FUNCTION defaulted
+  REAL(c_double) FUNCTION continued(a) &
+      BIND(C, NAME="Icon_Continued")
+    REAL(c_double), VALUE :: a
+    continued = a
+  END FUNCTION continued
+END MODULE mo_bind
+"""
 CXX = """#include <stdexcept>
 namespace port {
 // The real thing.
@@ -116,6 +134,41 @@ class PortMapTest(unittest.TestCase):
         result = portmap.check(data, self.root / 'icon', executable=obj)
         self.assertIn('mo_demo::advect: the executable still defines or',
                       '\n'.join(result['problems']))
+
+    def test_bind_c_labels_are_inventoried(self):
+        (self.root / 'icon' / 'src' / 'ocean' / 'mo_bind.f90').write_text(
+            BIND_FORTRAN)
+        found = portmap.bindings([self.root / 'icon' / 'src' / 'ocean'])
+        self.assertEqual(found, {'mo_bind::named': 'icon_named',
+                                 'mo_bind::defaulted': 'defaulted',
+                                 'mo_bind::continued': 'Icon_Continued'})
+
+    @unittest.skipUnless(shutil.which('gcc') and shutil.which('nm'),
+                         'gcc and nm needed')
+    def test_port_that_links_a_bind_c_alias_fails(self):
+        (self.root / 'icon' / 'src' / 'ocean' / 'mo_bind.f90').write_text(
+            BIND_FORTRAN)
+        (self.root / 'port' / 'bind.cpp').write_text(
+            'double named(double a) { return a * 2.0; }\n'
+            'double defaulted(double a) { return a * 3.0; }\n'
+            'double continued(double a) { return a * 4.0; }\n')
+        obj = self.root / 'fortran.o'
+        src = self.root / 'f.c'
+        # The Fortran originals, linked under their binding labels.
+        src.write_text('double icon_named(double a) { return a; }\n'
+                       'double Icon_Continued(double a) { return a; }\n')
+        subprocess.run(['gcc', '-c', str(src), '-o', str(obj)], check=True)
+        entries = {f'mo_bind::{n}': {'status': 'ported', 'cxx': n,
+                                     'test': 't'}
+                   for n in ('named', 'defaulted', 'continued')}
+        data = self.map(**entries)
+        text = '\n'.join(portmap.check(data, self.root / 'icon',
+                                       executable=obj)['problems'])
+        self.assertIn('mo_bind::named: the executable still defines', text)
+        self.assertIn('icon_named', text)
+        self.assertIn('mo_bind::continued: the executable still defines',
+                      text)
+        self.assertNotIn('mo_bind::defaulted', text)
 
     def test_call_sites_shared_symbols_and_ignored_params_fail(self):
         (self.root / 'port' / 'demo.cpp').write_text(

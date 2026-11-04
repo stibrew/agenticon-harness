@@ -128,7 +128,8 @@
           "lab_record/verify/**": "deny",
           "lab_record/quality/**": "deny",
           "lab_record/runs.csv": "deny",
-          "lab_record/builds.csv": "deny"
+          "lab_record/builds.csv": "deny",
+          "lab_record/dod-source.json": "deny"
         },
         "write": {
           "*": "ask",
@@ -141,7 +142,8 @@
           "lab_record/verify/**": "deny",
           "lab_record/quality/**": "deny",
           "lab_record/runs.csv": "deny",
-          "lab_record/builds.csv": "deny"
+          "lab_record/builds.csv": "deny",
+          "lab_record/dod-source.json": "deny"
         }
       },
       "prompt": "{file:../AGENTS.md}"
