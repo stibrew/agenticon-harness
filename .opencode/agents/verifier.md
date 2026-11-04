@@ -2,6 +2,7 @@
 description: "Fresh-context check of a claim about an ICON run, build or change before it is recorded as a result or a definition-of-done item is ticked. Give it the run id(s) and the claim; it returns a verdict with evidence. Use before declaring any milestone done."
 mode: subagent
 model: "sglang-curiosity/kimi-k2.7-code"
+steps: 50
 temperature: 0.1
 tools:
   read: true
@@ -52,6 +53,18 @@ permission:
     "git show *": allow
     "git branch": allow
     "git branch *": allow
+    "tools/bin/icon status": allow
+    "tools/bin/icon status *": allow
+    "tools/bin/icon verify": allow
+    "tools/bin/icon verify *": allow
+    "./tools/bin/icon status": allow
+    "./tools/bin/icon status *": allow
+    "./tools/bin/icon verify": allow
+    "./tools/bin/icon verify *": allow
+    "tools/bin/harness session status": allow
+    "tools/bin/harness session status *": allow
+    "./tools/bin/harness session status": allow
+    "./tools/bin/harness session status *": allow
     "*;*": deny
     "*&&*": deny
     "*||*": deny

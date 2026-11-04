@@ -9,13 +9,13 @@ import os
 import sys
 from pathlib import Path
 
-from harness import HarnessError, gitutil, guard, labrecord, session, stats
-from harness import util
+from harness import HarnessError, config, gitutil, guard, labrecord, session
+from harness import stats, util
 from harness.config import ROOT, Solve, state_dir
 
 STOP_BLOCK_LIMIT = 3
 PROMPT_REMINDER = (
-    '[harness] Before acting: check skills/ for a relevant skill (git, '
+    '[agenticon] Before acting: check skills/ for a relevant skill (git, '
     'code-style, lab-record, icon-workflow, writing-style, '
     'root-cause-investigator, dialectic, backlog, learn, dead-end) and '
     'activate every relevant one with the Skill tool, then proceed. sudo and '
@@ -45,6 +45,9 @@ def _log_error(root, event, error):
 
 
 def session_start(payload, root):
+    # Close out a previous session that stalled without the end ritual, so a
+    # stale lock and an unrecorded session are not inherited silently.
+    session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
                          payload.get('transcript_path', ''))
     return 0, text, ''
@@ -53,17 +56,38 @@ def session_start(payload, root):
 def prompt(payload, root):
     if guard.is_shutdown(root):
         return 2, '', guard.shutdown_message()
+    session.heartbeat(root)
     return 0, PROMPT_REMINDER, ''
 
 
 def pre_tool_use(payload, root):
-    command = (payload.get('tool_input') or {}).get('command')
+    session.heartbeat(root)
+    tool = payload.get('tool_name')
+    tool_input = payload.get('tool_input') or {}
+    if tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        reason = guard.check_write(root, path, _write_scope(root))
+        if reason:
+            return 2, '', reason
+        return 0, '', ''
+    command = tool_input.get('command')
     if not isinstance(command, str):
         return 0, '', ''
     reason = guard.check_command(command)
     if reason:
         return 2, '', reason
+    reason = guard.check_command_write(root, command, _write_scope(root))
+    if reason:
+        return 2, '', reason
     return 0, '', ''
+
+
+def _write_scope(root):
+    try:
+        return Solve.load(root).allowed_scope_write
+    except HarnessError:
+        return []
 
 
 def stop(payload, root):
@@ -80,7 +104,11 @@ def stop(payload, root):
         return 0, '', ''
     changed = (gitutil.is_dirty(root, exclude=('session_stats.csv',
                                                 '.harness/'))
-               or session.runs_since(solve, started))
+               or session.runs_since(solve, started)
+               or labrecord.latest_mtime(root / config.LAB_RECORD_DIR)
+               > started_ts
+               or labrecord.latest_mtime(root / config.OUTPUT_DIR)
+               > started_ts)
     if not changed:
         return 0, '', ''
     problems = []
@@ -97,7 +125,7 @@ def stop(payload, root):
         labrecord.append_log(root, 'session', 'ended without the end ritual',
                              '; '.join(problems))
         return 0, '', ''
-    message = ('[harness] The session cannot end yet:\n- '
+    message = ('[agenticon] The session cannot end yet:\n- '
                + '\n- '.join(problems)
                + '\nDo, in order: 1) append a [session] entry to '
                'lab_record/log.md with evidence; 2) rewrite '
@@ -124,11 +152,25 @@ def session_end(payload, root):
 
 
 def _commit_stats(root):
+    """Commits session_stats.csv when the repo tracks it.
+
+    In a template checkout the file is gitignored (instance state), so there
+    is nothing to commit and this is a no-op. It is committed only when the
+    instance deliberately tracks it.
+    """
     try:
-        name, email = Solve.load(root).git_identity
-        if name and email and gitutil.is_dirty(root):
-            gitutil.commit(root, 'Record session stats', [],
-                           ['session_stats.csv'], name, email)
+        solve = Solve.load(root)
+        name, email = solve.git_identity
+        if not name or not email:
+            return
+        path = root / stats.STATS
+        if not path.is_file():
+            return
+        ignored = gitutil.git(root, 'check-ignore', stats.STATS, check=False)
+        if ignored.strip():
+            return
+        gitutil.commit(root, 'Record session stats', [],
+                       [stats.STATS], name, email)
     except HarnessError:
         pass
 

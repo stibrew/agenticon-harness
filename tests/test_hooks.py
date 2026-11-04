@@ -3,7 +3,7 @@ import os
 import time
 import unittest
 
-from harness import gitutil, guard, hooks, labrecord, session
+from harness import gitutil, guard, hooks, labrecord, session, stats
 from tests import support
 
 
@@ -42,6 +42,20 @@ class HookTest(unittest.TestCase):
         self.assertIn('--- lab_record/STATE.md ---', out)
         self.assertEqual(session.current(self.root)['id'], 's1')
 
+    def test_context_includes_earlier_decisions(self):
+        # D6: a decision made many entries back must still be visible, or a
+        # later session re-litigates it. The dedicated block, the wider log
+        # tail and the definition-of-done summary are all in the context.
+        labrecord.append_log(self.root, 'decision', 'chose ladder scheme',
+                             'because A was ruled out')
+        for i in range(10):
+            labrecord.append_log(self.root, 'run', f'run {i}', 'noise')
+        out = self.start()[1]
+        self.assertIn('chose ladder scheme', out)
+        self.assertIn('earlier decisions', out)
+        self.assertIn(f'last {session.LOG_ENTRIES} log entries', out)
+        self.assertIn('definition of done', out)
+
     def test_prompt_reminder_and_shutdown(self):
         self.start()
         code, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
@@ -64,15 +78,45 @@ class HookTest(unittest.TestCase):
                                'tool_name': 'Bash',
                                'tool_input': {'command': 'git push'}},
                               self.root)
-        other = hooks.handle({'hook_event_name': 'PreToolUse',
-                              'tool_name': 'Edit',
-                              'tool_input': {'file_path': 'sudo.md',
-                                             'old_string': 'git push'}},
-                             self.root)
+        # An Edit outside allowed-scope.write and the always-writable dirs is
+        # denied (drift fix R8); the command text in its input is irrelevant.
+        outside = hooks.handle({'hook_event_name': 'PreToolUse',
+                                'tool_name': 'Edit',
+                                'tool_input': {'file_path': 'sudo.md',
+                                               'old_string': 'git push'}},
+                               self.root)
+        inside = hooks.handle({'hook_event_name': 'PreToolUse',
+                               'tool_name': 'Write',
+                               'tool_input': {'file_path':
+                                              'lab_record/log.md'}},
+                              self.root)
         self.assertEqual(allowed[0], 0)
         self.assertEqual(denied[0], 2)
         self.assertIn('human-only', denied[2])
-        self.assertEqual(other[0], 0)
+        self.assertEqual(outside[0], 2)
+        self.assertIn('allowed-scope.write', outside[2])
+        self.assertEqual(inside[0], 0)
+
+    def test_template_write_denied(self):
+        # A task session may not edit the harness template (part B).
+        blocked = hooks.handle({'hook_event_name': 'PreToolUse',
+                                'tool_name': 'Edit',
+                                'tool_input': {'file_path':
+                                               'tools/harness/icon.py'}},
+                               self.root)
+        self.assertEqual(blocked[0], 2)
+        self.assertIn('template path', blocked[2])
+        # A maintenance session may.
+        os.environ['HARNESS_MAINTENANCE'] = '1'
+        try:
+            allowed = hooks.handle({'hook_event_name': 'PreToolUse',
+                                    'tool_name': 'Edit',
+                                    'tool_input': {'file_path':
+                                                   'tools/harness/icon.py'}},
+                                   self.root)
+        finally:
+            del os.environ['HARNESS_MAINTENANCE']
+        self.assertEqual(allowed[0], 0)
 
     def test_stop_gate(self):
         self.start()
@@ -137,6 +181,119 @@ class HookTest(unittest.TestCase):
     def test_broken_payload_never_fails(self):
         self.assertEqual(hooks.handle({'hook_event_name': 'SessionEnd'},
                                       self.root / 'missing')[0], 0)
+
+
+class SessionReconcileTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root(git=True)
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def _start(self, sid):
+        return session.start(self.root, sid)
+
+    def test_checkpoint_marker(self):
+        # The commit unit is the session: the checkpoint hash is recorded once
+        # and a fresh session starts without one.
+        self._start('s1')
+        self.assertEqual(session.checkpoint_committed(self.root), '')
+        session.mark_checkpoint(self.root, 'abc1234')
+        self.assertEqual(session.checkpoint_committed(self.root), 'abc1234')
+        self._start('s2')
+        self.assertEqual(session.checkpoint_committed(self.root), '')
+
+    def test_heartbeat_updates_timestamp(self):
+        self._start('s1')
+        first = session.current(self.root)['heartbeat_ts']
+        time.sleep(0.02)
+        session.heartbeat(self.root)
+        self.assertGreater(session.current(self.root)['heartbeat_ts'], first)
+
+    def test_live_session_is_not_reconciled(self):
+        self._start('s1')
+        result = session.reconcile(self.root, stale_after_s=1000)
+        self.assertFalse(result['interrupted'])
+        self.assertFalse(session.outcome_file(self.root, 's1').is_file())
+
+    def test_dead_session_is_marked_interrupted(self):
+        self._start('s1')
+        result = session.reconcile(self.root, stale_after_s=0)
+        self.assertTrue(result['interrupted'])
+        outcome = json.loads(
+            session.outcome_file(self.root, 's1').read_text())
+        self.assertTrue(outcome['reconciled'])
+        self.assertIn('interrupted', labrecord.last_entries(self.root, 1))
+
+    def test_reconcile_is_idempotent(self):
+        self._start('s1')
+        self.assertTrue(session.reconcile(self.root, stale_after_s=0)
+                        ['interrupted'])
+        self.assertFalse(session.reconcile(self.root, stale_after_s=0)
+                         ['interrupted'])
+
+    def test_reconcile_reports_stale_lock(self):
+        self._start('s1')
+        lock_path = self.root / '.harness' / 'lock'
+        lock_path.write_text(json.dumps(
+            {'owner': 'run:x', 'pid': 999999, 'since': 't'}))
+        result = session.reconcile(self.root, stale_after_s=0)
+        self.assertEqual(result['stale_lock'], 'cleared')
+        self.assertFalse(lock_path.exists())
+
+    def test_session_start_reconciles_previous(self):
+        self._start('s1')
+        # Make s1 look dead: an ancient heartbeat.
+        data = session.current(self.root)
+        data['heartbeat_ts'] = time.time() - 10_000
+        from harness import util as _util
+        _util.write_json(session.session_file(self.root), data)
+        self.start2 = hooks.handle({'hook_event_name': 'SessionStart',
+                                    'session_id': 's2'}, self.root)
+        self.assertEqual(self.start2[0], 0)
+        self.assertTrue(session.outcome_file(self.root, 's1').is_file())
+        self.assertEqual(session.current(self.root)['id'], 's2')
+
+
+class TranscriptTailTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.transcript = self.root / 'transcript.jsonl'
+
+    def tearDown(self):
+        support.remove(self.root)
+        os.environ.pop(stats.TRANSCRIPT_TAIL_ENV, None)
+
+    def _line(self, tokens_in, tokens_out):
+        return json.dumps({'type': 'assistant', 'message': {
+            'role': 'assistant', 'model': 'm',
+            'usage': {'input_tokens': tokens_in, 'output_tokens': tokens_out}}})
+
+    def test_reads_token_totals_from_tail(self):
+        self.transcript.write_text(
+            '\n'.join([self._line(100, 10), self._line(20, 2)]) + '\n')
+        usage = stats.transcript_usage(self.transcript)
+        self.assertEqual(usage['tokens_in'], 120)
+        self.assertEqual(usage['tokens_out'], 12)
+
+    def test_cap_reads_only_the_tail(self):
+        os.environ[stats.TRANSCRIPT_TAIL_ENV] = '300'
+        # A large head of old messages, then a distinctive recent one.
+        old = '\n'.join(self._line(1, 1) for _ in range(500))
+        recent = self._line(7, 3)
+        self.transcript.write_text(old + '\n' + recent + '\n')
+        usage = stats.transcript_usage(self.transcript)
+        # The head (500 messages) is excluded; only a couple of lines near the
+        # end are parsed, including the recent one.
+        self.assertLess(usage['tokens_in'], 100)
+        self.assertGreaterEqual(usage['tokens_in'], 7)
+        self.assertGreaterEqual(usage['tokens_out'], 3)
+
+    def test_missing_transcript_is_zero(self):
+        usage = stats.transcript_usage(self.root / 'nope.jsonl')
+        self.assertEqual(usage['tokens_in'], 0)
 
 
 if __name__ == '__main__':

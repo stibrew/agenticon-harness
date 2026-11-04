@@ -6,15 +6,44 @@ written in the instance (feedback_add), collected into the boilerplate
 back into instances (upgrade). The human pushes in both directions.
 """
 import json
+import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
-from harness import HarnessError, gitutil, labrecord, registry, util
-from harness.config import Solve, state_dir
+from harness import HarnessError, gitutil, labrecord, registry, stats, util
+from harness import config
+from harness.config import (BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR,
+                            state_dir)
 
 FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
 HARVEST_DIR = Path('lab_record') / 'harvest'
+# A blank task definition `harness init` writes when a fresh template clone has
+# no solve.json (the file is gitignored in the template).
+SOLVE_TEMPLATE = {
+    'entry-point': 'manual',
+    'entry-url': '',
+    'name': '',
+    'goal': '',
+    'background': '',
+    'description': '',
+    'hints': '',
+    'references': [],
+    'definition-of-done': [],
+    'allowed-scope': {
+        'write': [],
+        'read-only': [],
+        'budget': {'sessions': None, 'gpu-hours': None},
+    },
+    'output': {'target-repo': ''},
+    'icon': {'source-dir': './workspace/repo/icon',
+             'build-dir': './workspace/runtime/build/{series}',
+             'branch': '', 'experiment': ''},
+    'git': {'user-name': '', 'user-email': ''},
+    'tmp': {'path': './workspace/tmp', 'persist': 'no'},
+    'run': {'path': './lab_record/'},
+}
 VERSION_FILE = 'VERSION'
 KINDS = ('fix', 'addition', 'removal')
 # solve.json fields that describe the task; paths and defaults are kept.
@@ -202,12 +231,11 @@ def append_tasks(root, items, stamp):
 # --- upgrade, run in an instance -------------------------------------------
 
 # What the boilerplate owns in an instance. Everything else (solve.json,
-# lab_record/, session_stats.csv, workspace/) belongs to the instance and
-# an upgrade never touches it; tests/baseline/ is the instance's too.
-BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'VERSION', '.gitignore',
-                     '.claude', '.opencode', '.agents',
-                     'skills', 'agents', 'tools', 'tests')
-INSTANCE_KEEP = ('tests/baseline/',)
+# lab_record/, session_stats.csv, workspace/) belongs to the instance and an
+# upgrade never touches it; tests/baseline/ is the instance's too. The same
+# table is the template write guard in guard.check_write.
+BOILERPLATE_PATHS = config.BOILERPLATE_PATHS
+INSTANCE_KEEP = (BASELINE_DIR + '/',)
 # The upstream commit an instance was last synced to, written by init and
 # upgrade. It tells a file removed upstream apart from one the instance
 # wrote itself (a skill gained), which an upgrade must keep.
@@ -296,10 +324,59 @@ def upgrade(root, remote='upstream', branch='main', url=''):
 
 # --- init, run in a fresh clone --------------------------------------------
 
-def init(root, upstream='', force=False):
-    """Turns a clone of the boilerplate into a fresh instance."""
+def check_pixi_lock(root):
+    """Warns when the committed pixi.lock is stale against pixi.toml.
+
+    pixi.lock is a committed template file, so a fresh instance starts from a
+    pinned environment. `pixi install --locked` is the staleness gate: it
+    aborts (non-zero) when the lock does not match the manifest, and never
+    rewrites the lock. The check is advisory only - init must not fail over a
+    missing or stale lock, and it never runs plain `pixi install`, which would
+    rewrite the file. Returns a warning line, or '' when there is nothing to
+    say.
+    """
+    root = Path(root)
+    if not (root / 'pixi.toml').is_file():
+        return ''
+    if not (root / 'pixi.lock').is_file():
+        return ('pixi.lock is missing; run `pixi install` and commit the lock '
+                'so a fresh clone resolves the same environment')
+    pixi = shutil.which('pixi')
+    if not pixi:
+        # pixi's installer drops the binary in ~/.pixi/bin and only adds it to
+        # the PATH of an interactive shell, so `pixi run` does not see it here.
+        candidate = Path.home() / '.pixi' / 'bin' / 'pixi'
+        pixi = str(candidate) if candidate.is_file() else ''
+    if not pixi:
+        return ''
+    try:
+        env = {**os.environ, 'PIXI_NO_TELEMETRY': '1'}
+        result = subprocess.run([pixi, 'install', '--locked'], cwd=str(root),
+                                capture_output=True, text=True, timeout=600,
+                                env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    if result.returncode:
+        return ('pixi.lock is stale against pixi.toml (`pixi install '
+                '--locked` failed); run `pixi install` and commit the updated '
+                'lock before relying on the environment')
+    return ''
+
+
+def init(root, force=False):
+    """Turns a clone of the boilerplate into a fresh instance.
+
+    A fresh clone has none of the instance files (solve.json, lab_record/,
+    session_stats.csv): they are gitignored in the template. This creates
+    them, so init is the only creator and a task session never has to.
+
+    No remote is configured here: the clone already has `origin` pointing at
+    the boilerplate, which is what `harness upgrade` fetches from. If `origin`
+    is later repointed at the user's own repository, upgrade takes `--url`.
+    """
     root = Path(root)
     lab = root / 'lab_record'
+    lab.mkdir(parents=True, exist_ok=True)
     recorded = (registry.rows(lab / 'runs.csv')
                 or registry.rows(root / 'session_stats.csv'))
     if recorded and not force:
@@ -307,13 +384,10 @@ def init(root, upstream='', force=False):
                            'pass --force to reset it as a new instance')
     for name, text in labrecord.TEMPLATES.items():
         (lab / name).write_text(text)
-    _keep_header(lab / 'runs.csv')
-    _keep_header(root / 'session_stats.csv')
-    (lab / 'builds.csv').unlink(missing_ok=True)
-    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'harvest'):
+    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'harvest',
+                'sessions'):
         directory = lab / sub
-        if not directory.is_dir():
-            continue
+        (directory).mkdir(parents=True, exist_ok=True)
         for child in directory.iterdir():
             if child.name == '.gitkeep':
                 continue
@@ -321,30 +395,28 @@ def init(root, upstream='', force=False):
                 shutil.rmtree(child)
             else:
                 child.unlink()
-    for sub in ('runs', 'backlog', 'harness-feedback'):
-        (lab / sub).mkdir(exist_ok=True)
-        (lab / sub / '.gitkeep').touch()
+    (lab / 'runs.csv').unlink(missing_ok=True)
+    registry.ensure_header(lab / 'runs.csv', registry.RUN_COLUMNS)
+    (lab / 'builds.csv').unlink(missing_ok=True)
+    (root / stats.STATS).write_text(stats.HEADER)
     shutil.rmtree(root / '.harness', ignore_errors=True)
-    blank_solve(root / 'solve.json')
+    solve_path = root / 'solve.json'
+    if solve_path.is_file():
+        blank_solve(solve_path)
+    else:
+        solve_path.write_text(json.dumps(SOLVE_TEMPLATE, indent=4) + '\n')
+    for keep in (OUTPUT_DIR, TMP_DIR, BASELINE_DIR):
+        directory = root / keep
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / '.gitkeep').touch()
     if gitutil.is_repo(root):
         head = gitutil.head(root)
         if head:
             (root / UPSTREAM_FILE).write_text(
                 gitutil.git(root, 'rev-parse', 'HEAD').strip() + '\n')
-        if upstream and 'upstream' not in gitutil.git(
-                root, 'remote', check=False).split():
-            gitutil.git(root, 'remote', 'add', 'upstream', upstream)
-
-
-def _keep_header(path):
-    if not path.is_file():
-        return
-    kept = []
-    for line in path.read_text().splitlines():
-        kept.append(line)
-        if line.strip() and not line.startswith('#'):
-            break
-    path.write_text('\n'.join(kept) + '\n')
+    warning = check_pixi_lock(root)
+    if warning:
+        print(f'[agenticon] warning: {warning}')
 
 
 def blank_solve(path):
@@ -360,6 +432,9 @@ def blank_solve(path):
     scope['write'], scope['read-only'] = [], []
     scope['budget'] = {k: None for k in scope.get('budget', {})} or {
         'sessions': None, 'gpu-hours': None}
+    output = data.setdefault('output', {})
+    if isinstance(output, dict):
+        output.setdefault('target-repo', '')
     for key in ('user-name', 'user-email'):
         data.setdefault('git', {})[key] = ''
     for key in ('branch', 'experiment'):

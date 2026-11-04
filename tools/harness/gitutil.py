@@ -40,6 +40,18 @@ def is_dirty(repo, exclude=()):
     return any(not line[3:].startswith(tuple(exclude)) for line in lines)
 
 
+def dirty_label(repo):
+    """'yes'/'no' for a dirty tree, the form the registries store."""
+    return 'yes' if is_dirty(repo) else 'no'
+
+
+def source_state(repo):
+    """The commit/dirty/branch triple recorded for a build or run."""
+    return {'git_commit': head(repo),
+            'source_dirty': dirty_label(repo),
+            'branch': current_branch(repo)}
+
+
 def diff(repo):
     return git(repo, 'diff', 'HEAD', check=False)
 

@@ -12,7 +12,6 @@ though their processes are not.
 """
 import os
 import re
-import subprocess
 import threading
 import time
 from pathlib import Path
@@ -107,12 +106,7 @@ def loadavg():
 
 
 def gpu_util():
-    try:
-        out = subprocess.run(gpu.QUERY, capture_output=True, text=True,
-                             timeout=10).stdout
-        return int(out.strip().splitlines()[0])
-    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired):
-        return None
+    return gpu.query_util()
 
 
 def wait_idle(cfg, check_gpu=True, read_load=loadavg, read_gpu=gpu_util,

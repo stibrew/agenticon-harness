@@ -8,6 +8,18 @@ from pathlib import Path
 
 from harness import HarnessError, util
 
+# Canonical columns, so `harness init` can seed an empty registry and every
+# writer agrees on the order. Apache-style: change these only with a migration.
+RUN_COLUMNS = ['run_id', 'recorded_utc', 'exp_id', 'status', 'change',
+               'previous_run', 'git_commit', 'source_dirty', 'sim_start',
+               'time_step_s', 'steps', 'simulated_s', 'timer_total_s',
+               'timer_integrate_nh_s', 'sdpd_total', 'sdpd_integrate',
+               'gpu_samples', 'gpu_busy_frac', 'gpu_peak_pct', 'dataset',
+               'record', 'notes']
+BUILD_COLUMNS = ['build_id', 'recorded_utc', 'step', 'git_commit',
+                 'source_dirty', 'branch', 'env_dir', 'duration_s', 'status',
+                 'log']
+
 
 def header(path):
     with open(path, newline='') as f:
@@ -53,6 +65,20 @@ def _cell(value):
 def last_run_id(path):
     found = rows(path)
     return found[-1]['run_id'] if found else ''
+
+
+def find_row(path, key, value):
+    """The first row whose `key` equals `value`, or None."""
+    for row in rows(path):
+        if row.get(key) == value:
+            return row
+    return None
+
+
+def ids_since(path, id_key, since):
+    """The `id_key` of every row recorded after the ISO timestamp `since`."""
+    return [row.get(id_key, '?') for row in rows(path)
+            if row.get('recorded_utc', '') > since]
 
 
 def new_run_id(prefix):

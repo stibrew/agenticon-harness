@@ -6,29 +6,45 @@ opencode load this file on their own; API-based agents get it from
 
 ## What this is
 
-A reusable scaffold for agentic work on the ICON climate model on one machine
-(here a DGX Spark / GB10 container, no scheduler). The task lives in
-`solve.json`. Work spans many sessions and every session starts with an empty
-context, so everything that matters is in files and in git, never only in the
-conversation.
+A reusable scaffold for agentic work — templates for a long-horizon task on
+one machine (here a DGX Spark / GB10 container, no scheduler). It is used as a
+**template**: clone it, run `tools/bin/harness init` to turn the clone into an
+instance, put the task in `solve.json`, run sessions. Work spans many sessions
+and every session starts with an empty context, so everything that matters is
+in files and in git, never only in the conversation.
+
+Two kinds of file live here, and they are not the same:
+
+- **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`,
+  `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tools/bin/`,
+  `tools/build_and_run_icon/`, `tools/verification/`, `tests/` (except
+  baselines), and the generated adapters. A task session does **not** edit
+  these; a template fix goes through `harness feedback add`, or a maintenance
+  session (`HARNESS_MAINTENANCE=1`).
+- **Instance** (gitignored, created by `harness init`, emitted as an artifact):
+  `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`,
+  `workspace/output/`. These describe *this* task and are never committed to
+  the template repo; `harness artifact emit` writes them, with provenance,
+  next to the implementation repo for the user to persist.
 
 ## Layout
 
 | Path | Role |
 |---|---|
-| `solve.json` | The task: goal, scope, definition of done, ICON source and build paths, git identity. Read it first; `README.md` explains each field. |
-| `AGENTS.md` | This file. |
-| `skills/` | Procedures. Claude Code loads them through `.claude/skills`, opencode through `.agents/skills` (both symlinks). |
-| `agents/` | Subagent definitions: `verifier`, `plan-review`. |
-| `tools/bin/` | Two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
-| `tools/build_and_run_icon/` | Machine-specific ICON build and run scripts the CLIs wrap. |
-| `tools/verification/` | Output and log checks behind `icon verify`. |
-| `lab_record/` | Durable memory: `STATE.md` (current state, rewritten), `log.md` (append-only), `plan.md` (tasks with checkboxes), `backlog/`, `runs.csv` and `runs/<id>/` (every run), `builds/`. |
-| `lab_record/harness-feedback/` | Feedback about the harness itself, one file per item, harvested by the boilerplate. |
-| `session_stats.csv` | One row per session, appended by the harness. |
-| `VERSION` | Harness version; `harness upgrade` pulls newer ones into an instance. `.upstream` (instances only) records the boilerplate commit last synced. |
-| `tests/` | Harness unit tests. `tests/baseline/` holds known-good run references. |
-| `workspace/` | `input/` read-only task data, `output/` deliverables, `tmp/` scratch. |
+| `solve.json` | Instance. The task: goal, scope, definition of done, ICON source and build paths, git identity, `output.target-repo`. Read it first; `README.md` explains each field. |
+| `AGENTS.md` | Template. This file. |
+| `skills/` | Template. Procedures. Claude Code loads them through `.claude/skills`, opencode through `.agents/skills` (both symlinks). |
+| `agents/` | Template. Subagent definitions: `verifier`, `plan-review`. |
+| `tools/bin/` | Template. Two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
+| `tools/build_and_run_icon/` | Template. Machine-specific ICON build and run scripts the CLIs wrap. |
+| `tools/verification/` | Template. Output and log checks behind `icon verify`. |
+| `lab_record/` | Instance. Durable memory: `STATE.md` (current state, rewritten), `log.md` (append-only), `plan.md` (tasks with checkboxes), `dod.md` (definition-of-done checklist), `backlog/`, `runs.csv` and `runs/<id>/` (every run), `builds/`. |
+| `lab_record/harness-feedback/` | Instance, harvested by the boilerplate. Feedback about the harness template, one file per item. |
+| `session_stats.csv` | Instance. One row per session, appended by the harness. |
+| `VERSION` | Template. Harness version; `harness upgrade` pulls newer ones into an instance. `.upstream` (instances only) records the boilerplate commit last synced. |
+| `tests/` | Template. Harness unit tests. `tests/baseline/` is instance state (known-good run references). |
+| `workspace/` | `input/` read-only task data, `output/` instance deliverables, `tmp/` ephemeral scratch. |
+
 
 ## Hard rules
 
@@ -46,11 +62,23 @@ conversation.
    at a time), record provenance, sample the GPU and register the result.
 3. **Write only inside `allowed-scope.write` of `solve.json`** plus
    `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`.
-   `workspace/input/`, `/opt` and `/usr` are read-only.
+   `workspace/input/`, `/opt` and `/usr` are read-only. **Do not edit the
+   harness template** (`AGENTS.md`, `README.md`, `skills/`, `agents/`,
+   `tools/`, `tests/`, the adapters): a task session that edits the harness it
+   runs on makes the template drift with every task. A template fix goes
+   through `harness feedback add`; editing the template on purpose needs a
+   maintenance session (`HARNESS_MAINTENANCE=1`). Enforced: under Claude
+   Code the `PreToolUse` hook denies an Edit/Write outside these rules, and a
+   shell command that writes a template path (redirection, `sed -i`, `cp`/`mv`
+   destination) too; under opencode only the always-writable directories are
+   pre-approved, so a write inside `allowed-scope.write` asks first (opencode
+   has no hooks).
 4. **Never clone ICON.** `icon.source-dir` in `solve.json` is the checkout to
    use. If it is empty or not a checkout, stop and ask.
 5. **Commit, never push.** Identity from `solve.json` `git`, through
-   `tools/bin/harness commit`. See the `git` skill.
+   `tools/bin/harness commit`. The commit unit is the session: one checkpoint
+   commit per session in the harness repo, except the free `--repo icon` commit
+   before a run. See the `git` skill.
 6. **Respect the budget** in `solve.json` `allowed-scope.budget`. When it is
    reached, write the state and stop.
 7. **Claims need evidence.** "The run works" means a run id, `icon verify`
@@ -81,11 +109,21 @@ End (the `Stop` hook refuses to end a session that changed things without
 this):
 1. `log.md` entry `[session]` with what happened and the evidence.
 2. Rewrite `STATE.md`: status, next step, open questions, needs human.
-3. `tools/bin/harness session end --outcome "<one line>"
-   [--skills-gained skills/<name>] [--task-complete]`.
-4. `tools/bin/harness commit -m "<subject>" lab_record session_stats.csv`.
-   ICON changes are committed in the ICON checkout on branch `agent/<name>`.
-5. A long run still going is fine: `icon run` is detached and `icon status`
+3. Tick `lab_record/dod.md` for every definition-of-done item whose evidence
+   is in — `harness session end --task-complete` refuses while any is unticked.
+4. `tools/bin/harness session end --outcome "<one line>"
+   [--skills-gained skills/<name>] [--task-complete] [--emit-artifact]`.
+   `--emit-artifact` writes the session artifact (lab record, deliverables,
+   `provenance.json`) to `solve.json` `output.target-repo`; use it when the
+   run should be persistable next to the implementation repo.
+5. ICON changes are committed in the ICON checkout on the branch named by
+   `solve.json` `icon.branch` (no prefix; the harness never invents a branch).
+   The template repository is not committed by a task session: `lab_record/`,
+   `solve.json` and `session_stats.csv` are gitignored there. The session's
+   record is emitted as an artifact (step 4) for the user to persist in the
+   target repo. Only a maintenance session (`HARNESS_MAINTENANCE=1`) commits
+   to the template repo.
+6. A long run still going is fine: `icon run` is detached and `icon status`
    picks it up next session. Say so in `STATE.md`.
 
 ## Lab record conventions
@@ -101,11 +139,16 @@ and short; `log.md` is append-only, dated and tagged (`[run]`, `[build]`,
 A run counts as working when `icon verify` reports: finished, no NaN or abort
 in the log, timer report present, GPU busy fraction above the threshold for a
 GPU run, and outputs within tolerance of the baseline in `tests/baseline/`.
-For a performance change, SDPD against `previous_run` as well, and
-`icon verify --timing`: a speed claim needs `timing comparable` to pass (same
-optimisation level per language, no other load on the shared machine). Use
-the `verifier` agent for a fresh-context check before calling a milestone
-done.
+A check against `--ref` or `--baseline` is a performance claim: a run slower
+than the reference beyond `verify.max-slowdown-pct` (default 3) fails, and so
+do timing warnings (mixed optimisation levels, other load) unless
+`--no-strict-timing` says otherwise. Without a reference there is nothing to
+compare, so timing stays a warning; pass `--timing` to force it. Use the
+`verifier` agent for a fresh-context check before calling a milestone done.
+
+The task cannot be closed before every `solve.json` `definition-of-done` item
+is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
+`harness session end --task-complete` refuses while any box is unticked.
 
 ## Tools
 
@@ -116,15 +159,17 @@ done.
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |
 | `icon verify RUN [--baseline \| --ref RUN]` | Log, timers, GPU, output comparison, SDPD. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity. |
-| `harness session start \| end \| needs-human \| status` | Session ritual helpers; the Claude Code hooks call them. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
+| `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
+| `harness dod show \| init` | The definition-of-done checklist; `session end --task-complete` refuses while any box is unticked. |
+| `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness prompt` | Assemble these instructions and the skills for API-based agents. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
 | `harness upgrade [--url URL]` | Fetch the boilerplate and replace its paths in this instance (one commit, no merge). |
 | `harness sync [--check]` | Regenerate the runtime adapters from `tools/harness/policy.py` (boilerplate maintenance). |
 | `harness harvest SOURCE ...` | Collect instance feedback into plan tasks (boilerplate maintenance). |
-| `harness init [--upstream URL]` | Turn a fresh clone into an instance. |
+| `harness init` | Turn a fresh clone into an instance (creates the gitignored instance files). |
 
 Run them as `tools/bin/icon <command>` and `tools/bin/harness <command>`;
 each has `--help`.

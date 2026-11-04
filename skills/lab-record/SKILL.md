@@ -83,13 +83,22 @@ run is not evidence for a conclusion.
 
 1. `log.md` entry `[session]`: what happened, what is proven, what failed.
 2. Rewrite `STATE.md`.
-3. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]
-   [--skills-gained skills/<name>] [--task-complete]`.
-4. `tools/bin/harness commit -m "<subject>" lab_record session_stats.csv`,
-   and ICON commits in the ICON tree.
+3. Tick `lab_record/dod.md` for each definition-of-done item whose evidence is
+   in; `tools/bin/harness session end --task-complete` refuses while any is
+   unticked.
+4. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]
+   [--skills-gained skills/<name>] [--task-complete] [--emit-artifact]`.
+   `--emit-artifact` writes the session's lab record, deliverables and
+   `provenance.json` into `solve.json` `output.target-repo`.
+5. `lab_record/`, `solve.json` and `session_stats.csv` are gitignored in the
+   template. Commit ICON changes in the ICON tree on the branch `solve.json`
+   `icon.branch` names (no prefix); the user commits the emitted artifact in
+   the target repository if they want it persisted. Only a session whose
+   checkout *is* the template commits the lab record
+   (`tools/bin/harness commit -m "<subject>" lab_record session_stats.csv`).
 
 The Claude Code `Stop` hook refuses to end a session that changed files or
-registered a run without steps 2 and 3.
+registered a run without steps 2 and 4.
 
 ## Needs human
 

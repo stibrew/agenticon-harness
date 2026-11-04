@@ -1,9 +1,12 @@
 import unittest
 
-import numpy as np
-
 from tests import support
 from verification import compare, logcheck
+
+try:
+    import numpy as np
+except ImportError:  # the suite still runs without the scientific stack
+    np = None
 
 LOG = """
  atm_procs: 1
@@ -34,6 +37,7 @@ class LogCheckTest(unittest.TestCase):
         self.assertEqual(len(result['nan_lines']), 1)
 
 
+@unittest.skipIf(np is None, 'numpy not installed')
 class CompareTest(unittest.TestCase):
 
     def setUp(self):

@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from harness import HarnessError, gitutil, guard, icon, labrecord
+from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
 from harness import hooks, maintenance, policy, session
 from harness.config import ROOT, Solve
 from verification import runcheck
@@ -25,7 +25,7 @@ def main(group, argv=None):
     try:
         sys.exit(commands[argv[0]](argv[1:]) or 0)
     except HarnessError as e:
-        print(f'[harness] {e}', file=sys.stderr)
+        print(f'[agenticon] {e}', file=sys.stderr)
         sys.exit(1)
 
 
@@ -46,8 +46,11 @@ def icon_build(argv):
     p.add_argument('--gpu-target', default='', help='e.g. cc121')
     p.add_argument('--skip-hiopy', action='store_true')
     p.add_argument('--skip-source', action='store_true')
-    p.add_argument('--detach', action='store_true',
-                   help='return at once; poll with icon status')
+    p.add_argument('--wait', dest='detach', action='store_false',
+                   help='block until the build ends; the default is detached')
+    p.add_argument('--detach', dest='detach', action='store_true',
+                   default=True,
+                   help='return at once; poll with icon status (default)')
     p.add_argument('--new', action='store_true',
                    help='build into the next directory of the build series '
                         '(baseline, increment_build1, ...)')
@@ -60,14 +63,17 @@ def icon_build(argv):
     job_dir, job = icon.prepare_build(solve, a.step, a.jobs, a.unified_mem,
                                       a.gpu_target, a.skip_hiopy,
                                       a.skip_source, env_dir)
-    print(f"[harness] build {job['id']}: {' '.join(job['cmd'])}")
+    print(f"[agenticon] build {job['id']}: {' '.join(job['cmd'])}")
     if a.detach:
-        pid, status = icon.spawn(job_dir)
-        print(f"[harness] detached (pid {pid}) state={status.get('state')} "
+        pid, status, started = icon.spawn(job_dir)
+        print(f"[agenticon] detached (pid {pid}) state={status.get('state')} "
               f"log={job_dir / 'build.log'}")
-        return 0 if status.get('state') == 'running' else 1
+        if not started:
+            print(f"[agenticon] the runner exited early; see "
+                  f"{job_dir / 'runner.log'}")
+        return 0 if started and status.get('state') == 'running' else 1
     rc = icon.execute_build(solve, job_dir)
-    print(f"[harness] build {job['id']} {'finished' if rc == 0 else 'failed'}"
+    print(f"[agenticon] build {job['id']} {'finished' if rc == 0 else 'failed'}"
           f" (rc {rc}); log {job_dir / 'build.log'}")
     return rc
 
@@ -93,7 +99,7 @@ def icon_experiment(argv):
             solve, config, overrides, a.build, icon.env_dir_for(solve, a.env))
     except ValueError as e:
         raise HarnessError(str(e))
-    print(f'[harness] experiment {exp}: scripts in {scripts}')
+    print(f'[agenticon] experiment {exp}: scripts in {scripts}')
     return 0
 
 
@@ -125,7 +131,7 @@ def icon_run(argv):
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,
                                     a.notes, a.pre, a.sample_interval,
                                     icon.env_dir_for(solve, a.env), a.gate)
-    print(f"[harness] run {job['run_id']} (exp {a.exp_id}, commit "
+    print(f"[agenticon] run {job['run_id']} (exp {a.exp_id}, commit "
           f"{job['git_commit']}, dirty={job['source_dirty']}, previous "
           f"{job['previous_run'] or '-'}, gate "
           f"{'on' if job['gate'] else 'off'})")
@@ -133,12 +139,12 @@ def icon_run(argv):
         rc = icon.execute_run(solve, run_dir)
         print(runcheck.format_result(runcheck.verify(solve, job['run_id'])))
         return rc
-    pid, status = icon.spawn(run_dir)
-    print(f"[harness] detached (pid {pid}) state={status.get('state')} "
+    pid, status, started = icon.spawn(run_dir)
+    print(f"[agenticon] detached (pid {pid}) state={status.get('state')} "
           f"log={run_dir / 'run.log'}; poll with icon status, then "
           f"icon verify {job['run_id']}")
-    if status.get('state') != 'running':
-        print(f"[harness] runner log: {run_dir / 'runner.log'}")
+    if not started or status.get('state') != 'running':
+        print(f"[agenticon] runner log: {run_dir / 'runner.log'}")
         return 1
     return 0
 
@@ -167,19 +173,29 @@ def icon_verify(argv):
     p.add_argument('--vars', default='', help='comma-separated variables')
     p.add_argument('--json', action='store_true')
     p.add_argument('--timing', action='store_true',
-                   help='the run is evidence for a speed claim: timing '
+                   help='force the run to be treated as a speed claim: timing '
                         'warnings (mixed optimisation levels, other load, '
-                        'flags differing from the reference) fail it')
+                        'flags differing from the reference) fail it. A '
+                        'comparison against --ref or --baseline is already '
+                        'treated this way by default')
+    p.add_argument('--no-strict-timing', dest='no_strict', action='store_true',
+                   help='do not fail the run on timing warnings even when it '
+                        'is compared against a reference')
+    p.add_argument('--max-slowdown', type=float, default=None,
+                   help='percent a run may be slower than the reference before '
+                        'it fails (default solve.json verify.max-slowdown-pct, '
+                        'else 3)')
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.set_baseline:
         path = runcheck.set_baseline(solve, a.run_id, a.rtol, a.atol,
                                      a.min_gpu_busy)
-        print(f'[harness] baseline written: {path}')
+        print(f'[agenticon] baseline written: {path}')
     variables = [v for v in a.vars.split(',') if v] or None
+    strict = False if a.no_strict else (True if a.timing else None)
     result = runcheck.verify(solve, a.run_id, a.ref or None, a.baseline,
                              a.rtol, a.atol, a.min_gpu_busy, variables,
-                             a.timing)
+                             a.timing, a.max_slowdown, strict)
     print(json.dumps(result, indent=2, default=str) if a.json
           else runcheck.format_result(result))
     return 0 if result['passed'] else 1
@@ -188,19 +204,39 @@ def icon_verify(argv):
 # --- harness <command> ---------------------------------------------------
 
 def harness_commit(argv):
-    p = _parser('harness commit', 'Path-scoped commit with the solve.json '
-                'identity; subject plus at most two detail lines.')
+    p = _parser('harness commit', 'Checkpoint commit for the harness repo, '
+                'or a path-scoped ICON commit. One checkpoint commit per '
+                'session; ICON commits are free (pre-run provenance).')
     p.add_argument('-m', '--subject', required=True)
     p.add_argument('-l', '--line', action='append', default=[],
                    help='detail line (at most two)')
     p.add_argument('--repo', default='harness', choices=['harness', 'icon'])
+    p.add_argument('--force', action='store_true',
+                   help='allow a second checkpoint commit in one session')
     p.add_argument('paths', nargs='+')
     a = p.parse_args(argv)
     solve = Solve.load()
-    repo = solve.require_icon() if a.repo == 'icon' else solve.root
     name, email = solve.git_identity
-    commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
-    print(f'[harness] committed {commit} in {repo}')
+    if a.repo == 'icon':
+        # The ICON tree is committed before every run so git_commit in
+        # runs.csv names the exact source; that is not a session checkpoint.
+        repo = solve.require_icon()
+        commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
+        print(f'[agenticon] committed {commit} in {repo}')
+        return 0
+    # Harness repo: the commit unit is the session checkpoint. Refuse a second
+    # one unless asked for, so history is one commit per session, not per
+    # arbitrary change.
+    session_id = session.current(ROOT).get('id', '')
+    if session_id and session.checkpoint_committed(ROOT) and not a.force:
+        raise HarnessError(
+            'this session already has a checkpoint commit; the commit unit is '
+            'the session. Pass --force only to split one deliberately, or '
+            'make the change part of the next session.')
+    commit = gitutil.commit(solve.root, a.subject, a.line, a.paths, name,
+                            email)
+    session.mark_checkpoint(ROOT, commit)
+    print(f'[agenticon] committed {commit} in {solve.root}')
     return 0
 
 
@@ -217,6 +253,10 @@ def harness_session(argv):
                    help='path of a skill written this session')
     e.add_argument('--task-complete', action='store_true',
                    help='definition of done met; empties tmp if not persisted')
+    e.add_argument('--emit-artifact', action='store_true',
+                   help='also write the session artifact (lab record, '
+                        'deliverables, provenance) to solve.json '
+                        'output.target-repo')
     e.add_argument('--runtime', default='')
     e.add_argument('--tokens-in', default='')
     e.add_argument('--tokens-out', default='')
@@ -224,6 +264,13 @@ def harness_session(argv):
                        'STATE.md')
     n.add_argument('command')
     n.add_argument('why')
+    r = sub.add_parser('reconcile', help='close out a session that stalled '
+                       'without the end ritual; reap a stale lock and report '
+                       'still-running jobs')
+    r.add_argument('--stale-after', type=float,
+                   default=session.SESSION_STALE_AFTER_S,
+                   help='seconds without a heartbeat before a session counts '
+                        'as dead (default %(default)s)')
     sub.add_parser('status', help='current session marker')
     a = p.parse_args(argv)
     if a.cmd == 'start':
@@ -232,13 +279,91 @@ def harness_session(argv):
         session_id, row = session.end(ROOT, a.outcome, a.comment,
                                       a.skills_gained, a.task_complete,
                                       a.runtime, a.tokens_in, a.tokens_out)
-        print(f'[harness] session {session_id} outcome recorded'
+        print(f'[agenticon] session {session_id} outcome recorded'
               + ('' if row is None else '; stats row appended'))
+        checkpoint = session.checkpoint_committed(ROOT)
+        if checkpoint:
+            print(f'[agenticon] checkpoint commit {checkpoint}')
+        else:
+            print('[agenticon] no checkpoint commit this session; when the '
+                  'work is done, `tools/bin/harness commit -m "<subject>" '
+                  '<paths>` makes the one commit for this session')
+        if a.emit_artifact:
+            try:
+                out, info = artifact.emit(Solve.load(ROOT), session_id)
+                print(f'[agenticon] artifact written to {info["target"]} '
+                      f'({info["files"]} files)')
+            except HarnessError as e:
+                print(f'[agenticon] artifact not written: {e}', file=sys.stderr)
     elif a.cmd == 'needs-human':
         labrecord.add_needs_human(ROOT, a.command, a.why)
-        print('[harness] added under "Needs human" in lab_record/STATE.md')
+        print('[agenticon] added under "Needs human" in lab_record/STATE.md')
+    elif a.cmd == 'reconcile':
+        result = session.reconcile(ROOT, a.stale_after)
+        print(json.dumps(result, indent=2))
+        return 0 if result['interrupted'] or result['running_jobs'] else 1
     else:
         print(json.dumps(session.current(ROOT), indent=2))
+    return 0
+
+
+def harness_dod(argv):
+    p = _parser('harness dod', 'The definition of done as a checklist the '
+                'task cannot be closed without (drift fix D4).')
+    sub = p.add_subparsers(dest='cmd')
+    sub.add_parser('show', help='print the checklist and status')
+    w = sub.add_parser('init', help='create or refresh lab_record/dod.md '
+                       'from solve.json, preserving existing ticks')
+    w.add_argument('--force', action='store_true',
+                   help='reset every box, discarding ticks')
+    a = p.parse_args(argv)
+    if a.cmd in (None, 'show'):
+        items = dod.parse(ROOT)
+        if not items:
+            print('[agenticon] lab_record/dod.md is missing; run '
+                  '`tools/bin/harness dod init`')
+            return 1
+        for done, text in items:
+            print(f"  [{'x' if done else ' '}] {text}")
+        done, total, _ = dod.status(ROOT)
+        print(f'[agenticon] {done}/{total} ticked')
+        return 0
+    path, changed = dod.write(ROOT, force=a.force)
+    print(f"[agenticon] {'wrote' if changed else 'kept'} "
+          f"{path.relative_to(ROOT)}")
+    done, total, _ = dod.status(ROOT)
+    print(f'[agenticon] {done}/{total} ticked')
+    return 0
+
+
+def harness_artifact(argv):
+    p = _parser('harness artifact', 'Emit a session\'s lab record, '
+                'deliverables and provenance into one persistable directory '
+                'next to the implementation repo.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    e = sub.add_parser('emit', help='write the artifact for a session')
+    e.add_argument('--session', default='',
+                   help='session id (default: the current session)')
+    e.add_argument('--to', default='',
+                   help='target directory (default: solve.json '
+                        'output.target-repo, else workspace/output)')
+    e.add_argument('--no-runs', action='store_true',
+                   help='omit the run and build registries')
+    s = sub.add_parser('show', help='print the current artifact target and '
+                       'session')
+    a = p.parse_args(argv)
+    solve = Solve.load()
+    if a.cmd == 'show':
+        session_id = session.current(ROOT).get('id', '')
+        print(f'[agenticon] target: {artifact.artifact_root(solve)}')
+        print(f'[agenticon] session: {session_id or "(none)"}')
+        return 0
+    session_id = a.session or session.current(ROOT).get('id', '')
+    out, info = artifact.emit(solve, session_id, dest=a.to or None,
+                              include_runs=not a.no_runs)
+    print(f'[agenticon] artifact written to {info["target"]} '
+          f'({info["files"]} files)')
+    print(f'[agenticon] provenance: {out / "provenance.json"}')
     return 0
 
 
@@ -269,7 +394,7 @@ def harness_guard(argv):
         return 2 if reason else 0
     if a.cmd == 'reset':
         guard.reset(ROOT)
-        print('[harness] strikes and shutdown flag cleared')
+        print('[agenticon] strikes and shutdown flag cleared')
         return 0
     print(json.dumps({'shutdown': guard.is_shutdown(ROOT),
                       'strikes': guard.strike_count(ROOT),
@@ -318,12 +443,20 @@ def harness_sync(argv):
     a = p.parse_args(argv)
     if a.check:
         problems = policy.drift(ROOT)
-        print('\n'.join(f'[harness] out of date: {p}' for p in problems)
-              or '[harness] adapters match the policy')
-        return 1 if problems else 0
+        invalid = policy.validate(ROOT)
+        print('\n'.join(f'[agenticon] out of date: {p}' for p in problems))
+        print('\n'.join(f'[agenticon] invalid: {p}' for p in invalid))
+        if not problems and not invalid:
+            print('[agenticon] adapters match the policy and the runtime '
+                  'accepts them')
+        return 1 if problems or invalid else 0
     changed = policy.sync(ROOT)
-    print('\n'.join(f'[harness] wrote {c}' for c in changed)
-          or '[harness] adapters already match the policy')
+    print('\n'.join(f'[agenticon] wrote {c}' for c in changed)
+          or '[agenticon] adapters already match the policy')
+    invalid = policy.validate(ROOT)
+    if invalid:
+        print('\n'.join(f'[agenticon] invalid: {p}' for p in invalid))
+        return 1
     return 0
 
 
@@ -344,7 +477,7 @@ def harness_feedback(argv):
     if a.cmd == 'add':
         path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
                                         a.body, a.evidence)
-        print(f'[harness] wrote {path.relative_to(ROOT)}')
+        print(f'[agenticon] wrote {path.relative_to(ROOT)}')
         return 0
     for path in maintenance.feedback_list(ROOT):
         meta, _ = maintenance.parse_frontmatter(path.read_text())
@@ -361,12 +494,12 @@ def harness_harvest(argv):
     a = p.parse_args(argv)
     items, record = maintenance.harvest(ROOT, a.sources)
     if not items:
-        print('[harness] nothing to harvest')
+        print('[agenticon] nothing to harvest')
         return 0
     for item in items:
-        print(f"[harness] {item['target']}: {item['title']} "
+        print(f"[agenticon] {item['target']}: {item['title']} "
               f"({item['kind']}, from {item['source']})")
-    print(f'[harness] {len(items)} task(s) appended to lab_record/plan.md; '
+    print(f'[agenticon] {len(items)} task(s) appended to lab_record/plan.md; '
           f'record in {record.relative_to(ROOT)}')
     return 0
 
@@ -381,9 +514,9 @@ def harness_upgrade(argv):
     a = p.parse_args(argv)
     result = maintenance.upgrade(ROOT, a.remote, a.branch, a.url)
     if not result['updated']:
-        print(f"[harness] up to date (version {result['version'] or '?'})")
+        print(f"[agenticon] up to date (version {result['version'] or '?'})")
         return 0
-    print(f"[harness] upgraded {result['before'] or '?'} -> "
+    print(f"[agenticon] upgraded {result['before'] or '?'} -> "
           f"{result['version'] or '?'}:\n{result['pending']}")
     return 0
 
@@ -392,13 +525,11 @@ def harness_init(argv):
     p = _parser('harness init', 'Turn a clone of the boilerplate into a '
                 'fresh instance: template lab record, empty registries, '
                 'blank task fields in solve.json.')
-    p.add_argument('--upstream', default='',
-                   help='boilerplate repository URL for later upgrades')
     p.add_argument('--force', action='store_true',
                    help='reset even though runs or sessions are recorded')
     a = p.parse_args(argv)
-    maintenance.init(ROOT, a.upstream, a.force)
-    print('[harness] instance initialised; fill solve.json and start a '
+    maintenance.init(ROOT, a.force)
+    print('[agenticon] instance initialised; fill solve.json and start a '
           'session')
     return 0
 
@@ -414,4 +545,5 @@ COMMANDS = {
                 'guard': harness_guard, 'prompt': harness_prompt,
                 'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
-                'upgrade': harness_upgrade, 'init': harness_init}}
+                'upgrade': harness_upgrade, 'init': harness_init,
+                'dod': harness_dod, 'artifact': harness_artifact}}
