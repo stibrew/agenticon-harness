@@ -118,6 +118,15 @@ this):
 2. Rewrite `STATE.md`: status, next step, open questions, needs human.
 3. Tick `lab_record/dod.md` for every definition-of-done item whose evidence
    is in — `harness session end --task-complete` refuses while any is unticked.
+   With `solve.json` `github.issues`, the work is done only through a pull
+   request to the issue's repository that closes it: once every box holds,
+   run `tools/bin/harness pr prepare`. It commits this session's lab record,
+   deliverables and provenance on a branch `issue-<N>-<session>` in
+   `output.target-repo` (a clone of `github.repo`), writes the PR body, and
+   puts the push and PR commands under `## Needs human`: the human pushes
+   and opens the PR (hard rule 1). `tools/bin/harness pr status` follows it;
+   `--task-complete` is accepted only when the PR is merged, still says
+   `Closes owner/name#N`, and the issue is closed.
 4. `tools/bin/harness session end --outcome "<one line>"
    [--skills-gained skills/<name>] [--task-complete] [--emit-artifact]`.
    `--emit-artifact` writes the session artifact (lab record, deliverables,
@@ -207,6 +216,7 @@ count. An unrelated pass is refused.
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
+| `harness pr prepare \| status` | With `github.issues`: commit the session record on a PR branch in the issue repo (the human pushes it); follow the PR to merge. The task is done only when it is merged and closed the issue. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness prompt` | Assemble these instructions and the skills for API-based agents. |

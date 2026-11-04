@@ -48,6 +48,15 @@ committed before it starts (see below).
   with `source_dirty=yes` and a saved diff; it is not evidence for a
   conclusion.
 
+## The PR that closes a GitHub issue
+
+With `solve.json` `github.issues`, `tools/bin/harness pr prepare` makes the
+one commit in the issue repository's clone (`output.target-repo`): the
+session artifact on branch `issue-<N>-<session>`, subject `Close #N: title`,
+detail line `Closes owner/name#N`. Do not commit there by hand for this.
+Pushing it and opening the PR are the human's (the exact commands are under
+Needs human).
+
 ## Examples
 
 ```

@@ -89,7 +89,10 @@ run is not evidence for a conclusion.
    unticked. With a GitHub source the session start syncs the issues
    (`tools/bin/harness dod sync` does it by hand); a retitled issue keeps
    its tick, an edited checklist line is a new item. Never close or edit
-   the issues: report what is done in `STATE.md` for the human.
+   the issues. When every box holds, `tools/bin/harness pr prepare` commits
+   the session record on the PR branch and lists the push and PR commands
+   under Needs human; the task is complete only after `tools/bin/harness pr
+   status` reports `done` (merged, closing the issue).
 4. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]
    [--skills-gained skills/<name>] [--task-complete] [--emit-artifact]`.
    `--emit-artifact` writes the session's lab record, deliverables and

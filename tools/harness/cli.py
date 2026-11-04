@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
-from harness import hooks, issues, maintenance, policy, session
+from harness import hooks, issues, maintenance, policy, pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
@@ -492,6 +492,33 @@ def harness_dod(argv):
     return 0
 
 
+def harness_pr(argv):
+    p = _parser('harness pr', 'Finish GitHub issue work through a pull '
+                'request: commit the session record on a branch in the '
+                'issue repo (the human pushes it), then follow it to merge.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('prepare', help='check the definition of done, emit the '
+                   'session artifact into output.target-repo, commit it on '
+                   'branch issue-<N>-<session>, write the PR body')
+    sub.add_parser('status', help='ask GitHub whether the PR is merged and '
+                   'closed the issue (the task is done only then)')
+    a = p.parse_args(argv)
+    if a.cmd == 'prepare':
+        info = pr.prepare(ROOT)
+        print(f"[agenticon] committed {info['commit']} on branch "
+              f"{info['branch']} in {info['target']}")
+        print(f"[agenticon] PR title: {info['title']}")
+        print(f"[agenticon] PR body: {info['body_file']}")
+        print(f"[agenticon] the human pushes it: git -C {info['target']} "
+              f"push -u origin {info['branch']} (also under Needs human)")
+        return 0
+    record = pr.status(ROOT)
+    print(f"[agenticon] PR status: {record['status']}"
+          + (f" ({record['url']})" if record.get('url') else
+             f" (branch {record['branch']} not opened as a PR yet)"))
+    return 0 if record['status'] == 'done' else 1
+
+
 def harness_artifact(argv):
     p = _parser('harness artifact', 'Emit a session\'s lab record, '
                 'deliverables and provenance into one persistable directory '
@@ -704,4 +731,5 @@ COMMANDS = {
                 'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
                 'upgrade': harness_upgrade, 'init': harness_init,
-                'dod': harness_dod, 'artifact': harness_artifact}}
+                'dod': harness_dod, 'artifact': harness_artifact,
+                'pr': harness_pr}}

@@ -121,6 +121,14 @@ def source(solve):
     return github
 
 
+SCOPE_KEYS = ('repo', 'issues', 'milestone', 'project', 'exclude-labels')
+
+
+def scope(github):
+    """The part of the github block that decides which issues are read."""
+    return {k: github[k] for k in SCOPE_KEYS if k in github}
+
+
 class NotFound(Exception):
     """The API answered 404: no such issue, milestone or repository."""
 
@@ -335,7 +343,7 @@ def sync(root, transport=None):
     found = fetch(github, transport)
     items = [item for issue in found for item in to_items(issue)]
     util.write_json(Path(root) / SNAPSHOT, {
-        'source': {'github': github}, 'fetched': util.utc_now(),
+        'source': {'github': scope(github)}, 'fetched': util.utc_now(),
         'items': items,
         'issues': [{k: i[k] for k in ('repo', 'number', 'title', 'state',
                                       'reason', 'url', 'body')}
@@ -351,7 +359,7 @@ def snapshot_items(root):
     if github is None:
         return []
     data = util.read_json(Path(root) / SNAPSHOT)
-    if not data or data.get('source', {}).get('github') != github:
+    if not data or data.get('source', {}).get('github') != scope(github):
         raise HarnessError('solve.json takes work from GitHub, and '
                            'lab_record/dod-source.json is missing or from '
                            'another source: run `tools/bin/harness dod sync`')
@@ -382,14 +390,14 @@ def task_lines(root, transport=None):
     except HarnessError as e:
         lines.append(f'[agenticon] {e}; showing the last sync')
     data = util.read_json(Path(root) / SNAPSHOT) or {}
-    if data.get('source', {}).get('github') != github:
+    if data.get('source', {}).get('github') != scope(github):
         return lines + ['[agenticon] no GitHub snapshot: run '
                         '`tools/bin/harness dod sync`']
     if not github.get('issues'):
-        scope = (f"milestone {github['milestone']!r}"
+        where = (f"milestone {github['milestone']!r}"
                  if github.get('milestone') else 'the project board')
         return lines + [f"[agenticon] definition of done: {len(data['items'])}"
-                        f" item(s) from {scope} of {github['repo']} (fetched "
+                        f" item(s) from {where} of {github['repo']} (fetched "
                         f"{data.get('fetched')})"]
     for issue in data.get('issues', []):
         state = issue['state']
