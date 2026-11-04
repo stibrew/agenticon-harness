@@ -169,12 +169,20 @@ skill is mandatory reading: the port map (`icon portmap`), kernel savepoints
 Use the `verifier` agent for a fresh-context check before calling a milestone
 done.
 
-The task cannot be closed before every `solve.json` `definition-of-done` item
-is ticked in `lab_record/dod.md` (create it with `tools/bin/harness dod init`);
-`harness session end --task-complete` refuses while any box is unticked, or
-while a ticked item cites a ledger id that is not a canonical pass
-(`- [x] item (evidence: V-...)`; with `verify.dod-evidence = "required"`,
-every tick must cite one).
+The task cannot be closed before every definition-of-done item is ticked in
+`lab_record/dod.md` (create it with `tools/bin/harness dod init`). The items
+come from `solve.json` `definition-of-done` and, when `solve.json`
+`definition-of-done-source.github` names one, from a GitHub milestone or
+project board: one item per issue (`tools/bin/harness dod sync` reads them
+into `lab_record/dod-source.json`, which only the CLI writes). The harness
+reads GitHub and never writes to it: closing issues is the human's call.
+`harness session end --task-complete` re-reads GitHub, and refuses while any
+box is unticked, GitHub cannot be read, or a ticked item cites a ledger id
+that is not a canonical pass (`- [x] item (evidence: V-...)`; with
+`verify.dod-evidence = "required"`, every tick must cite one). An item with
+a `needs` line under it (a structured `solve.json` item, or an issue with a
+`dod-evidence` block) must cite canonical passes that match: the right kind,
+experiment, reference and count. An unrelated pass is refused.
 
 ## Tools
 
@@ -190,7 +198,7 @@ every tick must cite one).
 | `icon quality` | Software-engineering gate from `solve.json` `quality` (warnings as errors, static analysis, format, tests, sanitizers, coverage, port map); ledger record. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
-| `harness dod show \| init` | The definition-of-done checklist; `session end --task-complete` refuses while any box is unticked. |
+| `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness prompt` | Assemble these instructions and the skills for API-based agents. |

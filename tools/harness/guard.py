@@ -58,7 +58,8 @@ WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
 EVIDENCE_PATHS = (LAB_RECORD_DIR + '/runs/', LAB_RECORD_DIR + '/builds/',
                   LAB_RECORD_DIR + '/verify/', LAB_RECORD_DIR + '/quality/',
                   BASELINE_DIR + '/', LAB_RECORD_DIR + '/runs.csv',
-                  LAB_RECORD_DIR + '/builds.csv')
+                  LAB_RECORD_DIR + '/builds.csv',
+                  LAB_RECORD_DIR + '/dod-source.json')
 DENIED_EVIDENCE = (
     '[agenticon] Denied: {path} is verification evidence (run records, '
     'build records, the verify ledger, quality records, baselines). Only the '

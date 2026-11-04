@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
-from harness import hooks, maintenance, policy, session
+from harness import hooks, issues, maintenance, policy, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
@@ -458,7 +458,21 @@ def harness_dod(argv):
                        'from solve.json, preserving existing ticks')
     w.add_argument('--force', action='store_true',
                    help='reset every box, discarding ticks')
+    sub.add_parser('sync', help='read the GitHub milestone/project named by '
+                   'solve.json definition-of-done-source into '
+                   'lab_record/dod-source.json and refresh dod.md')
     a = p.parse_args(argv)
+    if a.cmd == 'sync':
+        found = issues.sync(ROOT)
+        if found is None:
+            print('[agenticon] solve.json has no definition-of-done-source; '
+                  'nothing to sync')
+            return 0
+        print(f'[agenticon] {len(found)} GitHub issue(s) in the definition '
+              'of done')
+        done, total, _ = dod.status(ROOT)
+        print(f'[agenticon] {done}/{total} ticked')
+        return 0
     if a.cmd in (None, 'show'):
         items = dod.parse(ROOT)
         if not items:

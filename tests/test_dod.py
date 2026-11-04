@@ -132,3 +132,120 @@ class DodTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+RUN_ITEM = {'item': 'Ocean-only run matches the Fortran baseline',
+            'evidence': {'kind': 'run', 'exp': 'omip_r2b4',
+                         'against': 'baseline'}}
+QUALITY_ITEM = {'item': 'The port passes the quality gate',
+                'evidence': [{'kind': 'quality'},
+                             {'kind': 'compare', 'subject': '*/savepoints/*',
+                              'min': 2}]}
+
+
+class StructuredDodTest(unittest.TestCase):
+    """A structured item accepts only evidence about that item."""
+
+    def setUp(self):
+        self.root = support.make_root(solve=_solve(
+            [RUN_ITEM, QUALITY_ITEM, 'a prose item']))
+        self.ledger = self.root / 'lab_record' / 'verify' / 'ledger.jsonl'
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        dod.write(self.root)
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def record(self, record_id, kind, subject, passed=True, canonical=True,
+               **detail):
+        import json
+        with open(self.ledger, 'a') as f:
+            f.write(json.dumps({'id': record_id, 'kind': kind,
+                                'subject': subject, 'passed': passed,
+                                'canonical': canonical,
+                                'detail': detail}) + '\n')
+
+    def tick(self, run_ids, quality_ids):
+        path = self.root / dod.DOD
+        text = path.read_text()
+        for item, ids in ((RUN_ITEM['item'], run_ids),
+                          (QUALITY_ITEM['item'], quality_ids)):
+            cite = f" (evidence: {', '.join(ids)})" if ids else ''
+            text = text.replace(f'- [ ] {item}', f'- [x] {item}{cite}')
+        path.write_text(text.replace('- [ ] a prose item',
+                                     '- [x] a prose item'))
+
+    def problems(self):
+        with self.assertRaises(HarnessError) as err:
+            dod.check_complete(self.root)
+        return str(err.exception)
+
+    def seed(self):
+        self.record('V-run', 'run', 'omip-1', exp_id='omip_r2b4',
+                    baseline='omip-0')
+        self.record('V-q', 'quality', 'quality')
+        self.record('V-s1', 'compare', 'ref/savepoints/a vs port/savepoints/a')
+        self.record('V-s2', 'compare', 'ref/savepoints/b vs port/savepoints/b')
+
+    def test_checklist_shows_item_text(self):
+        self.assertEqual([t for _, t in dod.parse(self.root)],
+                         [RUN_ITEM['item'], QUALITY_ITEM['item'],
+                          'a prose item'])
+
+    def test_matching_evidence_closes(self):
+        self.seed()
+        self.tick(['V-run'], ['V-q', 'V-s1', 'V-s2'])
+        self.assertEqual(dod.check_complete(self.root), (3, 3))
+
+    def test_structured_item_needs_a_citation(self):
+        self.seed()
+        self.tick([], ['V-q', 'V-s1', 'V-s2'])
+        self.assertIn('Ocean-only run matches the Fortran baseline: needs',
+                      self.problems())
+
+    def test_unrelated_canonical_pass_is_refused(self):
+        self.seed()
+        # Bit-identical savepoint compare: canonical, but not this claim.
+        self.tick(['V-s1'], ['V-q', 'V-s1', 'V-s2'])
+        text = self.problems()
+        self.assertIn('V-s1 does not match', text)
+        self.assertIn('kind run', text)
+
+    def test_wrong_experiment_or_no_baseline_is_refused(self):
+        self.seed()
+        self.record('V-other', 'run', 'cpl-1', exp_id='cpl_r2b4',
+                    baseline='cpl-0')
+        self.record('V-ref', 'run', 'omip-2', exp_id='omip_r2b4',
+                    baseline='', ref='omip-1')
+        for cite in ('V-other', 'V-ref'):
+            with self.subTest(cite=cite):
+                self.tick([cite], ['V-q', 'V-s1', 'V-s2'])
+                self.assertIn(f'{cite} does not match', self.problems())
+                dod.write(self.root, force=True)
+
+    def test_every_requirement_and_minimum_count(self):
+        self.seed()
+        self.tick(['V-run'], ['V-q', 'V-s1'])
+        self.assertIn('needs 2 canonical pass(es) of kind compare',
+                      self.problems())
+        dod.write(self.root, force=True)
+        self.tick(['V-run'], ['V-s1', 'V-s2'])
+        self.assertIn('kind quality', self.problems())
+
+    def test_a_matching_failure_is_still_refused(self):
+        self.seed()
+        self.record('V-fail', 'run', 'omip-3', passed=False,
+                    exp_id='omip_r2b4', baseline='omip-0')
+        self.tick(['V-fail'], ['V-q', 'V-s1', 'V-s2'])
+        self.assertIn('V-fail is not evidence', self.problems())
+
+    def test_malformed_item_is_an_error(self):
+        import json
+        for bad in ({'evidence': {'kind': 'run'}},
+                    {'item': 'x', 'evidence': {'kind': 'nonsense'}},
+                    {'item': 'x', 'evidence': {'kind': 'run', 'colour': 1}}):
+            with self.subTest(bad=bad):
+                (self.root / 'solve.json').write_text(json.dumps(
+                    _solve([bad])))
+                with self.assertRaises(HarnessError):
+                    dod.write(self.root, force=True)

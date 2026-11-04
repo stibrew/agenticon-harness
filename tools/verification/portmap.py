@@ -44,21 +44,39 @@ STUB_MARKERS = re.compile(
     r'__builtin_unreachable|std::terminate', re.I)
 
 
-def inventory(dirs):
-    """{'module::procedure': 'file:line'} of every procedure in dirs.
+_BIND = re.compile(r'\bbind\s*\(\s*c\s*(?:,\s*name\s*=\s*([\'"])(.*?)\1)?'
+                   r'\s*\)', re.I)
+
+
+def _statement(lines, start):
+    """The Fortran statement starting at lines[start], continuation lines
+    (trailing &) joined, comments dropped."""
+    parts = []
+    for line in lines[start:start + 40]:
+        code = line.split('!', 1)[0].rstrip()
+        cont = code.endswith('&')
+        parts.append(code.rstrip('&').lstrip().lstrip('&'))
+        if not cont:
+            break
+    return ' '.join(parts)
+
+
+def _scan(dirs):
+    """(key, 'file:line', binding label or None) of every procedure.
 
     Procedures declared inside INTERFACE blocks are declarations, not code,
-    and are skipped. Names are lower case (Fortran is case-insensitive).
+    and are skipped. Keys are lower case (Fortran is case-insensitive). The
+    binding label is what the linker sees for a BIND(C) procedure: the
+    name= string as written, or the lower-cased procedure name.
     """
-    found = {}
     for directory in dirs:
         for path in sorted(Path(directory).rglob('*')):
             if path.suffix not in FORTRAN_SUFFIXES or not path.is_file():
                 continue
             module = path.stem.lower()
             depth = 0
-            for number, line in enumerate(
-                    path.read_text(errors='replace').splitlines(), 1):
+            lines = path.read_text(errors='replace').splitlines()
+            for index, line in enumerate(lines):
                 code = line.split('!', 1)[0]
                 if _IFACE_END.match(code):
                     depth = max(depth - 1, 0)
@@ -74,8 +92,30 @@ def inventory(dirs):
                     continue
                 match = _PROC.match(code)
                 if match:
-                    key = f'{module}::{match.group(2).lower()}'
-                    found.setdefault(key, f'{path}:{number}')
+                    name = match.group(2).lower()
+                    bind = _BIND.search(_statement(lines, index))
+                    label = None
+                    if bind:
+                        label = (bind.group(2).strip() if bind.group(1)
+                                 else name) or None
+                    yield (f'{module}::{name}', f'{path}:{index + 1}',
+                           label)
+
+
+def inventory(dirs):
+    """{'module::procedure': 'file:line'} of every procedure in dirs."""
+    found = {}
+    for key, where, _ in _scan(dirs):
+        found.setdefault(key, where)
+    return found
+
+
+def bindings(dirs):
+    """{'module::procedure': binding label} of every BIND(C) procedure."""
+    found = {}
+    for key, _, label in _scan(dirs):
+        if label:
+            found.setdefault(key, label)
     return found
 
 
@@ -208,12 +248,18 @@ def fortran_symbols(executable):
     return names
 
 
-def _linked(key, symbols):
+def _linked(key, symbols, label=None, cxx=''):
+    """The symbol by which the executable still holds the Fortran
+    procedure, or None. label is its BIND(C) binding label; it does not
+    count when it is the port's own C++ symbol (an extern "C" port that
+    provides that name on purpose)."""
     module, proc = key.split('::')
     # symbols are lower-cased by fortran_symbols, so are these.
-    return any(s in symbols for s in (
-        f'__{module}_mod_{proc}', f'{module}_{proc}_', f'{module}_{proc}',
-        f'{module}.{proc}_', f'{module}.{proc}'))
+    names = [f'__{module}_mod_{proc}', f'{module}_{proc}_',
+             f'{module}_{proc}', f'{module}.{proc}_', f'{module}.{proc}']
+    if label and label.lower() != cxx.split('::')[-1].lower():
+        names.append(label.lower())
+    return next((s for s in names if s in symbols), None)
 
 
 def check(portmap, source_root, approved=(), executable=None):
@@ -228,6 +274,7 @@ def check(portmap, source_root, approved=(), executable=None):
     if not cxx_dirs:
         problems.append('port map names no cxx-dirs')
     procs = inventory(fortran_dirs)
+    labels = bindings(fortran_dirs)
     if fortran_dirs and not procs:
         problems.append('no Fortran procedure found under ' + ', '.join(
             str(d) for d in fortran_dirs))
@@ -286,10 +333,12 @@ def check(portmap, source_root, approved=(), executable=None):
                             f'({why})')
         if not entry.get('test'):
             warnings.append(f'{key}: no test named')
-        if symbols is not None and _linked(key, symbols):
+        linked = symbols is not None and _linked(
+            key, symbols, labels.get(key), symbol)
+        if linked:
             problems.append(f'{key}: the executable still defines or '
-                            'references the Fortran procedure; the port must '
-                            'not link the original')
+                            f'references the Fortran procedure (symbol '
+                            f'{linked}); the port must not link the original')
     for key in sorted(set(entries) - set(procs)):
         warnings.append(f'{key}: in the port map but not in the Fortran '
                         'sources (stale entry)')

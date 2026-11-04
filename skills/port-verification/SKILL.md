@@ -89,7 +89,12 @@ failed a canonical check and then passed only with overrides is printed as
 `LOOSENED AFTER FAILURE`. Cite ledger ids in `lab_record/dod.md`:
 `- [x] item (evidence: V-..., V-...)`; `harness session end --task-complete`
 refuses a cited id that is not a canonical pass, and with
-`verify.dod-evidence = "required"` refuses a tick without one.
+`verify.dod-evidence = "required"` refuses a tick without one. Make each
+port milestone a structured item (or a GitHub issue with a `dod-evidence`
+block) so the citation must be the right kind of evidence: `{"kind":
+"run", "exp": "<ocean exp>", "against": "baseline"}` for a component,
+`{"kind": "compare", "subject": "*/savepoints/<routine>*"}` for a
+kernel, `{"kind": "quality"}` for the gate.
 
 ## The quality gate
 

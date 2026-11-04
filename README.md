@@ -173,7 +173,8 @@ missing or stale.
 | `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
 | `hints` | Where to look first, what to try, what to avoid. |
 | `references` | Papers, issues, docs, paths. One entry per item. |
-| `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. |
+| `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
+| `definition-of-done-source` | Optional: `{"github": {"repo": "owner/name", "milestone": "<title or number>", "project": {"owner": "...", "number": N, "status": [...]}, "exclude-labels": [...]}}`. Every issue of the milestone (or the board, filtered by status; both: the board within the milestone) becomes a definition-of-done item after the `solve.json` list. A fenced `dod-evidence` JSON block in the issue body gives it structured evidence. Needs `GH_TOKEN`/`GITHUB_TOKEN` for private repositories and project boards. Read-only. |
 | `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
 | `allowed-scope.read-only` | Paths that need an explicit warning. |
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
@@ -211,7 +212,7 @@ missing or stale.
 | `harness init` | Turn a clone into a fresh instance. |
 | `harness sync [--check]` | Regenerate / check the runtime adapters from `tools/harness/policy.py`. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; `--emit-artifact` on `end`. |
-| `harness dod show \| init` | The definition-of-done checklist. |
+| `harness dod show \| init \| sync` | The definition-of-done checklist; `sync` reads the GitHub milestone or board. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json`. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit with the `solve.json` identity; one per session, `--repo icon` for the free pre-run ICON commit. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
