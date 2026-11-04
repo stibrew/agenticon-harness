@@ -52,6 +52,155 @@ class CommandPolicyTest(unittest.TestCase):
         self.assertEqual(guard.check_command('mpirun x'), guard.DENIED_RUN)
 
 
+class WriteScopeTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_always_writable_dirs_allowed(self):
+        for path in ('lab_record/STATE.md', 'lab_record/runs/r1/job.json',
+                     'workspace/output/best.md', 'workspace/tmp/x',
+                     'tests/baseline/exp.json'):
+            with self.subTest(path=path):
+                self.assertIsNone(guard.check_write(self.root, path, []))
+
+    def test_scope_write_allowed(self):
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/build_and_run_icon/gb10-hybrid/mkexp/a',
+            scope))
+
+    def test_outside_scope_denied(self):
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        reason = guard.check_write(self.root, 'notes/scratch.md', scope)
+        self.assertIsNotNone(reason)
+        self.assertIn('allowed-scope.write', reason)
+
+    def test_template_path_denied_for_a_task_session(self):
+        # A path the template owns is denied even when it is outside no scope
+        # named it; the message points at feedback or a maintenance session.
+        reason = guard.check_write(self.root, 'tools/harness/icon.py', [])
+        self.assertIsNotNone(reason)
+        self.assertIn('template path', reason)
+        self.assertIn('HARNESS_MAINTENANCE', reason)
+
+    def test_template_path_allowed_when_in_scope(self):
+        # A task that legitimately needs a machine config lists it in scope.
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/build_and_run_icon/gb10-hybrid/mkexp/x', scope))
+
+    def test_maintenance_session_may_edit_template(self):
+        self.assertIsNone(guard.check_write(
+            self.root, 'tools/harness/icon.py', [], maintenance=True))
+        self.assertIsNotNone(guard.check_write(
+            self.root, 'tools/harness/icon.py', [], maintenance=False))
+
+    def test_absolute_path_outside_denied(self):
+        self.assertIsNotNone(guard.check_write(self.root, '/etc/passwd', []))
+
+    def test_empty_path_allowed(self):
+        self.assertIsNone(guard.check_write(self.root, '', []))
+
+
+class CommandWriteTest(unittest.TestCase):
+    """The shell forms the file-tool guard cannot see."""
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_redirection_onto_template_denied(self):
+        for command in ('echo x > tools/harness/icon.py',
+                        'echo x >> skills/foo/SKILL.md',
+                        'cat y > AGENTS.md'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.check_command_write(
+                    self.root, command, []))
+
+    def test_sed_inplace_on_template_denied(self):
+        self.assertIsNotNone(guard.check_command_write(
+            self.root, 'sed -i s/a/b/ tools/harness/guard.py', []))
+
+    def test_mutators_on_template_denied(self):
+        for command in ('cp /tmp/x tools/harness/icon.py',
+                        'mv a.py tools/harness/icon.py',
+                        'rm tools/harness/icon.py',
+                        'touch AGENTS.md'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.check_command_write(
+                    self.root, command, []))
+
+    def test_lab_record_writes_allowed(self):
+        for command in ('echo x > lab_record/log.md',
+                        'echo x > workspace/output/best.md',
+                        'cp a workspace/tmp/b'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.check_command_write(
+                    self.root, command, []))
+
+    def test_scope_write_allowed(self):
+        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
+        self.assertIsNone(guard.check_command_write(
+            self.root, 'sed -i s/a/b/ '
+            'tools/build_and_run_icon/gb10-hybrid/mkexp/x', scope))
+
+    def test_read_only_commands_allowed(self):
+        for command in ('cat tools/harness/icon.py',
+                        'grep -rn def tools/harness',
+                        'git log -- tools/harness'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.check_command_write(
+                    self.root, command, []))
+
+    def test_maintenance_bypasses(self):
+        self.assertIsNone(guard.check_command_write(
+            self.root, 'echo x > tools/harness/icon.py', [],
+            maintenance=True))
+
+    def test_sed_long_inplace_option_denied(self):
+        self.assertIsNotNone(guard.check_command_write(
+            self.root, 'sed --in-place s/a/b/ tools/harness/guard.py', []))
+        self.assertIsNotNone(guard.check_command_write(
+            self.root, 'sed --in-place=.bak s/a/b/ tools/harness/guard.py', []))
+
+    def test_noclobber_redirect_denied(self):
+        self.assertIsNotNone(guard.check_command_write(
+            self.root, 'echo x >| tools/harness/icon.py', []))
+
+    def test_cp_mv_install_destination_is_last_path_argument(self):
+        # Template path as source (read-only inspection) must be allowed.
+        for command in ('cp tools/harness/icon.py /tmp/backup',
+                        'mv tools/harness/icon.py /tmp/backup',
+                        'install -m 644 tools/harness/icon.py /tmp/backup'):
+            with self.subTest(command=command):
+                self.assertIsNone(guard.check_command_write(
+                    self.root, command, []))
+        # Template path as destination (last argument) must be denied.
+        for command in ('cp /tmp/backup tools/harness/icon.py',
+                        'mv /tmp/backup tools/harness/icon.py',
+                        'install -m 644 /tmp/backup tools/harness/icon.py'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(guard.check_command_write(
+                    self.root, command, []))
+
+    def test_quoted_command_string_is_not_a_write(self):
+        # A quoted mention of a mutating command is a string, not an action.
+        self.assertIsNone(guard.check_command_write(
+            self.root, 'echo "cp x tools/harness/icon.py"', []))
+
+    def test_sed_inplace_in_string_not_scanned(self):
+        # A segment that merely contains the words "sed -i" but is not a sed
+        # command (here an echo) must not be flagged.
+        self.assertIsNone(guard.check_command_write(
+            self.root, 'echo "sed -i x" > lab_record/log.md', []))
+
+
 class StrikeTest(unittest.TestCase):
 
     def setUp(self):

@@ -1,0 +1,54 @@
+[workspace]
+name = "agenticon"
+version = "0.1.0"
+description = "Long-horizon harness for agentic work on the ICON climate model: CLIs, verification and ICON build/run wrappers."
+authors = ["Siddhant Tibrewal <siddhant.tibrewal@mpimet.mpg.de>"]
+channels = ["conda-forge"]
+# The target is a DGX Spark (GB10) container, linux-aarch64; keep linux-64 so
+# the suite also runs on a development box.
+platforms = ["linux-64", "linux-aarch64"]
+requires-pixi = ">=0.40"
+
+[dependencies]
+# The suite must run with no skips: numpy + netCDF4 cover test_verify's
+# CompareTest; PyYAML covers test_adapters. xarray and zarr are what
+# tools/verification/compare.py imports for zarr and grouped outputs.
+python = "3.12.*"
+pip = "*"
+numpy = "*"
+xarray = "*"
+zarr = "*"
+netcdf4 = "*"
+pyyaml = "*"
+
+[tasks]
+# Full test suite; run from the repo root so `harness`, `tests` and
+# `verification` are importable (tools/bin/* do this themselves via sys.path).
+test = "python3 -m unittest discover -s tests -t ."
+# Adapter drift and runtime-schema check (read-only): exits non-zero when
+# .claude/.opencode drift from tools/harness/policy.py or the runtime rejects
+# them.
+sync = "tools/bin/harness sync --check"
+# Rewrite the adapters from policy.py (the writing form of `sync`).
+sync-write = "tools/bin/harness sync"
+# Thin passthroughs. The CLIs take the machine lock themselves and must run
+# against the system/NVHPC toolchain, so these only forward arguments.
+icon = "tools/bin/icon"
+harness = "tools/bin/harness"
+
+[feature.build.dependencies]
+# Generic tooling build-icon.sh shells out to. The NVHPC SDK (nvfortran, nvc,
+# MPI) is a container/system install, not something pixi provides; see
+# tools/build_and_run_icon/gb10-hybrid/README.md.
+bash = "*"
+coreutils = "*"
+git = "*"
+make = "*"
+
+[environments]
+default = { solve-group = "default" }
+build = { features = ["build"], solve-group = "default" }
+
+[activation]
+# Make the harness importable in `pixi shell` without a system python.
+scripts = ["tools/pixi/activation.sh"]

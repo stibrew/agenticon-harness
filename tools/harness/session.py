@@ -13,8 +13,16 @@ from harness import stats, util
 from harness.config import Solve, state_dir
 
 STATE_LINES = 80
-LOG_ENTRIES = 3
+# A fresh agent needs the recent history, not just the last three entries: the
+# decision that already ruled an approach out is often further back, and not
+# seeing it is what makes a long task re-litigate and re-run (drift fix D6).
+LOG_ENTRIES = 8
+DECISION_ENTRIES = 12
 RUNS_SHOWN = 3
+# A session that has not been heard from for this long is treated as dead
+# when the next session starts. Generous: an agent can spend a while in one
+# long tool call without a prompt or tool-use hook.
+SESSION_STALE_AFTER_S = 1800.0
 
 
 def session_file(root):
@@ -25,11 +33,51 @@ def current(root):
     return util.read_json(session_file(root), {})
 
 
+def checkpoint_committed(root):
+    """The session's checkpoint commit hash, or '' if none yet.
+
+    The commit unit is the session (one checkpoint commit per session); the
+    hash is recorded so a second commit in the same session can be refused.
+    """
+    return current(root).get('checkpoint_commit', '')
+
+
+def mark_checkpoint(root, commit):
+    """Records the session's checkpoint commit."""
+    data = current(root)
+    if not data.get('id'):
+        return
+    data['checkpoint_commit'] = commit
+    util.write_json(session_file(root), data)
+
+
+def heartbeat(root):
+    """Marks the current session as alive; called from the prompt/tool hooks."""
+    data = current(root)
+    if not data.get('id'):
+        return
+    now = time.time()
+    data['heartbeat'] = util.utc_now()
+    data['heartbeat_ts'] = now
+    util.write_json(session_file(root), data)
+
+
+def session_age_s(root, data=None):
+    """Seconds since the last session heartbeat, or None if never seen."""
+    data = data if data is not None else current(root)
+    ts = data.get('heartbeat_ts') or data.get('started_ts')
+    if not ts:
+        return None
+    return max(0.0, time.time() - ts)
+
+
 def start(root, session_id='', transcript=''):
     """Marks a session start and returns the context text for the agent."""
     session_id = session_id or f'local-{util.stamp()}'
+    now = time.time()
     data = {'id': session_id, 'started': util.utc_now(),
-            'started_ts': time.time(), 'transcript': transcript,
+            'started_ts': now, 'heartbeat': util.utc_now(),
+            'heartbeat_ts': now, 'transcript': transcript,
             'stop_blocks': 0}
     util.write_json(session_file(root), data)
     outcome = outcome_file(root, session_id)
@@ -49,29 +97,38 @@ def context(root, session=None):
         harness_version = (root / 'VERSION').read_text().strip()
     except FileNotFoundError:
         harness_version = '?'
-    lines = [f"[harness] session {session.get('id', '?')} started "
+    lines = [f"[agenticon] session {session.get('id', '?')} started "
              f"{session.get('started', '?')}; harness {harness_version}"]
     try:
         solve = Solve.load(root)
         goal = solve.goal or '(goal not set in solve.json)'
-        lines.append(f'[harness] task "{solve.name}": {goal}')
-        lines.append(f'[harness] icon.source-dir: '
+        lines.append(f'[agenticon] task "{solve.name}": {goal}')
+        lines.append(f'[agenticon] icon.source-dir: '
                      f'{solve.icon_source_dir or "(not set)"}; build-dir: '
                      f'{solve.icon_env_dir or "(not set)"}')
     except HarnessError as e:
         solve = None
-        lines.append(f'[harness] {e}')
+        lines.append(f'[agenticon] {e}')
     strikes = guard.strike_count(root, session.get('id'))
     if guard.is_shutdown(root):
-        lines.append('[harness] SHUTDOWN flag is set: a human must run '
+        lines.append('[agenticon] SHUTDOWN flag is set: a human must run '
                      'tools/bin/harness guard reset before work continues.')
     elif strikes:
-        lines.append(f'[harness] sudo/push strikes this session: {strikes} '
+        lines.append(f'[agenticon] sudo/push strikes this session: {strikes} '
                      f'of {guard.STRIKE_LIMIT}')
     lines.append('--- lab_record/STATE.md ---')
     lines.append(_head(root / labrecord.STATE, STATE_LINES))
     lines.append(f'--- last {LOG_ENTRIES} log entries ---')
     lines.append(labrecord.last_entries(root, LOG_ENTRIES) or '(none)')
+    prior = labrecord.entries_with_tags(root, labrecord.DECISION_TAGS,
+                                        DECISION_ENTRIES)
+    if prior:
+        lines.append(f'--- earlier decisions, deviations, dead-ends and '
+                     f'needs-human (last {DECISION_ENTRIES}) ---')
+        lines.append(prior)
+    if solve is not None:
+        from harness import dod  # lazy: avoids a config import cycle
+        lines.append(f'[agenticon] {dod.summary(root)}')
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')
@@ -82,7 +139,7 @@ def context(root, session=None):
             lines.append(icon.status_text(solve, runs=RUNS_SHOWN))
         except HarnessError as e:
             lines.append(str(e))
-    lines.append('[harness] end the session with: log.md [session] entry, '
+    lines.append('[agenticon] end the session with: log.md [session] entry, '
                  'rewrite STATE.md, tools/bin/harness session end --outcome '
                  '"...", tools/bin/harness commit -m "..." lab_record '
                  'session_stats.csv (AGENTS.md, Session protocol).')
@@ -110,6 +167,11 @@ def end(root, outcome, comment='', skills_gained='', task_complete=False,
     root = Path(root)
     session = current(root)
     session_id = session.get('id') or f'local-{util.stamp()}'
+    if task_complete:
+        # Refuse to declare the task done until every definition-of-done item
+        # is ticked in lab_record/dod.md (drift fix D4).
+        from harness import dod  # lazy: avoids a config import cycle
+        dod.check_complete(root)
     data = {'outcome': outcome, 'comment': comment,
             'skills_gained': skills_gained, 'task_complete': task_complete,
             'ended': util.utc_now()}
@@ -129,9 +191,9 @@ def finish_row(root, session_id, started, runtime, tokens_in, tokens_out,
                human_interventions):
     """Builds and appends the session_stats.csv row; once per session id."""
     root = Path(root)
-    for existing in registry.rows(root / stats.STATS):
-        if existing.get('session_id') == session_id:
-            return existing
+    existing = registry.find_row(root / stats.STATS, 'session_id', session_id)
+    if existing:
+        return existing
     outcome = util.read_json(outcome_file(root, session_id), {})
     previous = stats.previous_checkpoint(root)
     checkpoint = gitutil.head(root)
@@ -166,10 +228,55 @@ def clean_tmp(root):
 
 def runs_since(solve, started):
     """Run and build ids registered after the ISO timestamp `started`."""
-    found = []
-    for path, key in ((solve.registry, 'run_id'),
-                      (solve.builds_registry, 'build_id')):
-        for row in registry.rows(path):
-            if row.get('recorded_utc', '') > started:
-                found.append(row.get(key, '?'))
-    return found
+    return (registry.ids_since(solve.registry, 'run_id', started)
+            + registry.ids_since(solve.builds_registry, 'build_id', started))
+
+
+def reconcile(root, stale_after_s=SESSION_STALE_AFTER_S):
+    """Closes out a session that stalled or died without the end ritual.
+
+    Meant to be cheap and non-blocking: it reads session.json, the lock and
+    the job registry only, never waits on a running job or holds the lock. It
+    is idempotent: once the interrupted session is marked, a second call is a
+    no-op. Returns a dict describing what it did.
+    """
+    root = Path(root)
+    data = current(root)
+    session_id = data.get('id', '')
+    result = {'session': session_id, 'interrupted': False, 'stale_lock': '',
+              'running_jobs': []}
+    if not session_id:
+        return result
+    if outcome_file(root, session_id).is_file():
+        return result  # already ended cleanly
+    age = session_age_s(root, data)
+    if age is None or age <= stale_after_s:
+        return result  # live, or too young to judge
+    from harness import icon  # lazy: avoids an import cycle at module load
+    try:
+        solve = Solve.load(root)
+    except HarnessError:
+        solve = None
+    if solve is not None:
+        lk = icon.lock(solve)
+        had_lock = lk.path.exists()
+        if lk.status() is None and had_lock:
+            # status() dropped a stale holder: the file is gone now.
+            result['stale_lock'] = 'cleared'
+        for job_dir, status in icon.jobs(solve):
+            if status.get('state') in ('running', 'stale'):
+                result['running_jobs'].append(job_dir.name)
+    # Mark the dead session as interrupted and give it an outcome file so the
+    # stop-gate and session.end do not fight over it.
+    util.write_json(outcome_file(root, session_id), {
+        'outcome': 'interrupted: no heartbeat for '
+                   f'{age:.0f}s, closed by reconcile',
+        'comment': '', 'skills_gained': '', 'task_complete': False,
+        'ended': util.utc_now(), 'reconciled': True})
+    body = (f'session {session_id} had no heartbeat for {age:.0f}s and no '
+            'outcome; marked interrupted by reconcile')
+    if result['running_jobs']:
+        body += '; still running: ' + ', '.join(result['running_jobs'])
+    labrecord.append_log(root, 'session', f'{session_id} interrupted', body)
+    result['interrupted'] = True
+    return result

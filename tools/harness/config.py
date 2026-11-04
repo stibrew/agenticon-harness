@@ -9,6 +9,23 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = ROOT / 'tools'
 GB10_DIR = TOOLS_DIR / 'build_and_run_icon' / 'gb10-hybrid'
 SOLVE_FILE = 'solve.json'
+# Paths the template owns: versioned in the boilerplate, replaced wholesale by
+# `harness upgrade`, and off-limits to a task session (a template fix goes
+# through `harness feedback add` or a maintenance session). `maintenance.py`
+# imports this so the upgrade scope and the write guard cannot drift apart.
+BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
+                     '.gitignore', 'pixi.toml', 'pixi.lock',
+                     '.claude', '.opencode', '.agents',
+                     'skills', 'agents', 'tools', 'tests')
+# Env var that marks a session as harness maintenance: the template write
+# guard stands down so the session may edit the template.
+MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
+# Instance directories, relative to the repo root. One place so the guard, the
+# artifact, the session context and the defaults cannot drift apart.
+LAB_RECORD_DIR = 'lab_record'
+OUTPUT_DIR = 'workspace/output'
+TMP_DIR = 'workspace/tmp'
+BASELINE_DIR = 'tests/baseline'
 # icon.build-dir may end in this token: one build directory per iteration,
 # named baseline, increment_build1, increment_build2, ...
 SERIES_TOKEN = '{series}'
@@ -139,7 +156,12 @@ class Solve:
 
     @property
     def icon_branch(self):
-        return self.get('icon', 'branch')
+        """The ICON checkout's branch: icon.branch, or `name` when it is empty.
+
+        Used as-is, with no `agent/` prefix. The harness only checks it; it
+        never creates or switches branches.
+        """
+        return self.get('icon', 'branch') or self.name
 
     @property
     def icon_env_dir(self):
@@ -161,7 +183,7 @@ class Solve:
 
     @property
     def tmp_dir(self):
-        return self.path('tmp', 'path') or self.root / 'workspace' / 'tmp'
+        return self.path('tmp', 'path') or self.root / TMP_DIR
 
     @property
     def tmp_persist(self):
@@ -170,7 +192,7 @@ class Solve:
 
     @property
     def run_root(self):
-        return self.path('run', 'path') or self.root / 'lab_record'
+        return self.path('run', 'path') or self.root / LAB_RECORD_DIR
 
     @property
     def runs_dir(self):
@@ -204,3 +226,27 @@ class Solve:
     @property
     def definition_of_done(self):
         return self.get('definition-of-done', default=[]) or []
+
+    @property
+    def verify(self):
+        """solve.json verify block over the defaults in verification.runcheck."""
+        from verification import runcheck  # local: keeps config import-light
+        return {**runcheck.VERIFY_DEFAULTS, **(self.get('verify') or {})}
+
+    @property
+    def allowed_scope_write(self):
+        """Paths the agent may change; empty means unconstrained."""
+        return self.get('allowed-scope', 'write', default=[]) or []
+
+    @property
+    def output_target_repo(self):
+        """Where the session artifact is emitted; default workspace/output.
+
+        A path (absolute or relative to the harness root). Point it at the
+        repository where the implementation lives so the artifact lands next
+        to the work it describes.
+        """
+        value = self.get('output', 'target-repo')
+        if not value:
+            return None
+        return self._resolve(value)

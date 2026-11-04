@@ -1,13 +1,26 @@
-"""Field-by-field comparison of two model outputs (NetCDF or zarr stores)."""
-from pathlib import Path
+"""Field-by-field comparison of two model outputs (NetCDF or zarr stores).
 
-import numpy as np
+numpy is imported lazily so the harness CLIs (icon, harness) load and run
+without the scientific stack; a comparison that actually needs numpy fails
+with a clear message instead of taking the whole tool down at import time.
+"""
+from pathlib import Path
 
 DEFAULT_RTOL = 1e-6
 DEFAULT_ATOL = 1e-9
 
 
 ROOT_GROUP = 'root'
+
+
+def _numpy():
+    try:
+        import numpy as np
+    except ImportError as e:  # pragma: no cover - depends on the environment
+        raise RuntimeError(
+            'output comparison needs numpy; install it in the environment '
+            'that runs `icon verify` (numpy, xarray, zarr)') from e
+    return np
 
 
 def open_datasets(path):
@@ -34,6 +47,7 @@ def open_datasets(path):
 def compare_datasets(ref, run, rtol=DEFAULT_RTOL, atol=DEFAULT_ATOL,
                      variables=None):
     """Per-variable max abs/rel difference and mismatch count."""
+    np = _numpy()
     result = {'variables': {}, 'missing': [], 'passed': True}
     names = variables or [n for n in ref.data_vars
                           if np.issubdtype(ref[n].dtype, np.number)]

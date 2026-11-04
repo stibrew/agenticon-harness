@@ -116,6 +116,20 @@
           "*|*": "deny",
           "*$(*": "deny",
           "*<(*": "deny"
+        },
+        "edit": {
+          "*": "ask",
+          "lab_record/**": "allow",
+          "workspace/output/**": "allow",
+          "workspace/tmp/**": "allow",
+          "tests/baseline/**": "allow"
+        },
+        "write": {
+          "*": "ask",
+          "lab_record/**": "allow",
+          "workspace/output/**": "allow",
+          "workspace/tmp/**": "allow",
+          "tests/baseline/**": "allow"
         }
       },
       "prompt": "{file:../AGENTS.md}"
@@ -174,6 +188,18 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
+          "tools/bin/icon status": "allow",
+          "tools/bin/icon status *": "allow",
+          "tools/bin/icon verify": "allow",
+          "tools/bin/icon verify *": "allow",
+          "./tools/bin/icon status": "allow",
+          "./tools/bin/icon status *": "allow",
+          "./tools/bin/icon verify": "allow",
+          "./tools/bin/icon verify *": "allow",
+          "tools/bin/harness session status": "allow",
+          "tools/bin/harness session status *": "allow",
+          "./tools/bin/harness session status": "allow",
+          "./tools/bin/harness session status *": "allow",
           "*;*": "deny",
           "*&&*": "deny",
           "*||*": "deny",
@@ -181,7 +207,8 @@
           "*$(*": "deny",
           "*<(*": "deny"
         }
-      }
+      },
+      "steps": 50
     },
     "plan": {
       "description": "Read-only software architect. Use the writing-plans skill. Designs implementation plans for complex tasks.",
@@ -237,6 +264,18 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
+          "tools/bin/icon status": "allow",
+          "tools/bin/icon status *": "allow",
+          "tools/bin/icon verify": "allow",
+          "tools/bin/icon verify *": "allow",
+          "./tools/bin/icon status": "allow",
+          "./tools/bin/icon status *": "allow",
+          "./tools/bin/icon verify": "allow",
+          "./tools/bin/icon verify *": "allow",
+          "tools/bin/harness session status": "allow",
+          "tools/bin/harness session status *": "allow",
+          "./tools/bin/harness session status": "allow",
+          "./tools/bin/harness session status *": "allow",
           "*;*": "deny",
           "*&&*": "deny",
           "*||*": "deny",
@@ -244,7 +283,8 @@
           "*$(*": "deny",
           "*<(*": "deny"
         }
-      }
+      },
+      "steps": 50
     },
     "critic": {
       "description": "Adversarial reviewer for risky or hard-to-reverse decisions. Use the critic skill.",
@@ -300,6 +340,18 @@
           "git show *": "allow",
           "git branch": "allow",
           "git branch *": "allow",
+          "tools/bin/icon status": "allow",
+          "tools/bin/icon status *": "allow",
+          "tools/bin/icon verify": "allow",
+          "tools/bin/icon verify *": "allow",
+          "./tools/bin/icon status": "allow",
+          "./tools/bin/icon status *": "allow",
+          "./tools/bin/icon verify": "allow",
+          "./tools/bin/icon verify *": "allow",
+          "tools/bin/harness session status": "allow",
+          "tools/bin/harness session status *": "allow",
+          "./tools/bin/harness session status": "allow",
+          "./tools/bin/harness session status *": "allow",
           "*;*": "deny",
           "*&&*": "deny",
           "*||*": "deny",
@@ -308,19 +360,46 @@
           "*<(*": "deny"
         }
       },
-      "model": "google/gemini-2.5-pro"
+      "model": "google/gemini-2.5-pro",
+      "steps": 50
     }
   },
-  "providers": {
+  "provider": {
     "sglang-curiosity": {
       "npm": "@ai-sdk/openai-compatible",
       "name": "sglang-curiosity",
       "options": {
-        "baseURL": "http://0.0.0.0:18080/v1"
+        "baseURL": "http://host.docker.internal:18080/v1",
+        "apiKey": "{env:HARNESS_OPENCODE_API_KEY}",
+        "timeout": 300000,
+        "headerTimeout": 120000,
+        "chunkTimeout": 120000
       },
       "models": {
         "kimi-k2.7-code": {
           "name": "kimi-k2.7-code"
+        },
+        "deepseek-v4.1-flash": {
+          "name": "deepseek-v4.1-flash"
+        }
+      }
+    },
+    "sglang-leonardo": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "sglang-leonardo",
+      "options": {
+        "baseURL": "http://host.docker.internal:18081/v1",
+        "apiKey": "{env:HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY}",
+        "timeout": 300000,
+        "headerTimeout": 120000,
+        "chunkTimeout": 120000
+      },
+      "models": {
+        "glm-4.7": {
+          "name": "glm-4.7"
+        },
+        "qwen3.8-flash-next": {
+          "name": "qwen3.8-flash-next"
         }
       }
     }

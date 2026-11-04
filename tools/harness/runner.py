@@ -17,8 +17,11 @@ def main(argv):
     if not job:
         print(f'{job_dir}: no job.json', file=sys.stderr)
         return 2
-    solve = Solve.load()
     try:
+        # Load solve.json inside the try: a missing or invalid file must be
+        # recorded as a failed status, not an uncaught abort, so the job is
+        # never lost (and a bare template clone with no solve.json behaves).
+        solve = Solve.load()
         if job['kind'] == 'build':
             return icon.execute_build(solve, job_dir)
         if job['kind'] == 'run':
@@ -26,7 +29,7 @@ def main(argv):
         raise HarnessError(f"unknown job kind {job['kind']!r}")
     except HarnessError as e:
         icon.set_status(job_dir, 'failed', error=str(e))
-        print(f'[harness] {e}', file=sys.stderr)
+        print(f'[agenticon] {e}', file=sys.stderr)
         return 1
     except Exception:
         icon.set_status(job_dir, 'failed', error=traceback.format_exc())
