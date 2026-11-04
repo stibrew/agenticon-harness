@@ -1,6 +1,6 @@
 ---
 name: node-performance
-description: Node-level performance engineering for ICON and its C++ port on the GB10 - the measurement protocol, roofline and ECM-style models, arithmetic intensity of ocean stencils, CPU (vectorisation, SVE/NEON, compiler reports) and GPU (occupancy, coalescing, launch overhead, nsys/ncu) analysis, and how to turn a profile into a verified speed-up. Use before any optimisation, profiling run (nsys, ncu, likwid, perf) or performance claim.
+description: Node-level performance engineering for ICON and its C++ port on the GB10 - the measurement protocol, roofline and ECM-style models, arithmetic intensity of ICON's unstructured-grid stencils, CPU (vectorisation, SVE/NEON, compiler reports) and GPU (occupancy, coalescing, launch overhead, nsys/ncu) analysis, and how to turn a profile into a verified speed-up. Use before any optimisation, profiling run (nsys, ncu, likwid, perf) or performance claim.
 ---
 
 # node-performance
@@ -27,8 +27,8 @@ description: Node-level performance engineering for ICON and its C++ port on the
 Measure the ceilings once and keep them in `log.md`; do not trust datasheet
 numbers. GB10: about 273 GB/s LPDDR5x shared by CPU and GPU (STREAM triad on
 the CPU, a device triad kernel on the GPU), GPU FP64 is a small fraction of
-FP32 on this part (check `ncu`'s roofline section). Ocean kernels: an edge
-or cell update that reads 5-10 doubles via indirect indices and does 10-30
+FP32 on this part (check `ncu`'s roofline section). Stencil kernels on
+ICON's grid: an edge or cell update that reads 5-10 doubles via indirect indices and does 10-30
 FLOPs has `I` around 0.1-0.5 FLOP/byte: firmly memory bound. Therefore:
 
 - count bytes, not FLOPs; indirect neighbours that are not in cache cost a
@@ -41,7 +41,7 @@ FLOPs has `I` around 0.1-0.5 FLOP/byte: firmly memory bound. Therefore:
 ECM-style reasoning on the CPU: time per cache line = in-core time plus
 transfer times through L1, L2, L3, memory; the slowest single path plus the
 non-overlapping parts predicts per-core performance and the core count where
-bandwidth saturates. Ocean kernels saturate memory with a few cores: more
+bandwidth saturates. Such stencil kernels saturate memory with a few cores: more
 threads past that point only add noise.
 
 ## CPU (Grace, Arm)
