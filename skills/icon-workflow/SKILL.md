@@ -51,6 +51,14 @@ a rebuild of the same source reuses the current one.
 6. Record: a `[run]` entry in `log.md` with the verify summary, and
    `STATE.md`. Tick the item in `lab_record/dod.md` when its evidence lands.
 
+## Skills for the work around a run
+
+Changing Fortran: `fortran` (and `openacc`/`openmp` for directive code).
+Measuring or improving speed: `hpc`, `node-performance`, and
+`cache-optimization` for layout or `nproma` changes. Rank counts, halos and
+reductions: `mpi`. The hooks deny edits and profiler commands until the
+matching skill is active (AGENTS.md, Skills).
+
 ## Before a run that changes ICON source
 
 Commit in the ICON tree first (`harness commit --repo icon`) on the branch

@@ -40,6 +40,12 @@ Climb it in order; each rung has its own evidence.
    decomposition), run on both builds. A port that was tuned against one
    experiment's outputs fails here.
 
+Writing the port uses the HPC skills: `fortran` to read the reference
+exactly, `modern-cpp` for the C++, `openacc`, `openmp` or `kokkos` for the
+parallel model (decide once, log it as `[decision]`), `mpi` for halos and
+reductions, `node-performance` and `cache-optimization` only after a kernel
+is verified.
+
 ## The reference
 
 - Build the Fortran reference in the build series member named by solve.json

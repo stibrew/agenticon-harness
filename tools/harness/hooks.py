@@ -10,18 +10,10 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, config, gitutil, guard, labrecord, session
-from harness import stats, util
+from harness import skillroute, stats, util
 from harness.config import ROOT, Solve, state_dir
 
 STOP_BLOCK_LIMIT = 3
-PROMPT_REMINDER = (
-    '[agenticon] Before acting: check skills/ for a relevant skill (git, '
-    'code-style, lab-record, icon-workflow, port-verification, '
-    'writing-style, '
-    'root-cause-investigator, dialectic, backlog, learn, dead-end) and '
-    'activate every relevant one with the Skill tool, then proceed. sudo and '
-    'git push are human-only (hard rule 1); builds and runs go through '
-    'tools/bin (hard rule 2).')
 def handle(payload, root=ROOT):
     """Returns (exit_code, stdout_text, stderr_text)."""
     event = payload.get('hook_event_name', '')
@@ -58,7 +50,7 @@ def prompt(payload, root):
     if guard.is_shutdown(root):
         return 2, '', guard.shutdown_message()
     session.heartbeat(root)
-    return 0, PROMPT_REMINDER, ''
+    return 0, skillroute.prompt_reminder(root, payload.get('prompt', '')), ''
 
 
 def pre_tool_use(payload, root):
@@ -71,7 +63,8 @@ def pre_tool_use(payload, root):
         reason = guard.check_write(root, path, _write_scope(root))
         if reason:
             return 2, '', reason
-        return 0, '', ''
+        needed = skillroute.for_write(root, path, _new_text(tool_input))
+        return _skill_gate(payload, root, needed, f'Writing {path}')
     command = tool_input.get('command')
     if not isinstance(command, str):
         return 0, '', ''
@@ -81,7 +74,44 @@ def pre_tool_use(payload, root):
     reason = guard.check_command_write(root, command, _write_scope(root))
     if reason:
         return 2, '', reason
-    return 0, '', ''
+    needed = skillroute.for_command(root, command)
+    return _skill_gate(payload, root, needed, 'This command')
+
+
+def _new_text(tool_input):
+    edits = tool_input.get('edits') or []
+    return '\n'.join([tool_input.get('content') or '',
+                      tool_input.get('new_string') or '',
+                      tool_input.get('new_source') or '']
+                     + [e.get('new_string') or '' for e in edits
+                        if isinstance(e, dict)])
+
+
+def _skill_gate(payload, root, needed, what):
+    """Deny (or remind) when work needs a skill the session has not
+    activated. Unknown transcript: no gate, since nothing can be checked."""
+    if not needed:
+        return 0, '', ''
+    try:
+        solve = Solve.load(root)
+    except HarnessError:
+        solve = None
+    mode = skillroute.gate_mode(solve)
+    if mode == 'off':
+        return 0, '', ''
+    have = skillroute.loaded(root, payload.get('session_id', ''),
+                             payload.get('transcript_path', ''))
+    if have is None:
+        return 0, '', ''
+    missing = [s for s in needed if s not in have]
+    if not missing:
+        return 0, '', ''
+    message = skillroute.missing_message(missing, what)
+    if mode == 'remind':
+        return 0, json.dumps({'hookSpecificOutput': {
+            'hookEventName': 'PreToolUse',
+            'additionalContext': message}}), ''
+    return 2, '', message
 
 
 def _write_scope(root):
