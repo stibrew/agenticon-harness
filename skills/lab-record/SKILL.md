@@ -86,9 +86,10 @@ run is not evidence for a conclusion.
 3. Tick `lab_record/dod.md` for each definition-of-done item whose evidence is
    in, citing the ledger ids (`(evidence: V-...)`) that match its `needs`
    line; `tools/bin/harness session end --task-complete` refuses while any is
-   unticked. With a GitHub source, run `tools/bin/harness dod sync` at
-   session start so new or retitled issues show up; ticks follow the issue
-   number. Never close the issues: report them in `STATE.md` for the human.
+   unticked. With a GitHub source the session start syncs the issues
+   (`tools/bin/harness dod sync` does it by hand); a retitled issue keeps
+   its tick, an edited checklist line is a new item. Never close or edit
+   the issues: report what is done in `STATE.md` for the human.
 4. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]
    [--skills-gained skills/<name>] [--task-complete] [--emit-artifact]`.
    `--emit-artifact` writes the session's lab record, deliverables and

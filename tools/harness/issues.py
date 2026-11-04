@@ -1,16 +1,31 @@
-"""The definition of done from GitHub: a milestone, a project board, or both.
+"""The task and its definition of done from GitHub issues.
 
-solve.json:
+The usual form names the issue(s) a session works on:
 
-  "definition-of-done-source": {"github": {
+  "github": {"repo": "owner/name", "issues": [12]}       (or "issues": 12)
+
+The issue is the task: session start prints its title, state, URL and body.
+Its checklist is the definition of done: every `- [ ] text` line of the
+body is an item `owner/name#12: text`, with structured evidence from an
+HTML comment on the line (`<!-- dod-evidence: {"kind": "run", ...} -->`).
+A fenced dod-evidence block (below) adds the item `owner/name#12 title`,
+the evidence for the issue as a whole; an issue with neither checklist nor
+block is that one item. A box ticked on GitHub is not ticked in dod.md:
+ledger evidence decides.
+
+Instead of issues, a whole milestone or project board can be the
+definition of done (one or more items per issue, as above):
+
+  "github": {
       "repo": "owner/name",
       "milestone": "Ocean v1",                  title or number
       "project": {"owner": "owner", "number": 3,
                   "status": ["Todo", "In Progress", "Done"],
                   "status-field": "Status"},
-      "exclude-labels": ["wontfix"]}}
+      "exclude-labels": ["wontfix"]}
 
-With a milestone, its issues (open and closed) are the items; with a
+`issues` and `milestone`/`project` are exclusive. The 0.4.0 location
+`definition-of-done-source.github` is still read. With a milestone, its issues (open and closed) are the items; with a
 project, the board's issues whose status is listed (all if no list); with
 both, the board's issues that are also in the milestone. Pull requests,
 issues closed as not planned and issues with an excluded label are skipped.
@@ -78,19 +93,36 @@ query($login: String!, $number: Int!, $cursor: String, $field: String!) {
 
 
 def source(solve):
-    """The github block of solve.json definition-of-done-source, or None."""
-    block = solve.get('definition-of-done-source', default={}) or {}
-    github = block.get('github') if isinstance(block, dict) else None
+    """The solve.json github block (normalised), or None."""
+    github = solve.get('github', default=None)
+    if not github:
+        block = solve.get('definition-of-done-source', default={}) or {}
+        github = block.get('github') if isinstance(block, dict) else None
     if not github:
         return None
     if not isinstance(github, dict) or not re.fullmatch(
             r'[\w.-]+/[\w.-]+', str(github.get('repo', ''))):
         raise HarnessError('definition-of-done-source.github needs "repo": '
                            '"owner/name"')
+    named = github.get('issues')
+    if named is not None:
+        if github.get('milestone') or github.get('project'):
+            raise HarnessError('solve.json github: give either "issues" or '
+                               '"milestone"/"project", not both')
+        numbers = named if isinstance(named, list) else [named]
+        if not numbers or not all(isinstance(n, int) and n > 0
+                                  for n in numbers):
+            raise HarnessError('solve.json github.issues: an issue number or '
+                               'a list of them')
+        return {**github, 'issues': numbers}
     if not github.get('milestone') and not github.get('project'):
-        raise HarnessError('definition-of-done-source.github needs a '
-                           '"milestone", a "project", or both')
+        raise HarnessError('solve.json github needs "issues", a '
+                           '"milestone", a "project", or both of the last two')
     return github
+
+
+class NotFound(Exception):
+    """The API answered 404: no such issue, milestone or repository."""
 
 
 def _token():
@@ -107,8 +139,13 @@ def http(method, url, body=None):
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers,
                                      method=method)
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response), response.headers.get('Link')
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response), response.headers.get('Link')
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise NotFound(url) from e
+        raise
 
 
 def _next_link(link):
@@ -193,9 +230,38 @@ def _board_issues(github, transport):
         cursor = items['pageInfo']['endCursor']
 
 
+def _named_issues(github, transport):
+    found = []
+    for number in github['issues']:
+        where = f"{github['repo']}#{number}"
+        try:
+            raw, _ = transport(
+                'GET', f"{API}/repos/{github['repo']}/issues/{number}")
+        except NotFound as e:
+            raise HarnessError(f'{where} not found (or the token cannot read '
+                               'it)') from e
+        if 'pull_request' in raw:
+            raise HarnessError(f'{where} is a pull request, not an issue')
+        found.append({
+            'repo': github['repo'], 'number': raw['number'],
+            'title': raw.get('title', ''), 'body': raw.get('body') or '',
+            'state': raw.get('state', ''),
+            'reason': raw.get('state_reason') or '',
+            'url': raw.get('html_url', ''),
+            'labels': [label['name'] for label in raw.get('labels', [])],
+            'milestone': (raw.get('milestone') or {}).get('number')})
+    return found
+
+
 def fetch(github, transport=None):
-    """The issues the source names, in a stable order."""
+    """The issues the source names: the named ones in the order given,
+    otherwise the milestone's or board's in a stable order."""
     transport = transport or http
+    if github.get('issues'):
+        try:
+            return _named_issues(github, transport)
+        except (OSError, urllib.error.URLError, ValueError, KeyError) as e:
+            raise HarnessError(f'cannot read the GitHub issues: {e!r}') from e
     try:
         milestone = None
         if github.get('milestone'):
@@ -217,24 +283,45 @@ def fetch(github, transport=None):
     return sorted(kept, key=lambda i: (i['repo'], i['number']))
 
 
-def to_item(found):
-    """The definition-of-done item of one issue (raises on a bad block)."""
-    from harness import dod  # local: dod imports this module
-    text = f"{found['repo']}#{found['number']} {found['title']}"
-    block = EVIDENCE_BLOCK.search(found['body'])
-    if not block:
-        return text
+CHECKLIST = re.compile(r'^\s*[-*+]\s+\[[ xX]\]\s+(.+?)\s*$', re.M)
+FENCE = re.compile(r'```.*?```', re.S)
+INLINE_EVIDENCE = re.compile(r'<!--\s*dod-evidence:\s*(.*?)\s*-->', re.S)
+
+
+def _evidence(found, raw):
+    """Parsed evidence JSON from an issue, with the issue in the error."""
     try:
-        evidence = json.loads(block.group(1))
+        return json.loads(raw)
     except ValueError as e:
-        raise HarnessError(f"{found['repo']}#{found['number']}: the "
-                           f'dod-evidence block is not JSON ({e})') from e
-    item = {'item': text, 'evidence': evidence}
-    try:
-        dod.validate(item)
-    except HarnessError as e:
-        raise HarnessError(f"{found['repo']}#{found['number']}: {e}") from e
-    return item
+        raise HarnessError(f"{found['repo']}#{found['number']}: dod-evidence "
+                           f'is not JSON ({e})') from e
+
+
+def to_items(found):
+    """The definition-of-done items of one issue (raises on bad evidence)."""
+    from harness import dod  # local: dod imports this module
+    ref = f"{found['repo']}#{found['number']}"
+    items = []
+    block = EVIDENCE_BLOCK.search(found['body'])
+    checklist = CHECKLIST.findall(FENCE.sub('', found['body']))
+    if block or not checklist:
+        items.append({'item': f"{ref} {found['title']}",
+                      'evidence': _evidence(found, block.group(1))
+                      if block else []})
+    for line in checklist:
+        inline = INLINE_EVIDENCE.search(line)
+        text = INLINE_EVIDENCE.sub('', line).strip()
+        items.append({'item': f'{ref}: {text}',
+                      'evidence': _evidence(found, inline.group(1))
+                      if inline else []})
+    out = []
+    for item in items:
+        try:
+            dod.validate(item)
+        except HarnessError as e:
+            raise HarnessError(f'{ref}: {e}') from e
+        out.append(item if item['evidence'] else item['item'])
+    return out
 
 
 def sync(root, transport=None):
@@ -245,10 +332,14 @@ def sync(root, transport=None):
     github = source(solve)
     if github is None:
         return None
-    items = [to_item(found) for found in fetch(github, transport)]
+    found = fetch(github, transport)
+    items = [item for issue in found for item in to_items(issue)]
     util.write_json(Path(root) / SNAPSHOT, {
         'source': {'github': github}, 'fetched': util.utc_now(),
-        'items': items})
+        'items': items,
+        'issues': [{k: i[k] for k in ('repo', 'number', 'title', 'state',
+                                      'reason', 'url', 'body')}
+                   for i in found]})
     dod.write(root)
     return items
 
@@ -261,10 +352,9 @@ def snapshot_items(root):
         return []
     data = util.read_json(Path(root) / SNAPSHOT)
     if not data or data.get('source', {}).get('github') != github:
-        raise HarnessError('solve.json takes the definition of done from '
-                           'GitHub, and lab_record/dod-source.json is missing '
-                           'or from another source: run `tools/bin/harness '
-                           'dod sync`')
+        raise HarnessError('solve.json takes work from GitHub, and '
+                           'lab_record/dod-source.json is missing or from '
+                           'another source: run `tools/bin/harness dod sync`')
     return data.get('items', [])
 
 
@@ -272,3 +362,47 @@ def key(text):
     """'owner/name#N' for a GitHub item text, else the text itself."""
     match = KEY.match(text)
     return match.group(1) if match else text
+
+
+BODY_LINES = 60
+
+
+def task_lines(root, transport=None):
+    """Session-start lines for a GitHub source: sync, then print the named
+    issues as the task (from the snapshot if GitHub cannot be read)."""
+    try:
+        github = source(Solve.load(root))
+    except HarnessError as e:
+        return [f'[agenticon] {e}']
+    if github is None:
+        return []
+    lines = []
+    try:
+        sync(root, transport=transport)
+    except HarnessError as e:
+        lines.append(f'[agenticon] {e}; showing the last sync')
+    data = util.read_json(Path(root) / SNAPSHOT) or {}
+    if data.get('source', {}).get('github') != github:
+        return lines + ['[agenticon] no GitHub snapshot: run '
+                        '`tools/bin/harness dod sync`']
+    if not github.get('issues'):
+        scope = (f"milestone {github['milestone']!r}"
+                 if github.get('milestone') else 'the project board')
+        return lines + [f"[agenticon] definition of done: {len(data['items'])}"
+                        f" item(s) from {scope} of {github['repo']} (fetched "
+                        f"{data.get('fetched')})"]
+    for issue in data.get('issues', []):
+        state = issue['state']
+        if state == 'closed':
+            state = f"closed on GitHub: {issue['reason'] or 'closed'}"
+        lines.append(f"[agenticon] work on {issue['repo']}#{issue['number']} "
+                     f"{issue['title']} ({state}) {issue['url']}")
+        body = issue['body'].strip().splitlines()
+        lines.extend(f'    {line}' for line in body[:BODY_LINES])
+        if len(body) > BODY_LINES:
+            lines.append(f'    ... ({len(body) - BODY_LINES} more lines on '
+                         'GitHub)')
+    lines.append('[agenticon] the issue checklist is the definition of done '
+                 '(lab_record/dod.md); write plan.md from the issue if it '
+                 'does not cover it yet. Do not close or edit the issue.')
+    return lines

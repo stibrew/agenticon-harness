@@ -21,8 +21,10 @@ ritual**, which no flow skips.
 
 Every session starts and ends the same way, whatever the flow.
 
-1. Start: the SessionStart hook prints `STATE.md`, the plan, the ledger and
-   `icon status`. Read them. Uncommitted work from an earlier session is
+1. Start: the SessionStart hook prints `STATE.md`, the plan, the ledger,
+   `icon status`, and, when `solve.json` `github.issues` is set, the
+   issue(s) to work on: that issue is the task and its checklist the
+   definition of done. Read them. Uncommitted work from an earlier session is
    committed or explained first (`git`, `lab-record`).
 2. Work one `plan.md` task at a time; every claim cites a run id or a ledger
    id (`lab-record`, `writing-style` for every line another agent will read).
