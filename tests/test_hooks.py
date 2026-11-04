@@ -1,7 +1,11 @@
 import json
 import os
+import shutil
+import subprocess
+import sys
 import time
 import unittest
+from unittest import mock
 
 from harness import gitutil, guard, hooks, labrecord, session, stats
 from tests import support
@@ -27,7 +31,13 @@ class HookTest(unittest.TestCase):
         ]) + '\n')
 
     def tearDown(self):
-        support.remove(self.root)
+        # A handler that raised was swallowed by handle(): fail the test.
+        errors = self.root / '.harness' / 'hook-errors.log'
+        try:
+            self.assertFalse(errors.exists(), errors.exists()
+                             and errors.read_text())
+        finally:
+            support.remove(self.root)
 
     def start(self):
         return hooks.handle({'hook_event_name': 'SessionStart',
@@ -298,3 +308,104 @@ class TranscriptTailTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HookFailureTest(unittest.TestCase):
+    """A hook that crashes must not wave tool calls through."""
+
+    def setUp(self):
+        self.root = support.make_root()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def pre_tool_use(self, tool, tool_input):
+        return hooks.handle({'hook_event_name': 'PreToolUse',
+                             'session_id': 's1', 'tool_name': tool,
+                             'tool_input': tool_input}, self.root)
+
+    def broken(self):
+        return mock.patch.object(hooks.guard, 'check_write',
+                                 side_effect=NameError('boom')), \
+            mock.patch.object(hooks.guard, 'check_command',
+                              side_effect=NameError('boom'))
+
+    def test_crashing_pre_tool_use_denies(self):
+        write_patch, command_patch = self.broken()
+        with write_patch, command_patch:
+            code, _, err = self.pre_tool_use(
+                'Write', {'file_path': str(self.root / 'tools' / 'x.py'),
+                          'content': 'x'})
+            self.assertEqual(code, 2)
+            self.assertIn('hook failed', err)
+            self.assertIn('boom', err)
+            code, _, _ = self.pre_tool_use('Bash', {'command': 'ls'})
+            self.assertEqual(code, 2)
+        log = (self.root / '.harness' / 'hook-errors.log').read_text()
+        self.assertIn('PreToolUse', log)
+
+    def test_crashing_hook_still_lets_the_lab_record_be_written(self):
+        write_patch, command_patch = self.broken()
+        with write_patch, command_patch:
+            code, _, _ = self.pre_tool_use('Edit', {
+                'file_path': str(self.root / 'lab_record' / 'STATE.md')})
+            self.assertEqual(code, 0)
+            for evidence in ('lab_record/runs.csv', 'lab_record/verify/l.jsonl',
+                             'lab_record/../tools/x.py'):
+                with self.subTest(path=evidence):
+                    code, _, _ = self.pre_tool_use('Write', {
+                        'file_path': str(self.root / evidence)})
+                    self.assertEqual(code, 2)
+
+    def test_other_events_stay_fail_open(self):
+        with mock.patch.object(hooks.session, 'heartbeat',
+                               side_effect=NameError('boom')):
+            code, _, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
+                                       'prompt': 'x'}, self.root)
+        self.assertEqual(code, 0)
+
+    def test_prompt_reports_new_hook_errors_once(self):
+        write_patch, command_patch = self.broken()
+        with write_patch, command_patch:
+            self.pre_tool_use('Bash', {'command': 'ls'})
+        _, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
+                                  'prompt': 'x'}, self.root)
+        self.assertIn('hook error', out)
+        self.assertIn('boom', out)
+        _, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
+                                  'prompt': 'x'}, self.root)
+        self.assertNotIn('hook error', out)
+
+
+class HookEntryPointTest(unittest.TestCase):
+    """tools/bin/harness hook denies PreToolUse even when the harness
+    package cannot be imported (exit 1 would let Claude Code proceed)."""
+
+    def setUp(self):
+        self.root = support.bare_root()
+        (self.root / 'tools' / 'bin').mkdir(parents=True)
+        shutil.copy(support.REPO / 'tools' / 'bin' / 'harness',
+                    self.root / 'tools' / 'bin' / 'harness')
+        package = self.root / 'tools' / 'harness'
+        package.mkdir()
+        (package / '__init__.py').write_text('')
+        (package / 'cli.py').write_text('def main(:\n')  # a syntax error
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def run_hook(self, event):
+        return subprocess.run(
+            [sys.executable, str(self.root / 'tools' / 'bin' / 'harness'),
+             'hook'], input=json.dumps({'hook_event_name': event,
+                                        'tool_name': 'Bash',
+                                        'tool_input': {'command': 'ls'}}),
+            capture_output=True, text=True)
+
+    def test_broken_package_denies_pre_tool_use(self):
+        proc = self.run_hook('PreToolUse')
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('cannot be imported', proc.stderr)
+
+    def test_broken_package_does_not_block_other_events(self):
+        self.assertEqual(self.run_hook('Stop').returncode, 0)
