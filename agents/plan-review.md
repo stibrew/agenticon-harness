@@ -46,6 +46,13 @@ question needs.
 or one tool change with its test. Specific names, not "implementation".
 Roughly five checkbox items per task.
 
+**Skills (important)**: a task that touches Fortran, C++, GPU directives,
+MPI, Kokkos or performance names the skills it needs from the `AGENTS.md`
+Skills table (`hpc`, `node-performance`, `cache-optimization`, `mpi`,
+`modern-cpp`, `fortran`, `openacc`, `kokkos`, `openmp`), and its approach
+does not contradict them (for example, a speed-up task without a baseline
+run and a model, or a port task that changes layout before it is verified).
+
 **Conventions (important)**: matches `AGENTS.md`, the `git` and
 `code-style` skills, and the ICON tree's own conventions.
 
