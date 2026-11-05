@@ -9,7 +9,7 @@ that loosened it; only a canonical pass is evidence.
 import shutil
 from pathlib import Path
 
-from harness import HarnessError, machine, registry, util
+from harness import HarnessError, machine, registry, timers, util
 from verification import (compare, integrity, ledger, logcheck, namelist,
                           physics, tolerance)
 
@@ -165,9 +165,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
           '; '.join(summary.get('abort_lines') or []) or 'none')
     check('no NaN', not summary.get('nan_lines'),
           '; '.join(summary.get('nan_lines') or []) or 'none')
-    check('timer report', summary.get('timer_total_s') is not None,
-          f"total={summary.get('timer_total_s')} "
-          f"integrate_nh={summary.get('timer_integrate_nh_s')}")
+    _timer_check(check, summary, run_dir)
     build = job.get('build') or {}
     check('source clean', job.get('source_dirty') == 'no',
           f"commit {job.get('git_commit')} dirty={job.get('source_dirty')}"
@@ -240,7 +238,8 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
                         ref_label)
         _output_check(check, result, ref_files, run_files, ref_label, tol,
                       variables)
-    _physics_check(solve, check, run_files, ref_files if compared else None)
+    _physics_check(solve, check, job.get('exp_id', ''), run_files,
+                   ref_files if compared else None)
     result['passed'] = all(ok is not False for _, ok, _ in checks)
     # A check that could not be made is not evidence: a pass with a warning
     # on any parity check is recorded, but not canonical.
@@ -393,15 +392,35 @@ def _namelist_check(solve, check, ref_dir, ref_replace, run_dir,
     check(name, not differences, detail)
 
 
-def _physics_check(solve, check, run_files, ref_files):
+def _timer_check(check, summary, run_dir):
+    """A timer report must be in the log; 'total' is needed only for SDPD.
+
+    The ocean testbed (run_nml test_mode) prints its timers but has no time
+    loop and so no 'total' timer: the report proves the run reached the end,
+    and the SDPD comparisons then warn as not comparable.
+    """
+    total = summary.get('timer_total_s')
+    if total is not None:
+        check('timer report', True, f"total={total} "
+              f"integrate_nh={summary.get('timer_integrate_nh_s')}")
+        return
+    log = Path(run_dir) / 'run.log'
+    reports = timers.parse_reports(log.read_text(errors='replace')) \
+        if log.is_file() else []
+    check('timer report', bool(reports),
+          f"{len(reports)} report(s) without a 'total' timer (no time loop); "
+          'SDPD not computed' if reports else 'no timer report in run.log')
+
+
+def _physics_check(solve, check, exp_id, run_files, ref_files):
     try:
-        spec = physics.spec_from(solve.verify.get('physics'))
+        spec = physics.spec_from(solve.verify.get('physics'), exp_id)
     except ValueError as e:
         check('physics', False, str(e))
         return
     if not spec:
-        check('physics', None, 'no physics invariants configured (solve.json '
-              'verify.physics, e.g. "ocean")')
+        check('physics', None, f'no physics invariants configured for '
+              f'{exp_id} (solve.json verify.physics, e.g. "ocean")')
         return
     if not run_files:
         check('physics', False, 'run has no output files')

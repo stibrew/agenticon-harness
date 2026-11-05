@@ -12,12 +12,18 @@ A spec is a list of rules, from solve.json `verify.physics`:
   {"var": "total_salt", "max-rel-drift": 1e-10}     |last - first| / |first|
   {"var": "volume", "match-ref-drift": 1e-12}       |drift_run - drift_ref|
 
-or the string "ocean" for OCEAN_DEFAULT. Rules apply to every file holding the
+or the string "ocean" for OCEAN_DEFAULT. Either applies to every experiment.
+A mapping {EXP_ID fnmatch pattern: preset or list} chooses per experiment
+(first matching pattern wins): a divergence testbed has no tracers and a
+shallow-water run no salinity, so the ocean preset cannot hold for them.
+An experiment no pattern matches has no rules. Rules apply to every file holding the
 variable; drift is taken along the first axis (time), files concatenated in
 path order, of the variable's sum over all other axes. A rule whose variable is in
 no output file fails: a spec that silently checks nothing is the hole this
 module exists to close.
 """
+import fnmatch
+
 from verification import compare
 
 # ICON ocean names (src/ocean/dynamics/mo_ocean_state.f90, sea_ice). Bounds
@@ -37,8 +43,17 @@ OCEAN_DEFAULT = (
 PRESETS = {'ocean': OCEAN_DEFAULT}
 
 
-def spec_from(value):
-    """A list of rules from a solve.json value: a preset name or a list."""
+def spec_from(value, exp_id=''):
+    """A list of rules from a solve.json value for experiment exp_id.
+
+    value is a preset name, a list of rules, or a mapping of EXP_ID patterns
+    to either.
+    """
+    if isinstance(value, dict):
+        for pattern, rules in value.items():
+            if fnmatch.fnmatchcase(exp_id or '', pattern):
+                return spec_from(rules)
+        return []
     if not value:
         return []
     if isinstance(value, str):

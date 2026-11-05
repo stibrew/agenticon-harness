@@ -185,6 +185,19 @@ class PhysicsTest(unittest.TestCase):
         [(_, ok, _)] = physics.check(ref, spec, ref)
         self.assertTrue(ok)
 
+    def test_spec_by_experiment(self):
+        value = {'oce_omip_*': 'ocean', 'oce_swm_*': [{'var': 'to'}],
+                 'oce_div_*': []}
+        self.assertEqual(physics.spec_from(value, 'oce_omip_10d'),
+                         physics.spec_from('ocean'))
+        self.assertEqual(physics.spec_from(value, 'oce_swm_williamson2'),
+                         [{'var': 'to'}])
+        self.assertEqual(physics.spec_from(value, 'oce_div_torus'), [])
+        self.assertEqual(physics.spec_from(value, 'cpl'), [])
+        # A preset or a list applies to every experiment, as before.
+        self.assertEqual(physics.spec_from('ocean', 'oce_div_torus'),
+                         physics.spec_from('ocean'))
+
 
 @unittest.skipIf(np is None, 'numpy/netCDF4 not installed')
 class ToleranceTest(unittest.TestCase):
@@ -246,7 +259,7 @@ class RunVerifyTest(unittest.TestCase):
         self.solve = Solve.load(self.root)
 
     def make_run(self, run_id, env='baseline', to=None, nml=NML,
-                 dirty='no'):
+                 dirty='no', log='', **summary):
         exp_root = self.root / 'exps' / run_id / 'cpl'
         out = write_nc(exp_root / 'outdata' / 'cpl_oce.nc', to=to)
         run_dir = self.root / 'lab_record' / 'runs' / run_id
@@ -266,7 +279,8 @@ class RunVerifyTest(unittest.TestCase):
             'foreign_cpu_cores': 0.1, 'load_max': 0.1, 'gpu_peak_pct': 0,
             'output': str(out), 'outputs': {'outdata/cpl_oce.nc': str(out)},
             'output_manifest': integrity.manifest(
-                {'outdata/cpl_oce.nc': str(out)})})
+                {'outdata/cpl_oce.nc': str(out)}), **summary})
+        (run_dir / 'run.log').write_text(log)
         return run_id
 
     def checks(self, result):
@@ -358,6 +372,34 @@ class RunVerifyTest(unittest.TestCase):
         result = runcheck.verify(self.solve, 'c1', baseline=True, atol=1e3)
         self.assertFalse(self.checks(result)['physics to bounds'])
         self.assertFalse(result['passed'])
+
+    def test_physics_rules_chosen_by_experiment(self):
+        self.write_solve(physics={'cpl': [{'var': 'so', 'min': 0.0}]})
+        self.make_run('f1')
+        checks = self.checks(runcheck.verify(self.solve, 'f1'))
+        self.assertFalse(checks['physics so'])  # cpl's rule, so not written
+        self.write_solve(physics={'oce_*': 'ocean'})
+        checks = self.checks(runcheck.verify(self.solve, 'f1'))
+        self.assertIsNone(checks['physics'])  # no rule for cpl: a warning
+        self.assertNotIn('physics so', checks)
+
+    def test_timer_report_without_total(self):
+        # The ocean testbed (test_mode) prints a timer report but has no
+        # time loop, hence no 'total' timer and no SDPD.
+        report = (
+            'Timer report, ranks 0-7\n'
+            'name  # calls  t_min  min rank  t_avg  t_max  max rank  '
+            'total min (s)  total min rank  total max (s)  total max rank  '
+            'total avg (s)  # PEs\n'
+            'model_init  8  1.5394s  [3]  1.5395s  1.5395s  [7]  1.539  [3]  '
+            '1.540  [7]  1.539  8\n')
+        self.make_run('f1', log=report, timer_total_s=None, sdpd_total=None,
+                      sdpd_integrate=None)
+        result = runcheck.verify(self.solve, 'f1')
+        self.assertTrue(self.checks(result)['timer report'])
+        self.make_run('f2', log='no report here\n', timer_total_s=None)
+        result = runcheck.verify(self.solve, 'f2')
+        self.assertFalse(self.checks(result)['timer report'])
 
     def test_outputs_replaced_after_registration_fail(self):
         # Copying the reference over the run's output gives a bit-identical
