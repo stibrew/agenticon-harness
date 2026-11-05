@@ -7,6 +7,7 @@ _DHMS = re.compile(
 _MS = re.compile(r'^(\d+(?:\.\d+)?)ms$')
 _CLOCK = re.compile(r'^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$')
 _NUM = re.compile(r'^\d+(?:\.\d+)?$')
+_STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?: ?')
 
 
 def parse_time(token):
@@ -30,25 +31,38 @@ def parse_time(token):
 
 
 def parse_reports(text):
-    """One {timer name: total seconds} per 'Timer report' block in text."""
-    reports, current = [], None
+    """One {timer name: total seconds} per 'Timer report' block in text.
+
+    Since ICON cfff867f1d (2026-08) the mkexp run template prefixes every
+    log line with a timestamp, and a report over several ranks ends in a
+    '# PEs' column after the total.
+    """
+    reports, current, pes_column = [], None, False
     for line in text.splitlines():
+        line = _STAMP.sub('', line)
         if 'Timer report' in line:
-            current = {}
+            current, pes_column = {}, False
             reports.append(current)
             continue
         if current is None:
             continue
         tokens = line.split()
+        if tokens[:1] == ['name']:
+            pes_column = '# PEs' in line
+            continue
         while tokens and tokens[0] == 'L':
             tokens.pop(0)
-        if len(tokens) < 3 or not tokens[1].isdigit():
+        if pes_column:
+            tokens = tokens[:-1]
+        # Names may contain blanks ('triv-t init'); the call count ends them.
+        calls = next((i for i, t in enumerate(tokens) if t.isdigit()), None)
+        if not calls or len(tokens) < calls + 2:
             continue
         try:
             total = parse_time(tokens[-1])
         except ValueError:
             continue
-        current.setdefault(tokens[0], total)
+        current.setdefault(' '.join(tokens[:calls]), total)
     return [r for r in reports if r]
 
 

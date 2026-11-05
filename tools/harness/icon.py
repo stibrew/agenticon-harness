@@ -331,8 +331,13 @@ def build_stamp(env_dir, kind):
 
 # --- experiment ------------------------------------------------------------
 
-def resolve_config(solve, config=None):
-    """A config name or path -> the mkexp config file."""
+def resolve_config(solve, config=None, layout='processes'):
+    """A config name or path -> the mkexp config file.
+
+    A name is looked up in the directory of the checkout's run layout first
+    (mkexp.layout_dir), so cpl_r2b4_gb10 means the legacy config for an ICON
+    older than cfff867f1d.
+    """
     name = config or solve.icon_experiment
     if not name:
         raise HarnessError('no experiment given and solve.json '
@@ -341,7 +346,8 @@ def resolve_config(solve, config=None):
     if path.is_file():
         return path.resolve()
     src = solve.icon_source_dir
-    candidates = [GB10_DIR / f'{name}.config', GB10_DIR / name]
+    candidates = [d / n for d in (mkexp.layout_dir(GB10_DIR, layout), GB10_DIR)
+                  for n in (f'{name}.config', name)]
     if src:
         candidates += [src / 'config' / 'docker' / 'gb10' / f'{name}.config']
     for candidate in candidates:
@@ -356,7 +362,6 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
     """Runs mkexp for the config against this build; returns (exp_id, scripts)."""
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
-    cfg_path = resolve_config(solve, config)
     build_dir = mkexp.find_build(env_dir, build)
     if build_dir is None:
         raise HarnessError(f'no {build} build under {env_dir}/build_dir; '
@@ -365,13 +370,16 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
     if not setup.is_file():
         raise HarnessError(f'{setup} missing; that build was never configured')
     setup_src = Path(mkexp.setup_value(setup, 'abs_top_srcdir') or src)
+    layout = mkexp.run_layout(setup_src)
+    cfg_path = resolve_config(solve, config, layout)
     mkexp_bin = setup_src / 'utils' / 'mkexp' / 'mkexp'
     if not os.access(mkexp_bin, os.X_OK):
         raise HarnessError(f'{mkexp_bin} missing: the ICON tree needs '
                            '`git submodule update --init utils/mkexp`')
     overlay = env_dir / 'harness'
     cfg = mkexp.prepare_config(cfg_path, env_dir, overlay)
-    mkexp.prepare_environment(GB10_DIR, overlay, GB10_DIR / 'mpmd-launch.sh')
+    mkexp.prepare_environment(mkexp.layout_dir(GB10_DIR, layout), overlay,
+                              env_dir)
     ov = mkexp.parse_overrides(overrides)
     exp = mkexp.exp_id(cfg, ov)
     default_env = (src / 'experiments').resolve()
@@ -392,7 +400,7 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
                                   src / 'experiments' / exp])
     values = {**mkexp.top_level_values(cfg), **ov,
               'scripts_dir': str(scripts) if scripts else '',
-              'config': str(cfg), 'build_kind': build,
+              'config': str(cfg), 'build_kind': build, 'layout': layout,
               'generated': util.utc_now()}
     util.write_json(overlay / f'{exp}.values.json', values)
     if scripts is None:

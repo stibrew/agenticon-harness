@@ -20,6 +20,22 @@ SAMPLE = """
  L L nh_solve                  270   0.05s      0.10s      1.0s       27.1s
 """
 
+# icon-2026.10's run template (ICON cfff867f1d) prefixes every line with a
+# timestamp, and a report over several ranks ends in a '# PEs' column.
+# Excerpt of run cpl_r2b4_gb10_ompi-20261104T213955Z, columns trimmed.
+STAMPED = """
+2026-11-04T21:48:50.188:  Timer report, ranks 1-16
+2026-11-04T21:48:50.190:  name                              # calls   t_min          min rank   t_avg          t_max          max rank   total min (s)   total min rank   total max (s)   total max rank   total avg (s)   # PEs
+2026-11-04T21:48:50.190:  total                             16              01m27s   [8]              01m27s         01m27s   [0]              87.473    [8]                    87.479    [0]                    87.476    16
+2026-11-04T21:48:50.190:   L solve_ab                       240           0.01078s   [1]            0.03675s       0.14022s   [13]              0.504     [1]                     0.504    [1]                     0.504    16
+2026-11-04T21:48:50.190:      L triv-t init                 16            0.00004s   [11]           0.00404s       0.00897s   [13]              0.000     [1]                     0.000    [1]                     0.000    16
+2026-11-04T21:48:51.259:  Timer report
+2026-11-04T21:48:51.263:  name                                    # calls   t_min          t_avg          t_max          total min (s)   total max (s)   total avg (s)
+2026-11-04T21:48:51.263:  total                                   1               01m27s         01m27s         01m27s         87.857          87.857          87.857
+2026-11-04T21:48:51.263:   L integrate_nh                         270           0.23737s       0.31484s        3.6635s         85.006          85.006          85.006
+2026-11-04T21:48:51.263:      L nh_solve                          1350          0.01271s       0.01363s       0.03838s         18.394          18.394          18.394
+"""
+
 
 class ParseTimeTest(unittest.TestCase):
 
@@ -46,6 +62,17 @@ class ReportTest(unittest.TestCase):
         metrics = timers.atmosphere_metrics(SAMPLE)
         self.assertEqual(metrics['timer_total_s'], 70)
         self.assertEqual(metrics['timer_integrate_nh_s'], 48.5)
+
+    def test_timestamped_multi_rank_reports(self):
+        reports = timers.parse_reports(STAMPED)
+        self.assertEqual(len(reports), 2)
+        self.assertEqual(reports[0]['total'], 87.476)
+        self.assertEqual(reports[0]['solve_ab'], 0.504)
+        self.assertEqual(reports[0]['triv-t init'], 0.0)
+        self.assertEqual(reports[1]['nh_solve'], 18.394)
+        metrics = timers.atmosphere_metrics(STAMPED)
+        self.assertEqual(metrics['timer_total_s'], 87.857)
+        self.assertEqual(metrics['timer_integrate_nh_s'], 85.006)
 
     def test_no_report(self):
         metrics = timers.atmosphere_metrics('nothing here')

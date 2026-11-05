@@ -3,7 +3,9 @@ import re
 
 FINISHED = [re.compile(p) for p in (
     r'Script run successfully', r'\bicon finished\b', r'\bICON finished\b',
-    r'run_start.*:\s*OK\b')]
+    r'run_start.*:\s*OK\b',
+    # The run template rewritten in ICON cfff867f1d (icon-2026.10).
+    r'Experiment finished successfully', r'\bfinish\.status:\s*OK\b')]
 ABORT = [re.compile(p) for p in (
     r'MPI_ABORT', r'\bABORT\b', r'Segmentation fault', r'signal 11',
     r'\bFATAL\b', r'finish_mpi', r'Error termination',
