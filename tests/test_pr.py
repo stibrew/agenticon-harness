@@ -160,6 +160,22 @@ class PullRequestTest(unittest.TestCase):
         self.github.issue_state = 'closed'
         self.assertEqual(pr.status(self.root)['status'], 'merged-not-closing')
 
+    def test_a_follow_up_pr_on_the_branch_keeps_the_closing_one(self):
+        # stibrew/icon_ocean_port: PR 9 closed issue 6, then PR 10 from the
+        # same branch moved the files; status looked at 10 only.
+        self.finish_dod()
+        branch = pr.prepare(self.root)['branch']
+        self.github.pulls.extend([
+            {'head': f'stibrew:{branch}', 'number': 41, 'state': 'closed',
+             'merged_at': '2026-11-05T10:00:00Z', 'html_url': 'u41',
+             'body': f'Closes {REPO}#12'},
+            {'head': f'stibrew:{branch}', 'number': 42, 'state': 'closed',
+             'merged_at': '2026-11-05T11:00:00Z', 'html_url': 'u42',
+             'body': 'Move the reports under the milestone folder'}])
+        self.github.issue_state = 'closed'
+        result = pr.status(self.root)
+        self.assertEqual((result['status'], result['number']), ('done', 41))
+
     def test_task_complete_waits_for_the_merge(self):
         self.finish_dod()
         with self.assertRaisesRegex(HarnessError, 'harness pr prepare'):
