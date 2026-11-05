@@ -7,6 +7,7 @@ _DHMS = re.compile(
 _MS = re.compile(r'^(\d+(?:\.\d+)?)ms$')
 _CLOCK = re.compile(r'^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$')
 _NUM = re.compile(r'^\d+(?:\.\d+)?$')
+_PE = re.compile(r'Timer report of PE (\d+)')
 _STAMP = re.compile(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?: ?')
 
 
@@ -35,21 +36,31 @@ def parse_reports(text):
 
     Since ICON cfff867f1d (2026-08) the mkexp run template prefixes every
     log line with a timestamp, and a report over several ranks ends in a
-    '# PEs' column after the total.
+    '# PEs' column after the total. With run_nml profiling_output = 2 every
+    PE prints its own 'Timer report of PE n', in no fixed order, with a
+    leading thread column ('th'); only PE 0's is kept, so the result does
+    not depend on the order the PEs wrote in.
     """
-    reports, current, pes_column = [], None, False
+    reports, current, pes_column, thread_column = [], None, False, False
     for line in text.splitlines():
         line = _STAMP.sub('', line)
         if 'Timer report' in line:
-            current, pes_column = {}, False
+            pe = _PE.search(line)
+            if pe and pe.group(1) != '0':
+                current = None
+                continue
+            current, pes_column, thread_column = {}, False, False
             reports.append(current)
             continue
         if current is None:
             continue
         tokens = line.split()
-        if tokens[:1] == ['name']:
+        if tokens[:1] == ['name'] or tokens[:2] == ['th', 'name']:
             pes_column = '# PEs' in line
+            thread_column = tokens[0] == 'th'
             continue
+        if thread_column and tokens:
+            tokens.pop(0)
         while tokens and tokens[0] == 'L':
             tokens.pop(0)
         if pes_column:
