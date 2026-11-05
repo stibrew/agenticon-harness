@@ -47,6 +47,9 @@ SOLVE_TEMPLATE = {
 VERSION_FILE = 'VERSION'
 KINDS = ('fix', 'addition', 'removal')
 # solve.json fields that describe the task; paths and defaults are kept.
+# Lab-record entries of the last task that init --force removes besides the
+# registries and directories it recreates.
+ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality')
 TASK_FIELDS = ('entry-url', 'name', 'goal', 'background', 'description',
                'hints', 'references', 'definition-of-done')
 _TASK_HEADING = re.compile(r'^### Task (\d+):', re.M)
@@ -395,6 +398,12 @@ def init(root, force=False):
                 shutil.rmtree(child)
             else:
                 child.unlink()
+    for name in ISSUE_RECORDS:
+        path = lab / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
     (lab / 'runs.csv').unlink(missing_ok=True)
     registry.ensure_header(lab / 'runs.csv', registry.RUN_COLUMNS)
     (lab / 'builds.csv').unlink(missing_ok=True)
@@ -408,6 +417,14 @@ def init(root, force=False):
     for keep in (OUTPUT_DIR, TMP_DIR, BASELINE_DIR):
         directory = root / keep
         directory.mkdir(parents=True, exist_ok=True)
+        if keep != BASELINE_DIR:
+            # Deliverables and scratch belong to the last task; baselines
+            # are references for the next one and stay.
+            for child in directory.iterdir():
+                if child.is_dir() and not child.is_symlink():
+                    shutil.rmtree(child)
+                elif child.name != '.gitkeep':
+                    child.unlink()
         (directory / '.gitkeep').touch()
     if gitutil.is_repo(root):
         head = gitutil.head(root)
@@ -432,6 +449,11 @@ def blank_solve(path):
     scope['write'], scope['read-only'] = [], []
     scope['budget'] = {k: None for k in scope.get('budget', {})} or {
         'sessions': None, 'gpu-hours': None}
+    if isinstance(data.get('github'), dict):
+        # The repository outlives the task; issues, milestone, board and PR
+        # rules were the last task's.
+        data['github'] = {k: v for k, v in data['github'].items()
+                          if k == 'repo'}
     output = data.setdefault('output', {})
     if isinstance(output, dict):
         output.setdefault('target-repo', '')

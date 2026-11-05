@@ -183,12 +183,6 @@ def prepare(root, transport=None):
     return {**record, 'body_file': str(body_file)}
 
 
-def _closes(pull, repo, numbers):
-    """True when the PR body closes every issue in numbers."""
-    return all(re.search(CLOSING + rf'(?:{re.escape(repo)})?#{n}\b',
-                         pull.get('body') or '', re.I) for n in numbers)
-
-
 def status(root, transport=None):
     """Asks GitHub where the prepared PR stands; updates and returns the
     record. Status: prepared (no PR yet), open, closed-unmerged,
@@ -207,16 +201,14 @@ def status(root, transport=None):
                              '&per_page=20')
         state = 'prepared'
         if pulls:
-            # A follow-up PR from the same branch (a file move after the
-            # merge) must not hide the merged PR that closed the issue.
-            closing = [p for p in pulls if p.get('merged_at')
-                       and _closes(p, repo, record['issues'])]
-            pull = max(closing or pulls, key=lambda p: p['number'])
+            pull = max(pulls, key=lambda p: p['number'])
             record.update(number=pull['number'], url=pull.get('html_url', ''))
             if not pull.get('merged_at'):
                 state = 'open' if pull.get('state') == 'open' else \
                     'closed-unmerged'
-            elif not _closes(pull, repo, record['issues']):
+            elif not all(re.search(CLOSING + rf'(?:{re.escape(repo)})?#{n}\b',
+                                   pull.get('body') or '', re.I)
+                         for n in record['issues']):
                 state = 'merged-not-closing'
             else:
                 record['merged_at'] = pull['merged_at']
