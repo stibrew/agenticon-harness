@@ -191,7 +191,11 @@ itself when it has a `dod-evidence` block or no checklist); with a
 SessionStart hook and `tools/bin/harness dod sync` read GitHub into
 `lab_record/dod-source.json`, which only the CLI writes. A box ticked on
 GitHub does not tick `dod.md`; ledger evidence does. The harness reads
-GitHub and never writes to it: closing issues is the human's call.
+GitHub and writes to it only to reply to review comments on a pull
+request it prepared: a threaded reply to an existing review comment, or
+one reply to a review. Nothing else: no new review threads, no edits or
+deletions, no reviews, approvals or merges, no issue or PR state, title,
+body or label changes. Closing issues is the human's call.
 `harness session end --task-complete` re-reads GitHub, and refuses while any
 box is unticked, GitHub cannot be read, or a ticked item cites a ledger id
 that is not a canonical pass (`- [x] item (evidence: V-...)`; with
