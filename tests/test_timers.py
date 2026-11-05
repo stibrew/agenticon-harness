@@ -74,6 +74,29 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(metrics['timer_total_s'], 87.857)
         self.assertEqual(metrics['timer_integrate_nh_s'], 85.006)
 
+    def test_per_pe_reports_use_pe0(self):
+        # run_nml profiling_output = 2 (the Williamson shallow-water type):
+        # one block per PE, in no fixed order, each row led by a thread
+        # column and closed by a plain total.
+        per_pe = """
+2026-11-05T08:03:21.752:  Timer report of PE 1
+2026-11-05T08:03:21.752:  th name                        # calls       t_min   t_average       t_max           t_total
+2026-11-05T08:03:21.752:  ----------------------------------------------------------------------------------------------------
+2026-11-05T08:03:21.752:  00 total                             1    0.11602s    0.11602s    0.11602s    0.11602s       0.11602
+2026-11-05T08:03:21.752:  Timer report of PE 0
+2026-11-05T08:03:21.752:  th name                        # calls       t_min   t_average       t_max           t_total
+2026-11-05T08:03:21.752:  ----------------------------------------------------------------------------------------------------
+2026-11-05T08:03:21.752:  00 write_restart                     2    0.00000s    0.00001s    0.00002s    0.00002s       0.00002
+2026-11-05T08:03:21.752:  00  L write_restart_io               1    0.00000s    0.00000s    0.00000s    0.00000s       0.00000
+2026-11-05T08:03:21.752:  00 total                             1    0.11575s    0.11575s    0.11575s    0.11575s       0.11575
+"""
+        reports = timers.parse_reports(per_pe)
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]['total'], 0.11575)
+        self.assertEqual(reports[0]['write_restart_io'], 0.0)
+        self.assertEqual(timers.atmosphere_metrics(per_pe)['timer_total_s'],
+                         0.11575)
+
     def test_no_report(self):
         metrics = timers.atmosphere_metrics('nothing here')
         self.assertIsNone(metrics['timer_total_s'])
