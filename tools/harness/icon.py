@@ -396,8 +396,15 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
     sys.stderr.write(result.stderr)
     if result.returncode:
         raise HarnessError(f'mkexp failed with exit code {result.returncode}')
-    scripts = _find_scripts(exp, [env_dir / exp, env_dir / exp / exp,
-                                  src / 'experiments' / exp])
+    # mkexp wrote this generation under MODEL_ROOT (set above unless the env
+    # is ICON's own experiments/). Searching anywhere else could register an
+    # older run's scripts, and repeats or ensemble members of one EXP_ID kept
+    # apart by MODEL_ROOT would then overwrite each other's outputs.
+    if 'MODEL_ROOT' in ov:
+        roots = [Path(ov['MODEL_ROOT']) / exp, Path(ov['MODEL_ROOT'])]
+    else:
+        roots = [env_dir / exp, env_dir / exp / exp, src / 'experiments' / exp]
+    scripts = _find_scripts(exp, roots)
     values = {**mkexp.top_level_values(cfg), **ov,
               'scripts_dir': str(scripts) if scripts else '',
               'config': str(cfg), 'build_kind': build, 'layout': layout,
