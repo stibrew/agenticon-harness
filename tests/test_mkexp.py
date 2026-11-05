@@ -25,7 +25,11 @@ INITIAL_DATE = 2014-01-20
         exec = $SRC_DIR/experiments/build_dir/icon_gpu_nvhpc-25.9/bin/icon
       [[[[oce]]]]
         exec = $SRC_DIR/experiments/build_dir/icon_cpu_nvhpc-25.9/bin/icon
+    [[[processes]]]
+      [[[[ocean]]]]
+        command = $SRC_DIR/experiments/build_dir/icon_cpu_nvhpc-25.9/bin/icon
 """
+GB10 = support.REPO / 'tools' / 'build_and_run_icon' / 'gb10-hybrid'
 
 
 class ValuesTest(unittest.TestCase):
@@ -72,18 +76,49 @@ class ValuesTest(unittest.TestCase):
                       text)
         self.assertIn(f'exec = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon',
                       text)
+        self.assertIn(
+            f'command = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon', text)
         self.assertIn(f'venv = {env}/py_env', text)
         self.assertIn(f'python3 = {env}/py_env/bin/python', text)
         self.assertNotIn('$SRC_DIR/experiments', text)
 
-    def test_prepare_environment_points_at_launcher(self):
-        gb10 = support.REPO / 'tools' / 'build_and_run_icon' / 'gb10-hybrid'
-        out = mkexp.prepare_environment(gb10, self.root / 'overlay',
-                                        '/x/mpmd-launch.sh')
-        text = (out / 'gb10_hybrid.config').read_text()
-        self.assertIn('command = /x/mpmd-launch.sh', text)
-        self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
+    def _builds(self):
+        env = self.root / 'env'
+        for kind in ('gpu', 'cpu'):
+            (env / 'build_dir' / f'icon_{kind}_nvhpc-26.1' / 'bin').mkdir(
+                parents=True)
+        return env
 
+    def test_run_layout_follows_the_icon_template(self):
+        tmpl = self.root / 'icon' / 'run' / 'mkexp' / 'defaults'
+        tmpl.mkdir(parents=True)
+        (tmpl / 'DEFAULT.run.tmpl').write_text(
+            '#%  for process in JOB.processes.sections|d([]):\n')
+        self.assertEqual(mkexp.run_layout(self.root / 'icon'), 'processes')
+        (tmpl / 'DEFAULT.run.tmpl').write_text('#% if JOB.hybrid:\n')
+        self.assertEqual(mkexp.run_layout(self.root / 'icon'), 'hybrid')
+        self.assertEqual(mkexp.layout_dir(GB10, 'processes'), GB10)
+        self.assertEqual(mkexp.layout_dir(GB10, 'hybrid'), GB10 / 'legacy')
+
+    def test_prepare_environment_processes_layout(self):
+        env = self._builds()
+        out = mkexp.prepare_environment(GB10, self.root / 'overlay', env)
+        text = (out / 'gb10_hybrid.config').read_text()
+        self.assertIn(
+            f'command = {env}/build_dir/icon_gpu_nvhpc-26.1/bin/icon', text)
+        self.assertIn(
+            f'command = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon', text)
+        self.assertIn('use_mpmd = false', text)
+        self.assertNotIn('mpmd-launch', text)
+        self.assertFalse((out / 'run_gb10_hybrid.tmpl').exists())
+
+    def test_prepare_environment_legacy_points_at_launcher(self):
+        env = self._builds()
+        legacy = GB10 / 'legacy'
+        out = mkexp.prepare_environment(legacy, self.root / 'overlay', env)
+        text = (out / 'gb10_hybrid.config').read_text()
+        self.assertIn(f'command = {legacy / "mpmd-launch.sh"}', text)
+        self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
 
 if __name__ == '__main__':
     unittest.main()

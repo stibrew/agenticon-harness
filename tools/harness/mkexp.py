@@ -7,7 +7,9 @@ from pathlib import Path
 _ASSIGN = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$')
 _DURATION = re.compile(
     r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$')
-_EXEC = r'^(\s*exec\s*=\s*)\S*icon_{kind}_[^/\s]*/bin/icon\s*$'
+# `exec` in the legacy [[[hybrid]]] layout, `command` in [[[processes]]].
+_EXEC = (r'^(\s*(?:exec|command)\s*=\s*)\S*icon_{kind}_[^/\s]*/bin/icon'
+         r'\s*$')
 _MPI_COMMAND = re.compile(r'^(\s*command\s*=\s*)\S*mpmd-launch\.sh\s*$', re.M)
 
 
@@ -79,6 +81,35 @@ def find_build(env_dir, kind):
     return candidates[-1] if candidates else None
 
 
+def run_layout(icon_src):
+    """'processes' or 'hybrid': the process layout of the checkout's mkexp.
+
+    ICON cfff867f1d (2026-08-10, icon-2026.10) rewrote DEFAULT.run.tmpl: it
+    reads [jobs][run][[processes]] and ignores the [[hybrid]] section and
+    run_gb10_hybrid.tmpl the older template used.
+    """
+    tmpl = Path(icon_src) / 'run' / 'mkexp' / 'defaults' / 'DEFAULT.run.tmpl'
+    if tmpl.is_file() and 'JOB.processes' in tmpl.read_text(errors='replace'):
+        return 'processes'
+    return 'hybrid'
+
+
+def layout_dir(gb10_dir, layout):
+    """Where the environment and configs for a layout live."""
+    return Path(gb10_dir) / 'legacy' if layout == 'hybrid' else Path(gb10_dir)
+
+
+def _rewrite_builds(text, env_dir):
+    """Points every GPU/CPU executable path at the newest build in env_dir."""
+    for kind in ('gpu', 'cpu'):
+        build = find_build(env_dir, kind)
+        if build:
+            text = re.sub(_EXEC.format(kind=kind),
+                          lambda m, b=build: f'{m.group(1)}{b}/bin/icon',
+                          text, flags=re.M)
+    return text
+
+
 def prepare_config(src_config, env_dir, out_dir):
     """Copies the config with executable, venv and python paths for env_dir.
 
@@ -87,13 +118,7 @@ def prepare_config(src_config, env_dir, out_dir):
     version or build location still produces a runnable experiment.
     """
     env_dir = Path(env_dir)
-    text = Path(src_config).read_text()
-    for kind in ('gpu', 'cpu'):
-        build = find_build(env_dir, kind)
-        if build:
-            text = re.sub(_EXEC.format(kind=kind),
-                          lambda m, b=build: f'{m.group(1)}{b}/bin/icon',
-                          text, flags=re.M)
+    text = _rewrite_builds(Path(src_config).read_text(), env_dir)
     text = re.sub(r'^(\s*venv\s*=\s*).*$',
                   lambda m: f'{m.group(1)}{env_dir}/py_env', text, flags=re.M)
     text = re.sub(r'^(\s*python3\s*=\s*).*$',
@@ -106,18 +131,25 @@ def prepare_config(src_config, env_dir, out_dir):
     return out
 
 
-def prepare_environment(gb10_dir, out_dir, launcher):
-    """Copies the mkexp environment with [MPI] command pointing at launcher.
+def prepare_environment(src_dir, out_dir, env_dir):
+    """Copies src_dir's mkexp environment with paths for env_dir.
 
-    The shipped environment names $SRC_DIR/config/docker/gb10/mpmd-launch.sh,
-    which only exists on branches that carry the gb10 docker config; the
-    harness ships its own copy.
+    src_dir is layout_dir(): its environment names the builds under
+    $SRC_DIR/experiments, and the legacy one launches through
+    $SRC_DIR/config/docker/gb10/mpmd-launch.sh, which only exists on ICON
+    branches that carry the gb10 docker config; src_dir ships its own copy.
     """
-    src = Path(gb10_dir) / 'mkexp' / 'environments'
+    src = Path(src_dir) / 'mkexp' / 'environments'
     dst = Path(out_dir) / 'mkexp' / 'environments'
     dst.mkdir(parents=True, exist_ok=True)
-    text = (src / 'gb10_hybrid.config').read_text()
-    text = _MPI_COMMAND.sub(lambda m: f'{m.group(1)}{launcher}', text)
-    (dst / 'gb10_hybrid.config').write_text(text)
-    shutil.copy2(src / 'run_gb10_hybrid.tmpl', dst / 'run_gb10_hybrid.tmpl')
+    for stale in ('gb10_hybrid.config', 'run_gb10_hybrid.tmpl'):
+        (dst / stale).unlink(missing_ok=True)
+    launcher = Path(src_dir) / 'mpmd-launch.sh'
+    for path in src.iterdir():
+        if path.suffix != '.config':
+            shutil.copy2(path, dst / path.name)
+            continue
+        text = _rewrite_builds(path.read_text(), env_dir)
+        text = _MPI_COMMAND.sub(lambda m: f'{m.group(1)}{launcher}', text)
+        (dst / path.name).write_text(text)
     return dst

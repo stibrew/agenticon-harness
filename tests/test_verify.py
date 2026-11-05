@@ -30,6 +30,15 @@ class LogCheckTest(unittest.TestCase):
         self.assertFalse(result['aborted'])
         self.assertEqual(result['nan_lines'], [])
 
+    def test_new_run_template_completion(self):
+        # Tail of run omip_r2b4_gb10_n8-20261104T215404Z (ICON cfff867f1d).
+        result = logcheck.check_text(
+            '2026-11-04T21:57:46.014: finish.status: OK\n'
+            '2026-11-04T21:57:46.015: finish_oce.status: OK\n'
+            '2026-11-04T21:57:46.015: Experiment finished successfully\n')
+        self.assertTrue(result['finished_marker'])
+        self.assertFalse(result['aborted'])
+
     def test_bad(self):
         result = logcheck.check_text(BAD_LOG)
         self.assertFalse(result['finished_marker'])

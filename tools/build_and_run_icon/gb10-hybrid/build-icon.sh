@@ -198,11 +198,24 @@ step_source() {
 
     # gitlab.dkrz.de serves all of these anonymously over https; the ssh URLs
     # the relative paths resolve to need a key the container does not have.
+    # The list spans ICON versions: icon-2026.10 dropped externals/ppm, and a
+    # pathspec git does not know aborts the whole update. Skip those.
+    local declared wanted=() m
+    declared="$(git -C "${ICON_SRC_DIR}" config -f .gitmodules \
+        --get-regexp '^submodule\..*\.path$' | awk '{print $2}')"
+    for m in "${SUBMODULES[@]}"; do
+        if grep -qxF "${m}" <<< "${declared}"; then
+            wanted+=("${m}")
+        else
+            echo "== source: ${m} is not a submodule of this ICON version; skipped"
+        fi
+    done
+
     echo "== populating submodules (this clones ~2 GB the first time)"
     GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' \
     git -C "${ICON_SRC_DIR}" \
         -c url."https://gitlab.dkrz.de/".insteadOf='git@gitlab.dkrz.de:' \
-        submodule update --init --recursive "${SUBMODULES[@]}"
+        submodule update --init --recursive "${wanted[@]}"
 }
 
 step_gpu() {
