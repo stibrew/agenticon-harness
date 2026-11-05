@@ -114,6 +114,34 @@ class InitTest(unittest.TestCase):
                          gitutil.git(self.root, 'rev-parse', 'HEAD').strip())
         self.assertFalse((self.root / '.harness').exists())
 
+    def test_init_force_leaves_nothing_of_the_last_issue(self):
+        # icon_ocean_port#6: dod, PR record, ledger, deliverables and the
+        # issue number survived init and would greet the next task.
+        lab = self.root / 'lab_record'
+        registry.append(lab / 'runs.csv', {'run_id': 'r1'})
+        for rel in ('dod.md', 'dod-source.json', 'pr/pr.json',
+                    'verify/ledger.jsonl', 'quality/q1.json'):
+            (lab / rel).parent.mkdir(parents=True, exist_ok=True)
+            (lab / rel).write_text('old\n')
+        for rel in ('workspace/output/report.md', 'workspace/tmp/x/y.txt'):
+            (self.root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / rel).write_text('old\n')
+        solve = json.loads((self.root / 'solve.json').read_text())
+        solve['github'] = {'repo': 'o/r', 'issues': [6], 'milestone': 1,
+                           'pr': {'required': ['x']}}
+        solve['output'] = {'target-repo': './workspace/repo/r'}
+        (self.root / 'solve.json').write_text(json.dumps(solve))
+        maintenance.init(self.root, force=True)
+        for rel in ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality'):
+            self.assertFalse((lab / rel).exists(), rel)
+        for rel in ('workspace/output', 'workspace/tmp'):
+            self.assertEqual([p.name for p in (self.root / rel).iterdir()],
+                             ['.gitkeep'], rel)
+        solve = json.loads((self.root / 'solve.json').read_text())
+        # The repository stays; what belonged to the issue goes.
+        self.assertEqual(solve['github'], {'repo': 'o/r'})
+        self.assertEqual(solve['output']['target-repo'], './workspace/repo/r')
+
     def test_init_adds_no_remote(self):
         # The clone already has origin; init must not add another remote.
         before = gitutil.git(self.root, 'remote').split()
