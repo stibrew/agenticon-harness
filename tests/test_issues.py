@@ -276,3 +276,46 @@ class IssueTaskTest(unittest.TestCase):
         (self.root / 'solve.json').write_text(json.dumps(data))
         issues.sync(self.root, transport=self.fake)
         self.assertNotIn(f'{REPO}#15 Tracer advection', dod._items(self.root))
+
+
+class FakeCommentApi:
+    """POST /repos/<repo>/issues/<n>/comments at the HTTP boundary."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, method, url, body=None):
+        self.calls.append((method, urlparse(url).path, body))
+        return {'html_url': 'https://x/12#issuecomment-1'}, None
+
+
+class IssueCommentTest(unittest.TestCase):
+    """harness issue comment: the agent's one write to an issue."""
+
+    def setUp(self):
+        self.root = support.make_root()
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['github'] = {'repo': REPO, 'issues': [12, 15]}
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        self.api = FakeCommentApi()
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_comment_posts_the_body_and_returns_its_url(self):
+        url = issues.comment(self.root, 12, 'Ready to close.\n',
+                             transport=self.api)
+        self.assertEqual(url, 'https://x/12#issuecomment-1')
+        self.assertEqual(self.api.calls, [
+            ('POST', f'/repos/{REPO}/issues/12/comments',
+             {'body': 'Ready to close.'})])
+
+    def test_issue_outside_github_issues_is_refused(self):
+        with self.assertRaisesRegex(HarnessError, '#99'):
+            issues.comment(self.root, 99, 'x', transport=self.api)
+        self.assertEqual(self.api.calls, [])
+
+    def test_empty_body_is_refused(self):
+        with self.assertRaisesRegex(HarnessError, 'empty'):
+            issues.comment(self.root, 12, '  \n', transport=self.api)
+        self.assertEqual(self.api.calls, [])

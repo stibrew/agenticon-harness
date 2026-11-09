@@ -40,11 +40,13 @@ body gives it structured evidence (harness.dod requirements):
 
 `harness dod sync` writes lab_record/dod-source.json (evidence: only the CLI
 writes it, so an agent cannot drop an issue from the list). Closing the task
-re-reads GitHub and fails closed when it cannot. The harness never writes to
-GitHub: closing issues is the human's call.
+re-reads GitHub and fails closed when it cannot. The one write to an issue
+is a comment (`harness issue comment`) on an issue of the configured source:
+ruling requests, proposals for the human, results with ledger ids. State,
+title, body and labels stay the human's: closing issues is the human's call.
 
 Access: GH_TOKEN or GITHUB_TOKEN (a fine-grained token with read access to
-issues and projects); a public repository's milestone works without one, a
+issues and projects; write access to issues for comments); a public repository's milestone works without one, a
 project board never does.
 """
 import json
@@ -364,6 +366,32 @@ def snapshot_items(root):
                            'lab_record/dod-source.json is missing or from '
                            'another source: run `tools/bin/harness dod sync`')
     return data.get('items', [])
+
+
+def _source_numbers(root, github):
+    if github.get('issues'):
+        return set(github['issues'])
+    data = util.read_json(Path(root) / SNAPSHOT) or {}
+    return {i['number'] for i in data.get('issues', [])
+            if i.get('repo', github['repo']) == github['repo']}
+
+
+def comment(root, number, body, transport=None):
+    """Posts a comment on an issue of the GitHub source; returns its URL."""
+    github = source(Solve.load(root))
+    if github is None:
+        raise HarnessError('solve.json has no github block: no issue to '
+                           'comment on')
+    if number not in _source_numbers(root, github):
+        raise HarnessError(f"{github['repo']}#{number} is not an issue of "
+                           'solve.json github (or of its last sync)')
+    text = body.strip()
+    if not text:
+        raise HarnessError('the comment body is empty')
+    data, _ = (transport or http)(
+        'POST', f"{API}/repos/{github['repo']}/issues/{number}/comments",
+        {'body': text})
+    return data['html_url']
 
 
 def key(text):
