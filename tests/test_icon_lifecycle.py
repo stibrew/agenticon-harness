@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -326,6 +327,47 @@ class ExecuteRunTest(unittest.TestCase):
         rows = (self.root / 'lab_record' / 'runs.csv').read_text()
         self.assertIn('r1', rows)
 
+
+    def test_busy_lock_queues_then_fails_loudly(self):
+        # Feedback 0.8.0: a run started while another held the lock exited 0
+        # and never ran. It must queue, then fail with a recorded reason.
+        other = Lock(icon.lock(self.solve).path)
+        other.acquire('run:other', pid=os.getpid())
+        real_poll = icon.LOCK_POLL_S
+        icon.LOCK_POLL_S = 0.05
+        self.solve.data['run-gate']['lock-wait-s'] = 0.2
+        try:
+            rc = icon.execute_run(self.solve, self.run_dir)
+        finally:
+            icon.LOCK_POLL_S = real_poll
+            other.release()
+        self.assertEqual(rc, 1)
+        status = json.loads((self.run_dir / 'status.json').read_text())
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('machine lock held by run:other', status['error'])
+        rows = (self.root / 'lab_record' / 'runs.csv').read_text()
+        self.assertIn('r1', rows)
+        self.assertIn('did not start', rows)
+
+    def test_queued_run_starts_when_the_lock_frees(self):
+        other = Lock(icon.lock(self.solve).path)
+        other.acquire('run:other', pid=os.getpid())
+        real_poll, real_gate = icon.LOCK_POLL_S, icon._gate
+        real_run = icon._run_command
+        icon.LOCK_POLL_S = 0.05
+        icon._gate = lambda solve, job: {'gate': 'skipped'}
+        icon._run_command = self._no_command
+        timer = threading.Timer(0.2, other.release)
+        timer.start()
+        try:
+            rc = icon.execute_run(self.solve, self.run_dir)
+        finally:
+            timer.join()
+            icon.LOCK_POLL_S, icon._gate = real_poll, real_gate
+            icon._run_command = real_run
+        self.assertEqual(rc, 0)
+        summary = json.loads((self.run_dir / 'summary.json').read_text())
+        self.assertEqual(summary['status'], 'finished')
 
 if __name__ == '__main__':
     unittest.main()

@@ -57,12 +57,37 @@ def icon_build(argv):
     p.add_argument('--env', default='',
                    help='build into this series member instead of the '
                         'current one')
+    p.add_argument('--member', default='',
+                   help='build into a named member of the series (created '
+                        'if absent; outside the baseline, increment_buildN '
+                        'sequence, so never the current one): a capture or '
+                        'debug build next to the reference')
+    for name, what in (('fcflags', 'Fortran'), ('cflags', 'C'),
+                       ('cxxflags', 'C++')):
+        p.add_argument(f'--{name}', default='',
+                       help=f'{what} flags appended to the configure '
+                            "wrapper's (fixed for the member at its first "
+                            'build)')
+    p.add_argument('--configure-arg', dest='configure_args', action='append',
+                   default=[], help='extra configure argument (repeatable; '
+                                    'fixed for the member at its first build)')
     a = p.parse_args(argv)
     solve = Solve.load()
-    env_dir = solve.next_env_dir() if a.new else icon.env_dir_for(solve, a.env)
+    if sum(map(bool, (a.new, a.env, a.member))) > 1:
+        raise HarnessError('give one of --new, --env, --member')
+    if a.member:
+        env_dir = solve.member_env_dir(a.member)
+    elif a.new:
+        env_dir = solve.next_env_dir()
+    else:
+        env_dir = icon.env_dir_for(solve, a.env)
+    options = {'fcflags': a.fcflags, 'cflags': a.cflags,
+               'cxxflags': a.cxxflags, 'configure_args': a.configure_args}
     job_dir, job = icon.prepare_build(solve, a.step, a.jobs, a.unified_mem,
                                       a.gpu_target, a.skip_hiopy,
-                                      a.skip_source, env_dir)
+                                      a.skip_source, env_dir, options)
+    if job.get('options'):
+        print(f"[agenticon] member options: {job['options']}")
     print(f"[agenticon] build {job['id']}: {' '.join(job['cmd'])}")
     if a.detach:
         pid, status, started = icon.spawn(job_dir)
@@ -71,7 +96,7 @@ def icon_build(argv):
         if not started:
             print(f"[agenticon] the runner exited early; see "
                   f"{job_dir / 'runner.log'}")
-        return 0 if started and status.get('state') == 'running' else 1
+        return 0 if started and status.get('state') in ('running', 'queued') else 1
     rc = icon.execute_build(solve, job_dir)
     print(f"[agenticon] build {job['id']} {'finished' if rc == 0 else 'failed'}"
           f" (rc {rc}); log {job_dir / 'build.log'}")
@@ -123,7 +148,7 @@ def icon_run(argv):
     gate = p.add_mutually_exclusive_group()
     gate.add_argument('--gate', dest='gate', action='store_true', default=None,
                       help='wait for an idle machine before starting (default '
-                           'unless solve.json run-gate.enabled is false)')
+                           'only when solve.json run-gate.enabled is true)')
     gate.add_argument('--no-gate', dest='gate', action='store_false',
                       help='start at once; the run still records other load')
     a = p.parse_args(argv)
@@ -137,13 +162,20 @@ def icon_run(argv):
           f"{'on' if job['gate'] else 'off'})")
     if a.wait:
         rc = icon.execute_run(solve, run_dir)
+        if icon.job_status(run_dir).get('state') == 'failed' and \
+                not (run_dir / 'run.log').exists():
+            # Never started (lock timeout): nothing to verify, and a non-zero
+            # exit so a script driving runs does not take it for a result.
+            print(f"[agenticon] run {job['run_id']} did not start: "
+                  f"{icon.job_status(run_dir).get('error')}")
+            return rc or 1
         print(runcheck.format_result(runcheck.verify(solve, job['run_id'])))
         return rc
     pid, status, started = icon.spawn(run_dir)
     print(f"[agenticon] detached (pid {pid}) state={status.get('state')} "
           f"log={run_dir / 'run.log'}; poll with icon status, then "
           f"icon verify {job['run_id']}")
-    if not started or status.get('state') != 'running':
+    if not started or status.get('state') not in ('running', 'queued'):
         print(f"[agenticon] runner log: {run_dir / 'runner.log'}")
         return 1
     return 0
@@ -536,14 +568,19 @@ def harness_pr(argv):
                 'request: commit the session record on a branch in the '
                 'issue repo (the human pushes it), then follow it to merge.')
     sub = p.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('prepare', help='check the definition of done, emit the '
-                   'session artifact into output.target-repo, commit it on '
-                   'branch issue-<N>-<session>, write the PR body')
-    sub.add_parser('status', help='ask GitHub whether the PR is merged and '
-                   'closed the issue (the task is done only then)')
+    prep = sub.add_parser('prepare', help='check the definition of done, '
+                          'emit the session artifact into output.target-repo, '
+                          'commit it on branch issue-<N>-<session>, write the '
+                          'PR body')
+    st = sub.add_parser('status', help='ask GitHub whether the PR is merged '
+                        'and closed the issue (the task is done only then)')
+    for sp in (prep, st):
+        sp.add_argument('--issue', type=int, default=None,
+                        help='one issue of solve.json github.issues: only its '
+                             'checklist must hold, the PR closes only it')
     a = p.parse_args(argv)
     if a.cmd == 'prepare':
-        info = pr.prepare(ROOT)
+        info = pr.prepare(ROOT, issue=a.issue)
         print(f"[agenticon] committed {info['commit']} on branch "
               f"{info['branch']} in {info['target']}")
         print(f"[agenticon] PR title: {info['title']}")
@@ -551,7 +588,7 @@ def harness_pr(argv):
         print(f"[agenticon] the human pushes it: git -C {info['target']} "
               f"push -u origin {info['branch']} (also under Needs human)")
         return 0
-    record = pr.status(ROOT)
+    record = pr.status(ROOT, issue=a.issue)
     print(f"[agenticon] PR status: {record['status']}"
           + (f" ({record['url']})" if record.get('url') else
              f" (branch {record['branch']} not opened as a PR yet)"))

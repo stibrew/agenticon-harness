@@ -152,6 +152,24 @@ class SkillRouteTest(unittest.TestCase):
         self.assertEqual(skillroute.loaded(self.root, 's1', self.transcript),
                          {'kokkos', 'mpi'})
 
+    def test_subagent_activations_count(self):
+        # Feedback 0.8.0: a worker that activated its skills was still
+        # denied, because only the parent transcript was read.
+        sub = self.root / 'transcript' / 'subagents'
+        sub.mkdir(parents=True)
+        (sub / 'agent-w3.jsonl').write_text(
+            json.dumps(skill_use('modern-cpp')) + '\n')
+        (sub / 'agent-w4.jsonl').write_text(
+            json.dumps(skill_use('kokkos')) + '\n')
+        self.assertEqual(skillroute.loaded(self.root, 's1', self.transcript),
+                         {'modern-cpp', 'kokkos'})
+        self.assertEqual(skillroute.loaded(self.root, 's2', self.transcript,
+                                           'w3'), {'modern-cpp'})
+        with open(sub / 'agent-w3.jsonl', 'a') as f:
+            f.write(json.dumps(skill_use('mpi')) + '\n')
+        self.assertEqual(skillroute.loaded(self.root, 's2', self.transcript,
+                                           'w3'), {'modern-cpp', 'mpi'})
+
     def test_profiler_commands(self):
         code, _, err = self.bash('likwid-perfctr -C 0 -g L3 ./a.out')
         self.assertEqual(code, 2)

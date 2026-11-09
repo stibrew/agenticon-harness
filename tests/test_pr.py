@@ -25,6 +25,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.issue_state = 'open'
+        self.issue13_state = 'open'
         self.pulls = []
 
     def __call__(self, method, url, body=None):
@@ -35,6 +36,12 @@ class FakeGitHub:
                     'state_reason': 'completed' if self.issue_state ==
                     'closed' else None, 'html_url': 'https://x/12',
                     'labels': [], 'milestone': None}, None
+        if parsed.path.endswith('/issues/13'):
+            return {'number': 13, 'title': 'Halo exchange',
+                    'body': '- [ ] Port the halo exchange\n',
+                    'state': self.issue13_state, 'state_reason': None,
+                    'html_url': 'https://x/13', 'labels': [],
+                    'milestone': None}, None
         if parsed.path.endswith('/pulls'):
             query = parse_qs(parsed.query)
             head = query['head'][0]
@@ -197,6 +204,42 @@ class PullRequestTest(unittest.TestCase):
             'body': f'Closes {REPO}#12'})
         self.github.issue_state = 'closed'
         session.end(self.root, 'done', task_complete=True)
+
+    def test_one_pr_per_finished_issue(self):
+        # Feedback 0.8.0: #16 finished while 48 other items were open could
+        # not get its PR. --issue checks that issue's items only.
+        self.configure(issues=[12, 13])
+        issues.sync(self.root)
+        self.finish_dod()
+        with self.assertRaisesRegex(HarnessError, 'unticked'):
+            pr.prepare(self.root)
+        with self.assertRaisesRegex(HarnessError, '#13 unticked'):
+            pr.prepare(self.root, issue=13)
+        info = pr.prepare(self.root, issue=12)
+        self.assertTrue(info['branch'].startswith('issue-12-'))
+        message = git(self.target, 'log', '-1', '--format=%B', info['branch'])
+        self.assertIn(f'Closes {REPO}#12', message)
+        self.assertNotIn('#13', message)
+        self.assertNotIn('#13', Path(info['body_file']).read_text()
+                         .split('## Definition of done')[0])
+        self.assertIsNone(pr.load(self.root))
+        self.assertEqual(pr.load(self.root, 12)['issues'], [12])
+        with self.assertRaisesRegex(HarnessError, 'not in solve.json'):
+            pr.prepare(self.root, issue=99)
+
+    def test_task_complete_with_one_pr_per_issue(self):
+        self.configure(issues=[12, 13])
+        issues.sync(self.root)
+        self.finish_dod()
+        branch = pr.prepare(self.root, issue=12)['branch']
+        self.github.pulls.append({
+            'head': f'stibrew:{branch}', 'number': 41, 'state': 'closed',
+            'merged_at': '2026-11-05T10:00:00Z', 'html_url': 'u',
+            'body': f'Closes {REPO}#12'})
+        self.github.issue_state = 'closed'
+        with self.assertRaisesRegex(HarnessError, 'none prepared for #13'):
+            pr.check_merged(self.root)
+        self.assertEqual(pr.status(self.root, issue=12)['status'], 'done')
 
     def test_pr_record_is_evidence(self):
         from harness import guard

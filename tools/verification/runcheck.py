@@ -163,8 +163,12 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
           'found' if summary.get('finished_marker') else 'not in run.log')
     check('no abort', not summary.get('aborted'),
           '; '.join(summary.get('abort_lines') or []) or 'none')
-    check('no NaN', not summary.get('nan_lines'),
-          '; '.join(summary.get('nan_lines') or []) or 'none')
+    # Re-read the log: summaries recorded before a logcheck fix keep stale
+    # samples (the IC reader's missing-value prints counted as NaN).
+    log = run_dir / 'run.log'
+    nan_lines = (logcheck.check_text(log.read_text(errors='replace'))
+                 ['nan_lines'] if log.is_file() else summary.get('nan_lines'))
+    check('no NaN', not nan_lines, '; '.join(nan_lines or []) or 'none')
     _timer_check(check, summary, run_dir)
     build = job.get('build') or {}
     check('source clean', job.get('source_dirty') == 'no',

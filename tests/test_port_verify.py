@@ -185,6 +185,36 @@ class PhysicsTest(unittest.TestCase):
         [(_, ok, _)] = physics.check(ref, spec, ref)
         self.assertTrue(ok)
 
+    def test_frozen_reference_passes_against_itself(self):
+        # Feedback 0.8.0 on the #7 OMIP outputs: hs -3.7e-20 is round-off,
+        # and total_salt written as 0 before the first step gave inf drift.
+        three = (0.0, 1.0, 2.0)
+        run = {'o.nc': write_nc(self.root / 'o.nc', time=three,
+                                to=np.full((3, 4), 10.0),
+                                salt=(0.0, 3.5e19, 3.5e19 + 1e7),
+                                extra={'hs': np.full((3, 4), -3.7e-20)})}
+        spec = physics.spec_from('ocean')
+        spec = [r for r in spec if r['var'] in ('hs', 'total_salt')]
+        result = {n: (ok, d) for n, ok, d in physics.check(run, spec, run)}
+        self.assertTrue(result['physics hs bounds'][0],
+                        result['physics hs bounds'][1])
+        self.assertTrue(result['physics total_salt drift vs ref'][0],
+                        result['physics total_salt drift vs ref'][1])
+        thick = {'o.nc': write_nc(self.root / 't.nc',
+                                  extra={'hs': np.full((2, 4), -1e-3)})}
+        [(_, ok, _)] = physics.check(thick, [r for r in spec
+                                              if r['var'] == 'hs'])
+        self.assertFalse(ok)
+
+    def test_file_pattern_restricts_the_drift(self):
+        # Monthly means in one file, snapshots in another: one rule per kind.
+        files = {'mon.nc': write_nc(self.root / 'mon.nc', salt=(1.0, 2.0)),
+                 'snap.nc': write_nc(self.root / 'snap.nc', salt=(1.0, 1.0))}
+        spec = [{'var': 'total_salt', 'max-rel-drift': 1e-12,
+                 'file': 'snap*'}]
+        [(_, ok, detail)] = physics.check(files, spec)
+        self.assertTrue(ok, detail)
+
     def test_spec_by_experiment(self):
         value = {'oce_omip_*': 'ocean', 'oce_swm_*': [{'var': 'to'}],
                  'oce_div_*': []}

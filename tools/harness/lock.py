@@ -82,6 +82,27 @@ class Lock:
             json.dump(data, f)
         return data
 
+    def acquire_wait(self, owner, timeout_s, poll_s=5.0, on_wait=None):
+        """Acquires the lock, waiting up to timeout_s for the holder to finish.
+
+        Raises HarnessError when the lock is still held at the deadline. Two
+        waiters race for a freed lock; acquire's O_EXCL keeps it one at a
+        time, but the order between waiters is not first come first served.
+        on_wait(holder) is called once, the first time the lock is busy.
+        """
+        deadline = time.time() + timeout_s
+        notified = False
+        while True:
+            try:
+                return self.acquire(owner)
+            except HarnessError as e:
+                if time.time() >= deadline:
+                    raise HarnessError(f'{e}; gave up after {timeout_s:g}s')
+                if on_wait and not notified:
+                    on_wait(self.status())
+                    notified = True
+                time.sleep(poll_s)
+
     def release(self, owner=None):
         held = self.status()
         if held and (owner is None or held['owner'] == owner):

@@ -12,6 +12,10 @@ ABORT = [re.compile(p) for p in (
     r'Program received signal', r'Traceback \(most recent',
     r'\bERROR\b.*(?:abort|stop|fail)', r'^\s*\S*\s*FAIL(?:ED)?\s*$')]
 NAN = re.compile(r'\bNaN\b')
+# Lines that print NaN as a value of configuration, not of a model field: the
+# ocean initial-condition reader echoes its missing value ("Tread miss= T NaN",
+# "init_cell_3D_variable_fromFile: miss value= NaN T").
+NAN_BENIGN = re.compile(r'\bmiss(?:ing)?[ _]?val(?:ue)?\s*=|\b[A-Za-z]+read miss=')
 SAMPLE_LINES = 5
 
 
@@ -27,7 +31,8 @@ def check_text(text):
             aborted = True
             if len(abort_lines) < SAMPLE_LINES:
                 abort_lines.append(line.strip()[:200])
-        if NAN.search(line) and len(nan_lines) < SAMPLE_LINES:
+        if (NAN.search(line) and not NAN_BENIGN.search(line)
+                and len(nan_lines) < SAMPLE_LINES):
             nan_lines.append(line.strip()[:200])
     return {'finished_marker': finished, 'aborted': aborted,
             'abort_lines': abort_lines, 'nan_lines': nan_lines,

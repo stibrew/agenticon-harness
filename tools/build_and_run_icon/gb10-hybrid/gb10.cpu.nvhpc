@@ -84,6 +84,13 @@ EXTRA_CONFIG_ARGS='--disable-mpi-checks --enable-openmp --enable-bundled-python=
 
 ################################################################################
 
+# Per-member options from `icon build --cflags/--cxxflags/--fcflags`, appended
+# so they win over the defaults above (e.g. -Mnofma -Mnovect for a capture
+# build).
+CFLAGS="${CFLAGS}${ICON_CFLAGS_EXTRA:+ ${ICON_CFLAGS_EXTRA}}"
+CXXFLAGS="${CXXFLAGS}${ICON_CXXFLAGS_EXTRA:+ ${ICON_CXXFLAGS_EXTRA}}"
+FCFLAGS="${FCFLAGS}${ICON_FCFLAGS_EXTRA:+ ${ICON_FCFLAGS_EXTRA}}"
+
 "${icon_dir}/configure" \
 BUILD_ENV="${BUILD_ENV}" \
 CC="${CC}" \

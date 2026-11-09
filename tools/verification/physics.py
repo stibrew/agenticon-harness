@@ -12,6 +12,11 @@ A spec is a list of rules, from solve.json `verify.physics`:
   {"var": "total_salt", "max-rel-drift": 1e-10}     |last - first| / |first|
   {"var": "volume", "match-ref-drift": 1e-12}       |drift_run - drift_ref|
 
+Optional keys: "atol" (a bound is violated only beyond it: a thickness of
+-3.7e-20 is round-off, not a sign error) and "file" (fnmatch pattern on the
+output path: the rule reads only those files, so a drift is not taken over
+monthly means and snapshots concatenated).
+
 or the string "ocean" for OCEAN_DEFAULT. Either applies to every experiment.
 A mapping {EXP_ID fnmatch pattern: preset or list} chooses per experiment
 (first matching pattern wins): a divergence testbed has no tracers and a
@@ -34,9 +39,9 @@ from verification import compare
 OCEAN_DEFAULT = (
     {'var': 'to', 'min': -3.0, 'max': 45.0},
     {'var': 'so', 'min': 0.0, 'max': 50.0},
-    {'var': 'conc', 'min': 0.0, 'max': 1.0, 'optional': True},
-    {'var': 'hi', 'min': 0.0, 'optional': True},
-    {'var': 'hs', 'min': 0.0, 'optional': True},
+    {'var': 'conc', 'min': 0.0, 'max': 1.0, 'atol': 1e-12, 'optional': True},
+    {'var': 'hi', 'min': 0.0, 'atol': 1e-12, 'optional': True},
+    {'var': 'hs', 'min': 0.0, 'atol': 1e-12, 'optional': True},
     {'var': 'total_salt', 'match-ref-drift': 1e-12, 'optional': True},
     {'var': 'volume', 'match-ref-drift': 1e-12, 'optional': True},
 )
@@ -64,12 +69,15 @@ def spec_from(value, exp_id=''):
     return [dict(r) for r in value]
 
 
-def _find(files, name):
+def _find(files, name, pattern=None):
     """(where, [DataArray, ...]) of every file holding `name`, in path order,
     or None. A rule applies to all of them: with one file per output
-    interval, checking the first would check the first interval only."""
+    interval, checking the first would check the first interval only.
+    pattern (the rule's "file") restricts the files."""
     found = []
     for rel in sorted(files):
+        if pattern and not fnmatch.fnmatchcase(rel, pattern):
+            continue
         for group, ds in compare.open_datasets(files[rel]).items():
             if name in ds.data_vars:
                 found.append((f'{rel}:{group}', ds[name]))
@@ -94,8 +102,15 @@ def _drift(np, parts):
     finite = series[np.isfinite(series)]
     if finite.size < 2:
         return None
+    # A monitor written as exactly 0 before the first step (total_salt of
+    # the #7 OMIP runs) is not the start of the series: dividing by it gave
+    # inf, and inf - inf against a reference fails as NaN.
+    nonzero = np.flatnonzero(finite)
+    if nonzero.size < 2:
+        return 0.0 if nonzero.size == 0 else None
+    finite = finite[nonzero[0]:]
     first, last = finite[0], finite[-1]
-    return float(abs(last - first) / max(abs(first), 1e-300))
+    return float(abs(last - first) / abs(first))
 
 
 def check(files, spec, ref_files=None):
@@ -109,7 +124,7 @@ def check(files, spec, ref_files=None):
     for rule in spec:
         name = rule.get('var', '')
         label = f'physics {name}'
-        found = _find(files, name)
+        found = _find(files, name, rule.get('file'))
         if found is None:
             if rule.get('optional'):
                 continue
@@ -125,8 +140,9 @@ def check(files, spec, ref_files=None):
                                 f'{where}: no finite value'))
             else:
                 lo, hi = float(finite.min()), float(finite.max())
-                ok = (('min' not in rule or lo >= rule['min'])
-                      and ('max' not in rule or hi <= rule['max']))
+                slack = float(rule.get('atol', 0.0))
+                ok = (('min' not in rule or lo >= rule['min'] - slack)
+                      and ('max' not in rule or hi <= rule['max'] + slack))
                 results.append((f'{label} bounds', ok,
                                 f'{where}: [{lo:.6g}, {hi:.6g}] within '
                                 f"[{rule.get('min', '-inf')}, "
@@ -143,7 +159,7 @@ def check(files, spec, ref_files=None):
                 results.append((f'{label} drift vs ref', None,
                                 'no reference to compare drift against'))
                 continue
-            ref_found = _find(ref_files, name)
+            ref_found = _find(ref_files, name, rule.get('file'))
             if ref_found is None:
                 results.append((f'{label} drift vs ref', False,
                                 'variable not in the reference output'))

@@ -197,34 +197,58 @@ def _activations(entry):
     return found
 
 
-def loaded(root, session_id, transcript_path):
-    """Skills the transcript shows as activated, or None if unknown.
+def transcripts(transcript_path, agent_id=''):
+    """The session transcript and its subagents' transcripts.
 
-    The transcript is read incrementally: the offset and the names found so
-    far are kept in .harness/skills-<session>.json.
+    Claude Code writes a subagent's transcript next to the session's, under
+    <session>/subagents/agent-<id>.jsonl, and hands a subagent's hooks the
+    parent session's transcript_path. A skill a worker activates is in its
+    own file. With agent_id (when the hook payload carries one) only that
+    agent's file is added; without it, every subagent of the session counts.
+    """
+    main = Path(transcript_path)
+    found = [main]
+    sub_dir = main.parent / main.stem / 'subagents'
+    if sub_dir.is_dir():
+        pattern = f'agent-{agent_id}.jsonl' if agent_id else 'agent-*.jsonl'
+        found += sorted(sub_dir.glob(pattern))
+    return found
+
+
+def loaded(root, session_id, transcript_path, agent_id=''):
+    """Skills the transcripts show as activated, or None if unknown.
+
+    The session transcript and its subagents' (transcripts()) are read
+    incrementally: per-file offsets and the names found so far are kept in
+    .harness/skills-<session>.json.
     """
     if not transcript_path or not Path(transcript_path).is_file():
         return None
     cache_path = state_dir(root) / f'skills-{session_id or "none"}.json'
     cache = util.read_json(cache_path, {}) or {}
-    if cache.get('transcript') != str(transcript_path):
-        cache = {'transcript': str(transcript_path), 'offset': 0,
-                 'skills': []}
-    found = set(cache['skills'])
-    with open(transcript_path, 'rb') as f:
-        f.seek(cache['offset'])
-        chunk = f.read()
-    # Only whole lines: a partly written last line is read next time.
-    end = chunk.rfind(b'\n') + 1
-    for line in chunk[:end].splitlines():
-        try:
-            found |= _activations(json.loads(line))
-        except ValueError:
-            continue
-    cache['offset'] += end
-    cache['skills'] = sorted(found)
+    if cache.get('transcript') != str(transcript_path) or \
+            'offsets' not in cache:
+        cache = {'transcript': str(transcript_path), 'offsets': {},
+                 'skills': {}}
+    names = set()
+    for path in transcripts(transcript_path, agent_id):
+        key = str(path)
+        found = set(cache['skills'].get(key, []))
+        with open(path, 'rb') as f:
+            f.seek(cache['offsets'].get(key, 0))
+            chunk = f.read()
+        # Only whole lines: a partly written last line is read next time.
+        end = chunk.rfind(b'\n') + 1
+        for line in chunk[:end].splitlines():
+            try:
+                found |= _activations(json.loads(line))
+            except ValueError:
+                continue
+        cache['offsets'][key] = cache['offsets'].get(key, 0) + end
+        cache['skills'][key] = sorted(found)
+        names |= found
     util.write_json(cache_path, cache)
-    return found
+    return names
 
 
 def gate_mode(solve):

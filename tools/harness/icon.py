@@ -6,6 +6,7 @@ agent session that started it.
 """
 import getpass
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -169,6 +170,36 @@ def _check_branch(solve, state):
               f"solve.json names '{wanted}'", file=sys.stderr)
 
 
+# How often a queued job retries the machine lock.
+LOCK_POLL_S = 5.0
+
+
+def _acquire_or_fail(solve, lk, owner, job_dir):
+    """Takes the machine lock, queueing behind the holder; False on timeout.
+
+    A job started while another holds the lock waits for it (state "queued")
+    instead of dying silently, up to run-gate lock-wait-s. On timeout the job
+    is marked failed with the reason, so `icon run --wait` and `icon status`
+    report it, and the caller returns non-zero.
+    """
+    timeout_s = float(solve.run_gate.get('lock-wait-s', 7200))
+
+    def queued(holder):
+        set_status(job_dir, 'queued', pid=os.getpid(),
+                   waiting_for=(holder or {}).get('owner', ''))
+        print(f"[agenticon] {owner}: machine lock held by "
+              f"{(holder or {}).get('owner', '?')}; queued (up to "
+              f"{timeout_s:g}s)", file=sys.stderr, flush=True)
+
+    try:
+        lk.acquire_wait(owner, timeout_s, LOCK_POLL_S, queued)
+        return True
+    except HarnessError as e:
+        set_status(job_dir, 'failed', error=str(e))
+        print(f'[agenticon] {owner}: {e}', file=sys.stderr, flush=True)
+        return False
+
+
 def set_status(job_dir, state, **extra):
     data = util.read_json(job_dir / 'status.json', {})
     data.update({'state': state, 'updated': util.utc_now()}, **extra)
@@ -203,10 +234,14 @@ def _process_group_alive(pid):
 
 def job_status(job_dir, lock_holder=None):
     data = util.read_json(job_dir / 'status.json', {})
-    if data.get('state') != 'running':
+    if data.get('state') not in ('running', 'queued'):
         return data
     pid = data.get('pid')
     if util.pid_alive(pid):
+        return data
+    if data['state'] == 'queued':
+        # A queued runner never held the lock: a dead one is simply stale.
+        data['state'] = 'stale'
         return data
     # The recorded pid is gone. If the machine lock is still held by this
     # job's owner, or the process group lives on, the job is not lost.
@@ -225,11 +260,42 @@ def env_dir_for(solve, name=''):
     return solve.env_dir_named(name) if name else solve.icon_env_dir
 
 
+BUILD_OPTION_KEYS = ('fcflags', 'cflags', 'cxxflags', 'configure_args')
+_OPTION_ENV = {'fcflags': 'ICON_FCFLAGS_EXTRA', 'cflags': 'ICON_CFLAGS_EXTRA',
+               'cxxflags': 'ICON_CXXFLAGS_EXTRA'}
+
+
+def build_options_path(env_dir):
+    return Path(env_dir) / 'harness' / 'build-options.json'
+
+
+def build_options(env_dir, given=None):
+    """The member's compiler and configure options, fixed at its first build.
+
+    given: {'fcflags', 'cflags', 'cxxflags': str, 'configure_args': [str]},
+    each appended to what the configure wrapper sets. A member keeps the
+    options of its first build: a later build without options reuses them
+    (a rebuild never silently drops -Mnofma), and one with different options
+    is refused, because the member's runs would then mix two builds. Other
+    options need another member (icon build --member NAME).
+    """
+    given = {k: v for k, v in (given or {}).items()
+             if k in BUILD_OPTION_KEYS and v}
+    stored = util.read_json(build_options_path(env_dir), None)
+    if stored is None:
+        return given
+    if given and given != stored:
+        raise HarnessError(f'{env_dir} was built with {stored}, not {given}; '
+                           'build another member (--member NAME)')
+    return stored
+
+
 def prepare_build(solve, step='all', jobs=None, unified_mem=False,
                   gpu_target='', skip_hiopy=False, skip_source=False,
-                  env_dir=None):
+                  env_dir=None, options=None):
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
+    options = build_options(env_dir, options)
     state = source_state(src)
     _check_branch(solve, state)
     build_id = f'build-{util.stamp()}'
@@ -246,10 +312,15 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
         env['SKIP_HIOPY'] = '1'
     if skip_source:
         env['SKIP_SOURCE'] = '1'
+    for key, var in _OPTION_ENV.items():
+        if options.get(key):
+            env[var] = options[key]
+    if options.get('configure_args'):
+        env['ICON_CONFIGURE_EXTRA'] = shlex.join(options['configure_args'])
     job = {'kind': 'build', 'id': build_id, 'step': step, 'env': env,
            'cwd': str(src), 'env_dir': str(env_dir),
            'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
-           'created': util.utc_now(), **state}
+           'options': options, 'created': util.utc_now(), **state}
     if state['source_dirty'] == 'yes':
         (job_dir / 'source.diff').write_text(gitutil.diff(src))
     util.write_json(job_dir / 'job.json', job)
@@ -260,7 +331,8 @@ def execute_build(solve, job_dir):
     job = util.read_json(job_dir / 'job.json')
     lk = lock(solve)
     owner = f"build:{job['id']}"
-    lk.acquire(owner)
+    if not _acquire_or_fail(solve, lk, owner, job_dir):
+        return 1
     log = job_dir / 'build.log'
     heartbeat = Heartbeat(lk)
     holder = {}
@@ -296,6 +368,8 @@ def execute_build(solve, job_dir):
         'env_dir': job['env_dir'], 'duration_s': duration, 'status': status,
         'log': str(log)})
     if rc == 0:
+        if job.get('options'):
+            util.write_json(build_options_path(job['env_dir']), job['options'])
         _stamp_builds(job_dir, job)
     return rc
 
@@ -508,7 +582,20 @@ def execute_run(solve, run_dir):
     log = run_dir / 'run.log'
     lk = lock(solve)
     owner = f"run:{job['run_id']}"
-    lk.acquire(owner)
+    if not _acquire_or_fail(solve, lk, owner, run_dir):
+        # Registered so `icon status` and runs.csv show the run that never
+        # started; no summary, outputs or namelists (they would be another
+        # run's).
+        registry.append(solve.registry, {
+            'run_id': job['run_id'], 'recorded_utc': util.utc_now(),
+            'exp_id': job['exp_id'], 'status': 'failed',
+            'change': job['change'], 'previous_run': job['previous_run'],
+            'git_commit': job['git_commit'],
+            'source_dirty': job['source_dirty'],
+            'sim_start': job['sim_start'],
+            'record': os.path.relpath(run_dir, solve.root),
+            'notes': 'did not start: machine lock wait timed out'})
+        return 1
     sampler = GpuSampler(job.get('sample_interval', 2.0),
                          run_dir / 'gpu_samples.csv')
     load_sampler = machine.LoadSampler(job.get('sample_interval', 2.0))
@@ -730,7 +817,7 @@ def status_text(solve, runs=5):
     lines.append(f"lock: held by {held['owner']} (pid {held['pid']}) since "
                  f"{held['since']}" if held else 'lock: free')
     active = [(d, s) for d, s in jobs(solve) if s.get('state') in
-              ('running', 'stale')]
+              ('running', 'queued', 'stale')]
     for job_dir, status in active:
         lines.append(f"{status['state']}: {job_dir.name} (pid "
                      f"{status.get('pid')}, since {status.get('updated')}, "

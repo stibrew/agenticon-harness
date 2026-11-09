@@ -1,6 +1,7 @@
 """solve.json access and the paths derived from it."""
 import json
 import os
+import re
 from pathlib import Path
 
 from harness import HarnessError, machine
@@ -119,6 +120,21 @@ class Solve:
             return root / SERIES_FIRST
         numbered = [m for m in members if m.name != SERIES_FIRST]
         return root / f'{SERIES_PREFIX}{len(numbered) + 1}'
+
+    def member_env_dir(self, name):
+        """A named build of the series (created if absent): next to the
+        baseline, never the current build (series_members skips it)."""
+        root = self.build_series_root
+        if root is None:
+            raise HarnessError('--member needs a build series: put '
+                               f'{SERIES_TOKEN} at the end of icon.build-dir')
+        if not re.fullmatch(r'[A-Za-z][\w.-]*', name) or name == SERIES_FIRST \
+                or name.startswith(SERIES_PREFIX):
+            raise HarnessError(f'--member {name!r}: a plain name, not '
+                               f'{SERIES_FIRST} or {SERIES_PREFIX}N')
+        path = root / name
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     def env_dir_named(self, name):
         root = self.build_series_root
