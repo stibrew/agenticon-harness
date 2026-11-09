@@ -106,8 +106,13 @@ class ValuesTest(unittest.TestCase):
         text = (out / 'gb10_hybrid.config').read_text()
         self.assertIn(
             f'command = {env}/build_dir/icon_gpu_nvhpc-26.1/bin/icon', text)
+        # The ocean process runs $OCEAN_COMMAND, the CPU build by default, so
+        # an experiment can name another ocean executable (the C++ coupling
+        # stub of stibrew/icon_ocean_port#18) with OCEAN_COMMAND=<path>.
         self.assertIn(
-            f'command = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon', text)
+            f'OCEAN_COMMAND = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon',
+            text)
+        self.assertIn('command = $OCEAN_COMMAND', text)
         self.assertIn('use_mpmd = false', text)
         self.assertNotIn('mpmd-launch', text)
         self.assertFalse((out / 'run_gb10_hybrid.tmpl').exists())

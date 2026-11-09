@@ -81,7 +81,8 @@ Two kinds of file live here, and they are not the same:
 5. **Commit, never push.** Identity from `solve.json` `git`, through
    `tools/bin/harness commit`. The commit unit is the session: one checkpoint
    commit per session in the harness repo, except the free `--repo icon` commit
-   before a run. See the `git` skill.
+   before a run and the free `--repo target` commits of code on the issue
+   repository's `output.work-branch`. See the `git` skill.
 6. **Respect the budget** in `solve.json` `allowed-scope.budget`. When it is
    reached, write the state and stop.
 7. **Claims need evidence.** "The run works" means a run id, `icon verify`
@@ -217,7 +218,7 @@ count. An unrelated pass is refused.
 | `icon compare REF CAND` | Compare two output sets (kernel savepoints, any NetCDF/zarr); ledger record. |
 | `icon portmap init\|check MAP` | Fortran-to-C++ port map: every procedure mapped, no stubs, no linked Fortran originals. |
 | `icon quality` | Software-engineering gate from `solve.json` `quality` (warnings as errors, static analysis, format, tests, sanitizers, coverage, port map); ledger record. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit; `--repo target` for code in `output.target-repo` on `output.work-branch`. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
 | `harness pr prepare \| status` | With `github.issues`: commit the session record on a PR branch in the issue repo (the human pushes it); follow the PR to merge. The task is done only when it is merged and closed the issue. |

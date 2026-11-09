@@ -10,7 +10,9 @@ session's record to the issue's repository for review:
    required artefacts (solve.json `github.pr.required`, globs relative to
    the artifact directory; DEFAULT_REQUIRED otherwise); commits it on a
    branch `issue-<N>-<session>` with the solve.json identity and the
-   message `Closes owner/name#N`; leaves the clone on its own branch; writes
+   message `Closes owner/name#N`, on top of the branch the clone is on
+   (output.work-branch when code is committed there, so the PR carries it);
+   leaves the clone on its own branch; writes
    the PR body to lab_record/pr/ and the push and PR commands under "Needs
    human" in STATE.md.
 2. The human pushes the branch and opens the PR (AGENTS.md hard rule 1: the
@@ -174,10 +176,11 @@ def prepare(root, transport=None):
               'title': _title(found), 'session': session_id,
               'body_file': str(body_file), 'prepared': util.utc_now()}
     util.write_json(root / RECORD, record)
+    into = (github.get('pr') or {}).get('base') or 'main'
     labrecord.add_needs_human(
         root, f'git -C {target} push -u origin {branch}',
         f"then open the PR: https://github.com/{github['repo']}/compare/"
-        f"{base}...{branch}?expand=1 with title \"{record['title']}\" and "
+        f"{into}...{branch}?expand=1 with title \"{record['title']}\" and "
         f'the body in {body_file}. It closes {refs}; the task is done when '
         'it is merged (tools/bin/harness pr status)')
     return {**record, 'body_file': str(body_file)}

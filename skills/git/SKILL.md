@@ -23,7 +23,7 @@ description: Commit rules for the harness repository and the ICON checkout - com
 ## How
 
 ```
-tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon] [--force] PATH ...
+tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon|target] [--force] PATH ...
 ```
 
 The commit unit is the **session**, not a batch of changed files. In the
@@ -35,6 +35,14 @@ stages exactly the paths given, commits and prints the hash.
 `--repo icon` commits inside the ICON checkout named in `solve.json` and is
 **not** a session checkpoint: it is free, because a run needs its source
 committed before it starts (see below).
+
+`--repo target` commits code that lives in the issue repository
+(`solve.json` `output.target-repo`, e.g. `target_ocean_model/` of the port's
+issue board) on its work branch `output.work-branch`. It is free as well. The
+clone must already be on that branch: the human creates it, the harness
+refuses otherwise and never switches. `harness pr prepare` builds the PR
+branch on top of the work branch, so the PR carries the code with the session
+record.
 
 ## When
 

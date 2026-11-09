@@ -112,6 +112,30 @@ class PullRequestTest(unittest.TestCase):
         self.assertIn(f'git -C {self.target} push -u origin {branch}', state)
         self.assertEqual(pr.load(self.root)['status'], 'prepared')
 
+
+    def test_prepare_builds_on_the_work_branch(self):
+        # Code committed on the work branch reaches the PR with the record,
+        # and the PR is opened against the repository's base branch.
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['output']['work-branch'] = 'ocean-port'
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        git(self.target, 'switch', '-q', '-c', 'ocean-port')
+        (self.target / 'target_ocean_model').mkdir()
+        (self.target / 'target_ocean_model' / 'main.cpp').write_text('int\n')
+        git(self.target, 'add', 'target_ocean_model')
+        git(self.target, '-c', 'user.name=t', '-c', 'user.email=t@t',
+            'commit', '-q', '-m', 'code')
+        self.finish_dod()
+        info = pr.prepare(self.root)
+        files = git(self.target, 'ls-tree', '-r', '--name-only',
+                    info['branch'])
+        self.assertIn('target_ocean_model/main.cpp', files)
+        self.assertIn('sess-0001/lab_record/dod.md', files)
+        self.assertEqual(git(self.target, 'branch', '--show-current').strip(),
+                         'ocean-port')
+        state = (self.root / 'lab_record' / 'STATE.md').read_text()
+        self.assertIn(f"compare/main...{info['branch']}", state)
+
     def test_required_artefacts(self):
         self.configure(pr={'required': ['deliverables/report.md']})
         self.finish_dod()
