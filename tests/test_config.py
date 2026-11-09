@@ -59,6 +59,38 @@ class PathsTest(unittest.TestCase):
         with self.assertRaises(HarnessError):
             solve.env_dir_named('increment_build9')
 
+    def test_named_member(self):
+        # A capture build next to the reference must not become the current
+        # build of the series.
+        solve = self.load({'source-dir': '/abs/icon',
+                           'build-dir': './workspace/runtime/build/{series}'})
+        series = self.root / 'workspace' / 'runtime' / 'build'
+        (series / 'baseline').mkdir(parents=True)
+        self.assertEqual(solve.member_env_dir('capture-hooks'),
+                         series / 'capture-hooks')
+        self.assertTrue((series / 'capture-hooks').is_dir())
+        self.assertEqual(solve.icon_env_dir, series / 'baseline')
+        self.assertEqual(solve.env_dir_named('capture-hooks'),
+                         series / 'capture-hooks')
+        for bad in ('baseline', 'increment_build4', '../x'):
+            with self.assertRaises(HarnessError):
+                solve.member_env_dir(bad)
+
+    def test_member_options_are_fixed_at_the_first_build(self):
+        from harness import icon, util
+        env = self.root / 'member'
+        given = {'fcflags': '-Mnofma -Mnovect', 'cflags': '',
+                 'configure_args': ['--disable-ocean']}
+        first = icon.build_options(env, given)
+        self.assertEqual(first, {'fcflags': '-Mnofma -Mnovect',
+                                 'configure_args': ['--disable-ocean']})
+        util.write_json(icon.build_options_path(env), first)
+        # A rebuild without options keeps them; other options are refused.
+        self.assertEqual(icon.build_options(env, {}), first)
+        self.assertEqual(icon.build_options(env, given), first)
+        with self.assertRaisesRegex(HarnessError, 'another member'):
+            icon.build_options(env, {'fcflags': '-O3'})
+
     def test_series_token_must_be_last(self):
         solve = self.load({'build-dir': './x/{series}/y'})
         with self.assertRaises(HarnessError):

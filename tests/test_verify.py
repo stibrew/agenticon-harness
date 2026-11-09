@@ -45,6 +45,16 @@ class LogCheckTest(unittest.TestCase):
         self.assertTrue(result['aborted'])
         self.assertEqual(len(result['nan_lines']), 1)
 
+    def test_ic_reader_missing_value_is_not_a_nan(self):
+        # run.log of ocean-cp1-20261109T120114Z (OMIP, PHC3 initial state).
+        result = logcheck.check_text(
+            '2026-11-09T12:04:06.703:  Tread miss=  T                       NaN\n'
+            '2026-11-09T12:04:06.706:  oceInitCond :init_cell_3D_variable_'
+            'fromFile:  miss value=                       NaN  T\n'
+            ' mo_ocean_ab_timestepping: max vn = NaN\n')
+        self.assertEqual(result['nan_lines'],
+                         ['mo_ocean_ab_timestepping: max vn = NaN'])
+
 
 @unittest.skipIf(np is None, 'numpy not installed')
 class CompareTest(unittest.TestCase):

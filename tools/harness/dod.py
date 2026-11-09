@@ -290,6 +290,42 @@ def check_complete(root, transport=None):
     return done, total
 
 
+def issue_items(root, repo, number):
+    """The checklist texts that belong to issue repo#number (harness.issues
+    writes them as "<repo>#<N>: <line>" or "<repo>#<N> <title>")."""
+    head = re.compile(rf'^{re.escape(repo)}#{number}(?::|\s)')
+    return [text for text in _items(root) if head.match(text)]
+
+
+def check_issue_complete(root, repo, number, transport=None):
+    """As check_complete, for the items of one issue only: one pull request
+    per finished issue. Returns (done, total) of that issue."""
+    from harness import issues
+    issues.sync(root, transport=transport)
+    wanted = issue_items(root, repo, number)
+    if not wanted:
+        raise HarnessError(f'{repo}#{number} has no definition-of-done items '
+                           '(not an issue of solve.json github, or not '
+                           'synced)')
+    boxes = parse(root)
+    if [t for _, t in boxes] != _items(root):
+        raise HarnessError('lab_record/dod.md does not match the definition '
+                           'of done; run `tools/bin/harness dod init`')
+    undone = [t for done, t in boxes if t in wanted and not done]
+    if undone:
+        lines = '\n'.join(f'  - {t}' for t in undone)
+        raise HarnessError(f'{len(undone)} of {len(wanted)} item(s) of '
+                           f'{repo}#{number} unticked in lab_record/dod.md:\n'
+                           + lines)
+    problems = [p for p in evidence_problems(root)
+                if any(p.startswith(t + ':') for t in wanted)]
+    if problems:
+        lines = '\n'.join(f'  - {p}' for p in problems)
+        raise HarnessError(f'{repo}#{number}: definition-of-done evidence '
+                           'does not hold:\n' + lines)
+    return len(wanted), len(wanted)
+
+
 def summary(root):
     """One line for the session-start context."""
     try:

@@ -218,11 +218,20 @@ step_source() {
         submodule update --init --recursive "${wanted[@]}"
 }
 
+# Per-member options from `icon build --configure-arg` (shlex-quoted by the
+# harness; ICON_FCFLAGS_EXTRA and friends are read by the wrappers).
+extra_configure=()
+if [ -n "${ICON_CONFIGURE_EXTRA:-}" ]; then
+    eval "extra_configure=(${ICON_CONFIGURE_EXTRA})"
+    echo "== extra configure arguments: ${extra_configure[*]}"
+fi
+
 step_gpu() {
     echo "== gpu: configuring in ${ICON_BUILD_DIR_GPU}"
     mkdir -p "${ICON_BUILD_DIR_GPU}"
     ( cd "${ICON_BUILD_DIR_GPU}" \
       && ICON_DIR="${ICON_SRC_DIR}" "${config_dir}/gb10.gpu.nvhpc" \
+            ${extra_configure[@]+"${extra_configure[@]}"} \
       && echo "== gpu: building with ${jobs} jobs" \
       && make -j"${jobs}" )
     echo "== gpu: ${ICON_BUILD_DIR_GPU}/bin/icon"
@@ -247,6 +256,7 @@ step_cpu() {
             --enable-bundled-python=yac,mtime \
             --prefix="${INSTALL_DIR}" \
             PYTHON="${PY_ENV_DIR}/bin/python" \
+            ${extra_configure[@]+"${extra_configure[@]}"} \
       && echo "== cpu: building with ${jobs} jobs" \
       && make -j"${jobs}" )
     echo "== cpu: ${ICON_BUILD_DIR_CPU}/bin/icon"

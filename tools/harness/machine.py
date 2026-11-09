@@ -21,9 +21,12 @@ from harness import gpu
 _OPT = re.compile(r'^(-O\d?|-Ofast|-Os|-fast)$')
 _CACHE_LINE = re.compile(r'^([A-Za-z0-9_]+):[A-Z]+=(.*)$')
 
-GATE_DEFAULTS = {'enabled': True, 'max-load': 1.5, 'max-gpu-pct': 5,
+# The idle gate is off by default (only one container uses this machine; the
+# wait after a many-rank run cost minutes per run). The in-run foreign-load
+# measurement (max-foreign-cores) stays on either way.
+GATE_DEFAULTS = {'enabled': False, 'max-load': 1.5, 'max-gpu-pct': 5,
                  'checks': 3, 'interval-s': 10, 'timeout-s': 1800,
-                 'max-foreign-cores': 1.0}
+                 'max-foreign-cores': 1.0, 'lock-wait-s': 7200}
 
 
 # --- build flags -----------------------------------------------------------

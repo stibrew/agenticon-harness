@@ -22,6 +22,12 @@ session's record to the issue's repository for review:
    the status `done`, and only then does `harness session end
    --task-complete` accept the task.
 
+With `--issue N` the same happens for one issue of `github.issues`: only
+that issue's checklist must hold, the branch closes only it, and the record
+is lab_record/pr/issue-<N>.json. The task is then done when every issue of
+`github.issues` has a merged closing PR, whether one PR closed them all or
+one per issue.
+
 lab_record/pr/ is evidence: only this CLI writes it.
 """
 import re
@@ -47,9 +53,15 @@ def _issue_source(root):
     return github
 
 
-def load(root):
+def record_path(issue=None):
+    """Where the PR record lives: pr.json for the whole task, issue-<N>.json
+    for the PR of one issue."""
+    return RECORD if issue is None else PR_DIR / f'issue-{int(issue)}.json'
+
+
+def load(root, issue=None):
     """The PR record, or None."""
-    return util.read_json(Path(root) / RECORD)
+    return util.read_json(Path(root) / record_path(issue))
 
 
 def _check_target(solve, github):
@@ -115,24 +127,36 @@ def _body(root, solve, github, found, info):
     return '\n'.join(lines) + '\n'
 
 
-def prepare(root, transport=None):
+def prepare(root, transport=None, issue=None):
     """Commits the session artifact on a PR branch in the target clone.
 
     Returns {'branch', 'commit', 'body_file', ...}. Refuses unless the
-    definition of done holds and every required artefact is present.
+    definition of done holds (of `issue` alone when given) and every
+    required artefact is present.
     """
     root = Path(root)
     github = _issue_source(root)
     if github is None:
         raise HarnessError('harness pr needs solve.json github.issues')
-    dod.check_complete(root, transport=transport)
+    if issue is not None and int(issue) not in github['issues']:
+        raise HarnessError(f"{github['repo']}#{issue} is not in solve.json "
+                           'github.issues')
+    if issue is None:
+        dod.check_complete(root, transport=transport)
+    else:
+        dod.check_issue_complete(root, github['repo'], int(issue),
+                                 transport=transport)
     solve = Solve.load(root)
     target = _check_target(solve, github)
     session_id = session.current(root).get('id') or ''
     if not session_id:
         raise HarnessError('no current session; start one first')
     found = [i for i in (util.read_json(root / issues.SNAPSHOT) or {})
-             .get('issues', [])]
+             .get('issues', [])
+             if issue is None or i['number'] == int(issue)]
+    if not found:
+        raise HarnessError(f"{github['repo']}#{issue} is not in the last "
+                           'sync (lab_record/dod-source.json)')
     numbers = '-'.join(str(i['number']) for i in found)
     branch = f"issue-{numbers}-{re.sub(r'[^\w.-]', '-', session_id)[:12]}"
     base = gitutil.current_branch(target)
@@ -175,7 +199,7 @@ def prepare(root, transport=None):
               'base': base, 'target': str(target), 'commit': commit,
               'title': _title(found), 'session': session_id,
               'body_file': str(body_file), 'prepared': util.utc_now()}
-    util.write_json(root / RECORD, record)
+    util.write_json(root / record_path(issue), record)
     into = (github.get('pr') or {}).get('base') or 'main'
     labrecord.add_needs_human(
         root, f'git -C {target} push -u origin {branch}',
@@ -186,15 +210,16 @@ def prepare(root, transport=None):
     return {**record, 'body_file': str(body_file)}
 
 
-def status(root, transport=None):
+def status(root, transport=None, issue=None):
     """Asks GitHub where the prepared PR stands; updates and returns the
     record. Status: prepared (no PR yet), open, closed-unmerged,
     merged-not-closing, merged-issue-open, done."""
     root = Path(root)
-    record = load(root)
+    record = load(root, issue)
     if not record:
         raise HarnessError('no PR prepared: run `tools/bin/harness pr '
-                           'prepare`')
+                           'prepare' + (f' --issue {issue}`' if issue
+                                        is not None else '`'))
     transport = transport or issues.http
     repo = record['repo']
     owner = repo.split('/')[0]
@@ -225,23 +250,33 @@ def status(root, transport=None):
         raise HarnessError(f'cannot read the PR state from GitHub: {e!r}') \
             from e
     record.update(status=state, checked=util.utc_now())
-    util.write_json(root / RECORD, record)
+    util.write_json(root / record_path(issue), record)
     return record
 
 
 def check_merged(root, transport=None):
     """Raises unless the issue's PR is merged and closed it. No-op without
     solve.json github.issues."""
-    if _issue_source(root) is None:
+    github = _issue_source(root)
+    if github is None:
         return None
-    if not load(root):
-        raise HarnessError('the work is done only through a PR that closes '
-                           'the issue: run `tools/bin/harness pr prepare`, '
-                           'then the human pushes and opens it')
-    record = status(root, transport=transport)
-    if record['status'] != 'done':
-        where = record.get('url') or f"branch {record['branch']}"
-        raise HarnessError(f"the PR ({where}) is not merged and closing the "
-                           f"issue yet (status {record['status']}); the task "
-                           'is done when it is')
-    return record
+    if load(root):
+        records = [status(root, transport=transport)]
+    else:
+        # One PR per issue: every issue needs its own merged closing PR.
+        missing = [n for n in github['issues'] if not load(root, n)]
+        if missing:
+            raise HarnessError(
+                'the work is done only through PRs that close the issues: '
+                'none prepared for ' + ', '.join(f'#{n}' for n in missing)
+                + ' (`tools/bin/harness pr prepare [--issue N]`, then the '
+                'human pushes and opens it)')
+        records = [status(root, transport=transport, issue=n)
+                   for n in github['issues']]
+    for record in records:
+        if record['status'] != 'done':
+            where = record.get('url') or f"branch {record['branch']}"
+            raise HarnessError(f"the PR ({where}) is not merged and closing "
+                               f"its issue yet (status {record['status']}); "
+                               'the task is done when it is')
+    return records[0] if len(records) == 1 else records

@@ -125,7 +125,9 @@ this):
    deliverables and provenance on a branch `issue-<N>-<session>` in
    `output.target-repo` (a clone of `github.repo`), writes the PR body, and
    puts the push and PR commands under `## Needs human`: the human pushes
-   and opens the PR (hard rule 1). `tools/bin/harness pr status` follows it;
+   and opens the PR (hard rule 1). `harness pr prepare --issue N` does the
+   same for one finished issue (only its boxes must hold; the PR closes
+   only it), so each issue gets its PR when it is done. `tools/bin/harness pr status` follows it;
    `--task-complete` is accepted only when the PR is merged, still says
    `Closes owner/name#N`, and the issue is closed.
 4. `tools/bin/harness session end --outcome "<one line>"
@@ -215,7 +217,7 @@ count. An unrelated pass is refused.
 
 | Command | Purpose |
 |---|---|
-| `icon build [step]` | Build through `build-icon.sh` under the lock; records commit, dirty state, duration. |
+| `icon build [step]` | Build through `build-icon.sh` under the lock; records commit, dirty state, duration. `--member NAME` builds a named member next to the series (a capture or debug build); `--fcflags`/`--cflags`/`--cxxflags`/`--configure-arg` append to the wrapper's, fixed for the member at its first build. A job started while the lock is held queues for it (`run-gate.lock-wait-s`), then fails. |
 | `icon experiment [config] [KEY=VALUE ...]` | Generate the mkexp run scripts for an experiment config against this build. |
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |
@@ -226,7 +228,7 @@ count. An unrelated pass is refused.
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit; `--repo target` for code in `output.target-repo` on `output.work-branch`. |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
-| `harness pr prepare \| status` | With `github.issues`: commit the session record on a PR branch in the issue repo (the human pushes it); follow the PR to merge. The task is done only when it is merged and closed the issue. |
+| `harness pr prepare \| status [--issue N]` | With `github.issues`: commit the session record on a PR branch in the issue repo (the human pushes it); follow the PR to merge. The task is done only when it is merged and closed the issue. |
 | `harness issue comment N --body-file F` | Comment on an issue of `solve.json` `github` (ruling requests, proposals, results with ledger ids); prints the comment URL for `log.md`. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |

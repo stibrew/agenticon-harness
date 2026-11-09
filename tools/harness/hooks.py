@@ -162,7 +162,8 @@ def _skill_gate(payload, root, needed, what):
     if mode == 'off':
         return 0, '', ''
     have = skillroute.loaded(root, payload.get('session_id', ''),
-                             payload.get('transcript_path', ''))
+                             payload.get('transcript_path', ''),
+                             str(payload.get('agent_id') or ''))
     if have is None:
         return 0, '', ''
     missing = [s for s in needed if s not in have]
