@@ -192,11 +192,16 @@ itself when it has a `dod-evidence` block or no checklist); with a
 SessionStart hook and `tools/bin/harness dod sync` read GitHub into
 `lab_record/dod-source.json`, which only the CLI writes. A box ticked on
 GitHub does not tick `dod.md`; ledger evidence does. The harness reads
-GitHub and writes to it only to reply to review comments on a pull
-request it prepared: a threaded reply to an existing review comment, or
-one reply to a review. Nothing else: no new review threads, no edits or
-deletions, no reviews, approvals or merges, no issue or PR state, title,
-body or label changes. Closing issues is the human's call.
+GitHub and writes to it in two ways. It replies to review comments on a
+pull request it prepared: a threaded reply to an existing review comment,
+or one reply to a review. It comments on the issues of `solve.json`
+`github` with `tools/bin/harness issue comment N --body-file F`: a ruling
+request, a proposal for the human to paste, a result with its ledger ids.
+One comment per event, no status chatter, and the printed URL goes in
+`log.md`; what the human must do is a comment on the issue, not a new
+file. Nothing else: no new review threads, no edits or deletions, no
+reviews, approvals or merges, no issue or PR state, title, body or label
+changes. Closing issues is the human's call.
 `harness session end --task-complete` re-reads GitHub, and refuses while any
 box is unticked, GitHub cannot be read, or a ticked item cites a ledger id
 that is not a canonical pass (`- [x] item (evidence: V-...)`; with
@@ -222,6 +227,7 @@ count. An unrelated pass is refused.
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
 | `harness pr prepare \| status` | With `github.issues`: commit the session record on a PR branch in the issue repo (the human pushes it); follow the PR to merge. The task is done only when it is merged and closed the issue. |
+| `harness issue comment N --body-file F` | Comment on an issue of `solve.json` `github` (ruling requests, proposals, results with ledger ids); prints the comment URL for `log.md`. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness prompt` | Assemble these instructions and the skills for API-based agents. |

@@ -513,6 +513,24 @@ def harness_dod(argv):
     return 0
 
 
+def harness_issue(argv):
+    p = _parser('harness issue', 'Comment on an issue of solve.json github: '
+                'one comment per event (a ruling request, a proposal for the '
+                'human, a result with its ledger ids). Log the printed URL in '
+                'log.md.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    c = sub.add_parser('comment', help='post a comment on issue N')
+    c.add_argument('number', type=int)
+    body = c.add_mutually_exclusive_group(required=True)
+    body.add_argument('--body', help='the comment text (Markdown)')
+    body.add_argument('--body-file', type=Path,
+                      help='a file with the comment text (Markdown)')
+    a = p.parse_args(argv)
+    text = a.body if a.body is not None else a.body_file.read_text()
+    print(f'[agenticon] commented: {issues.comment(ROOT, a.number, text)}')
+    return 0
+
+
 def harness_pr(argv):
     p = _parser('harness pr', 'Finish GitHub issue work through a pull '
                 'request: commit the session record on a branch in the '
@@ -753,4 +771,4 @@ COMMANDS = {
                 'sync': harness_sync, 'harvest': harness_harvest,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,
-                'pr': harness_pr}}
+                'pr': harness_pr, 'issue': harness_issue}}
