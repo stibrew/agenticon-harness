@@ -239,6 +239,15 @@ class Solve:
         return self.get('allowed-scope', 'write', default=[]) or []
 
     @property
+    def output_work_branch(self):
+        """The branch of output.target-repo that `harness commit --repo
+        target` commits code on and `harness pr prepare` builds PRs on.
+
+        Created by the human; the harness only checks it, like icon.branch.
+        """
+        return self.get('output', 'work-branch') or ''
+
+    @property
     def output_target_repo(self):
         """Where the session artifact is emitted; default workspace/output.
 

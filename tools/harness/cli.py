@@ -352,7 +352,8 @@ def harness_commit(argv):
     p.add_argument('-m', '--subject', required=True)
     p.add_argument('-l', '--line', action='append', default=[],
                    help='detail line (at most two)')
-    p.add_argument('--repo', default='harness', choices=['harness', 'icon'])
+    p.add_argument('--repo', default='harness',
+                   choices=['harness', 'icon', 'target'])
     p.add_argument('--force', action='store_true',
                    help='allow a second checkpoint commit in one session')
     p.add_argument('paths', nargs='+')
@@ -365,6 +366,26 @@ def harness_commit(argv):
         repo = solve.require_icon()
         commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
         print(f'[agenticon] committed {commit} in {repo}')
+        return 0
+    if a.repo == 'target':
+        # Code that lives in the issue repository (output.target-repo) is
+        # committed on its work branch; `pr prepare` builds the PR branch on
+        # top of it, so each PR carries the code and the session record.
+        repo = solve.output_target_repo
+        branch = solve.output_work_branch
+        if not repo or not gitutil.is_repo(repo):
+            raise HarnessError('solve.json output.target-repo is not a git '
+                               'clone; the human provides it')
+        if not branch:
+            raise HarnessError('solve.json output.work-branch is empty; the '
+                               'human names the branch code is committed on')
+        current = gitutil.current_branch(repo)
+        if current != branch:
+            raise HarnessError(f'{repo} is on {current!r}, not the work branch '
+                               f'{branch!r}; the harness never switches or '
+                               'creates it (the human does)')
+        commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
+        print(f'[agenticon] committed {commit} on {branch} in {repo}')
         return 0
     # Harness repo: the commit unit is the session checkpoint. Refuse a second
     # one unless asked for, so history is one commit per session, not per
