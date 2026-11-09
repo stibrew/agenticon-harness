@@ -220,8 +220,7 @@ class PullRequestTest(unittest.TestCase):
         message = git(self.target, 'log', '-1', '--format=%B', info['branch'])
         self.assertIn(f'Closes {REPO}#12', message)
         self.assertNotIn('#13', message)
-        self.assertNotIn('#13', Path(info['body_file']).read_text()
-                         .split('## Definition of done')[0])
+        self.assertNotIn('#13', Path(info['body_file']).read_text())
         self.assertIsNone(pr.load(self.root))
         self.assertEqual(pr.load(self.root, 12)['issues'], [12])
         with self.assertRaisesRegex(HarnessError, 'not in solve.json'):
