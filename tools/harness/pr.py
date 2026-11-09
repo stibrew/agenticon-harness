@@ -93,8 +93,9 @@ def _title(found):
         title[:gitutil.SUBJECT_MAX - 3].rstrip() + '...')
 
 
-def _body(root, solve, github, found, info):
-    """The PR description: what it closes, and the evidence behind it."""
+def _body(root, solve, github, found, info, only=None):
+    """The PR description: what it closes, and the evidence behind it (of
+    issue `only`'s checklist only, for the PR of one issue)."""
     from verification import ledger
     closes = '\n'.join(f"Closes {github['repo']}#{i['number']}"
                        for i in found)
@@ -110,7 +111,11 @@ def _body(root, solve, github, found, info):
               + (f', harness {harness}' if harness else '')
               + f"; artefacts in `{info['path']}` ({info['files']} files).",
               '', '## Definition of done', '']
+    mine = set(dod.issue_items(root, github['repo'], int(only))) \
+        if only is not None else None
     for done, text, ids in dod.cited(root):
+        if mine is not None and text not in mine:
+            continue
         evidence = []
         for record_id in ids:
             record = ledger.find(solve, record_id) or {}
@@ -193,7 +198,7 @@ def prepare(root, transport=None, issue=None):
             'run_ids': provenance.get('run_ids', [])}
     body_file = root / PR_DIR / f'issue-{numbers}.md'
     body_file.parent.mkdir(parents=True, exist_ok=True)
-    body_file.write_text(_body(root, solve, github, found, info))
+    body_file.write_text(_body(root, solve, github, found, info, issue))
     record = {'status': 'prepared', 'repo': github['repo'],
               'issues': [i['number'] for i in found], 'branch': branch,
               'base': base, 'target': str(target), 'commit': commit,
