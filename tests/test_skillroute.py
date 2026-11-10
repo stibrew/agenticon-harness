@@ -2,6 +2,7 @@
 import json
 import re
 import unittest
+from unittest import mock
 
 from harness import hooks, skillroute
 from tests import support
@@ -169,6 +170,24 @@ class SkillRouteTest(unittest.TestCase):
             f.write(json.dumps(skill_use('mpi')) + '\n')
         self.assertEqual(skillroute.loaded(self.root, 's2', self.transcript,
                                            'w3'), {'modern-cpp', 'mpi'})
+
+    def test_vanished_subagent_transcript_is_skipped(self):
+        # 0.9.0 raised FileNotFoundError (hook-errors.log 2026-11-09) and
+        # the hook denied the call.
+        sub = self.root / 'transcript' / 'subagents'
+        sub.mkdir(parents=True)
+        gone = sub / 'agent-w9.jsonl'
+        gone.write_text(json.dumps(skill_use('mpi')) + '\n')
+        real_open = open
+
+        def flaky_open(path, *args, **kwargs):
+            if str(path) == str(gone):
+                raise FileNotFoundError(path)
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch('builtins.open', flaky_open):
+            self.assertEqual(
+                skillroute.loaded(self.root, 's1', self.transcript), set())
 
     def test_profiler_commands(self):
         code, _, err = self.bash('likwid-perfctr -C 0 -g L3 ./a.out')

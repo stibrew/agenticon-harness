@@ -746,6 +746,16 @@ def find_outputs(exp_root):
                    path.relative_to(exp_root).parts[:-1]):
                 continue
             found[str(path.relative_to(exp_root))] = str(path)
+    if not found:
+        # The run template of ICON cfff867f1d runs each chunk in its own
+        # work/run_<start>-<end>/ and a config without output_filename =
+        # $DATA_DIR/... (the coupled cpl_r2b4_gb10) leaves its output there,
+        # next to linked input files. Only files named after the experiment
+        # and not links are outputs; keys keep the chunk directory, which is
+        # the same for every round of the experiment.
+        for path in sorted(exp_root.glob(f'work/run_*/{exp_root.name}_*.nc')):
+            if not path.is_symlink():
+                found[str(path.relative_to(exp_root))] = str(path)
     return found
 
 

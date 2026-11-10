@@ -215,7 +215,11 @@ def contention(build_kind, summary, cfg):
     if gate is None:
         return ['no machine-state record (run predates the gate)']
     load = summary.get('load_start')
-    if gate == 'timeout' or (load is not None and load >= cfg['max-load']):
+    # Without the gate the 1-minute load at start mostly is the previous job's
+    # (it decays over minutes), so it is no evidence of other load; the
+    # in-run foreign-core measurement below is (human ruling 2026-11-09).
+    if gate == 'timeout' or (gate != 'skipped' and load is not None
+                             and load >= cfg['max-load']):
         reasons.append(f'machine busy at start (gate {gate}, load {load}, '
                        f"GPU {summary.get('gpu_start_pct')}%)")
     cores = summary.get('foreign_cpu_cores')
