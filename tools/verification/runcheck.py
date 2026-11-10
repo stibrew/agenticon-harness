@@ -310,6 +310,16 @@ def _reference_checks(solve, check, run_id, job, base, ref_files):
     else:
         check('reference intact', None, 'baseline has no manifest (set '
               'before 0.2); the reference output is unverified')
+# Keys a decomposition ensemble varies on purpose (the human's TC2 ruling
+# of 2026-11-09: members differ in the number of ocean ranks). Allowed
+# between ensemble members only; a run checked against the baseline must
+# still match every key.
+ENSEMBLE_DECOMPOSITION_KEYS = (
+    '*master_model_nml.model_max_rank',
+    '*master_model_nml.model_rank_group_size',
+)
+
+
 def timing_reasons(solve, job, summary, ref_job=None, ref_summary=None,
                    label=''):
     """Why a timing of this run (against ref_job) may not mean what it says.
@@ -543,7 +553,8 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
                                    f"{job['exp_id']} from {wanted}")
             differences, _ = namelist.diff(base_nl, namelist.load(
                 mdir / namelist.CAPTURE_DIR, _replacements(mjob)),
-                solve.verify.get('namelist-allow') or [])
+                list(solve.verify.get('namelist-allow') or [])
+                + list(ENSEMBLE_DECOMPOSITION_KEYS))
             if differences:
                 raise HarnessError(
                     f'ensemble member {member} ran another configuration: '
