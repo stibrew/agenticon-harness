@@ -15,6 +15,9 @@ from harness import HarnessError, gitutil, registry, util
 from harness.config import LAB_RECORD_DIR, OUTPUT_DIR, Solve
 
 ARTIFACTS_DIR = 'harness-artifacts'
+# workspace/output/artefacts/<issue or packet>/: the local session artefacts
+# of `harness pr prepare`, never copied as deliverables (it would recurse).
+LOCAL_ARTEFACTS_DIR = 'artefacts'
 
 # Parts of the lab record that are ephemeral (large or reproducible) and are
 # not copied into the artifact.
@@ -79,7 +82,7 @@ def emit(solve, session_id, dest=None, include_runs=True):
 
     _copy_file(root / 'solve.json', out / 'solve.json')
     _copy_lab_record(solve, out / LAB_RECORD_DIR, include_runs)
-    _copy_tree(root / OUTPUT_DIR, out / 'deliverables')
+    _copy_tree(root / OUTPUT_DIR, out / 'deliverables', skip=out)
     _copy_session_row(solve, session_id, out / 'session_stats.csv')
     util.write_json(out / 'provenance.json', provenance(solve, session_id))
     return out, {'files': sum(1 for _ in out.rglob('*') if _.is_file()),
@@ -118,11 +121,22 @@ def _copy_file(src, dest):
         shutil.copy2(src, dest)
 
 
-def _copy_tree(src, dest):
-    if Path(src).is_dir() and any(Path(src).iterdir()):
-        shutil.copytree(
-            src, dest, dirs_exist_ok=True,
-            ignore=shutil.ignore_patterns('.gitkeep', ARTIFACTS_DIR))
+def _copy_tree(src, dest, skip=None):
+    """Copies the deliverables; `skip` (the artifact itself, when it lies
+    under them) and the local artefacts directory stay out."""
+    src = Path(src).resolve()
+    skip = Path(skip).resolve() if skip is not None else None
+    if not src.is_dir() or not any(src.iterdir()):
+        return
+
+    def ignore(directory, names):
+        directory = Path(directory)
+        return [n for n in names
+                if n in ('.gitkeep', ARTIFACTS_DIR)
+                or (directory == src and n == LOCAL_ARTEFACTS_DIR)
+                or directory / n == skip]
+
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=ignore)
 
 
 def _read(path):

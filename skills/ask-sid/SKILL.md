@@ -31,7 +31,7 @@ Every session starts and ends the same way, whatever the flow.
 3. End: `log.md` `[session]` entry, rewrite `STATE.md`, tick `dod.md`,
    `harness session end`, checkpoint commit (`lab-record`, `git`). Work from
    a GitHub issue ends in `tools/bin/harness pr prepare`: a branch with the
-   session record whose PR closes the issue; the human pushes it, and the
+   issue's deliverables whose PR closes it; the human pushes it, and the
    task is done when `harness pr status` says merged and closed. Knowledge
    worth keeping goes through `learn`; harness defects through
    `harness feedback add`.

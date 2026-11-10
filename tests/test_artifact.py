@@ -80,6 +80,17 @@ class ArtifactTest(unittest.TestCase):
         self.assertEqual(out, dest.resolve())
         self.assertTrue((dest / 'provenance.json').is_file())
 
+    def test_emit_under_the_deliverables_does_not_recurse(self):
+        # Feedback 0.9.0: --to workspace/output/... copied the artifact into
+        # itself; the local artefacts of pr prepare are never deliverables.
+        output = self.root / 'workspace' / 'output'
+        (output / 'artefacts' / 'issue-1').mkdir(parents=True)
+        (output / 'artefacts' / 'issue-1' / 'old.md').write_text('old\n')
+        out, _ = artifact.emit(self.solve, 's1', dest=output / 'here')
+        self.assertTrue((out / 'deliverables' / 'best.md').is_file())
+        self.assertFalse((out / 'deliverables' / 'here').exists())
+        self.assertFalse((out / 'deliverables' / 'artefacts').exists())
+
     def test_session_id_is_required(self):
         from harness import HarnessError
         with self.assertRaises(HarnessError):

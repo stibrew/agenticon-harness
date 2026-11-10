@@ -401,8 +401,8 @@ def harness_commit(argv):
         return 0
     if a.repo == 'target':
         # Code that lives in the issue repository (output.target-repo) is
-        # committed on its work branch; `pr prepare` builds the PR branch on
-        # top of it, so each PR carries the code and the session record.
+        # committed on its work branch; `pr prepare` copies the declared code
+        # paths from it onto a PR branch built from the base branch.
         repo = solve.output_target_repo
         branch = solve.output_work_branch
         if not repo or not gitutil.is_repo(repo):
@@ -565,30 +565,38 @@ def harness_issue(argv):
 
 def harness_pr(argv):
     p = _parser('harness pr', 'Finish GitHub issue work through a pull '
-                'request: commit the session record on a branch in the '
-                'issue repo (the human pushes it), then follow it to merge.')
+                'request: commit the deliverables (report folders, declared '
+                'code) on a branch from the base in the issue repo (the '
+                'human pushes it), then follow it to merge. The session '
+                'artifact stays in workspace/output/artefacts/.')
     sub = p.add_subparsers(dest='cmd', required=True)
     prep = sub.add_parser('prepare', help='check the definition of done, '
-                          'emit the session artifact into output.target-repo, '
-                          'commit it on branch issue-<N>-<session>, write the '
-                          'PR body')
+                          'commit the deliverables on branch packet-<NAME> '
+                          'or issue-<N>-<session>, write the PR body')
     st = sub.add_parser('status', help='ask GitHub whether the PR is merged '
-                        'and closed the issue (the task is done only then)')
+                        'and closed its issues (the task is done only then)')
     for sp in (prep, st):
-        sp.add_argument('--issue', type=int, default=None,
-                        help='one issue of solve.json github.issues: only its '
-                             'checklist must hold, the PR closes only it')
+        which = sp.add_mutually_exclusive_group()
+        which.add_argument('--issue', type=int, default=None,
+                           help='one issue of solve.json github.issues: only '
+                                'its checklist must hold, the PR closes only '
+                                'it')
+        which.add_argument('--packet', default=None,
+                           help='a packet of solve.json github.packets: its '
+                                'issues must hold, the PR closes all of them')
     a = p.parse_args(argv)
     if a.cmd == 'prepare':
-        info = pr.prepare(ROOT, issue=a.issue)
+        info = pr.prepare(ROOT, issue=a.issue, packet=a.packet)
         print(f"[agenticon] committed {info['commit']} on branch "
-              f"{info['branch']} in {info['target']}")
+              f"{info['branch']} in {info['target']}: "
+              + ', '.join(info['committed']))
         print(f"[agenticon] PR title: {info['title']}")
         print(f"[agenticon] PR body: {info['body_file']}")
+        print(f"[agenticon] session artefacts (local): {info['artefacts']}")
         print(f"[agenticon] the human pushes it: git -C {info['target']} "
               f"push -u origin {info['branch']} (also under Needs human)")
         return 0
-    record = pr.status(ROOT, issue=a.issue)
+    record = pr.status(ROOT, issue=a.issue, packet=a.packet)
     print(f"[agenticon] PR status: {record['status']}"
           + (f" ({record['url']})" if record.get('url') else
              f" (branch {record['branch']} not opened as a PR yet)"))
