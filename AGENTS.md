@@ -231,7 +231,7 @@ count. An unrelated pass is refused.
 | `icon compare REF CAND` | Compare two output sets (kernel savepoints, any NetCDF/zarr); ledger record. |
 | `icon portmap init\|check MAP` | Fortran-to-C++ port map: every procedure mapped, no stubs, no linked Fortran originals. |
 | `icon quality` | Software-engineering gate from `solve.json` `quality` (warnings as errors, static analysis, format, tests, sanitizers, coverage, port map); ledger record. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit; `--repo target` for code in `output.target-repo` on `output.work-branch`. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit; `--repo target [--branch B]` for code in `output.target-repo` on `output.work-branch` (or a branch of `output.work-branches`, one per checkpoint). |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
 | `harness pr prepare \| status [--issue N \| --packet NAME]` | With `github.issues`: commit the deliverables (report folders, declared code) on a PR branch from the base in the issue repo (the human pushes it); the session artefacts stay in `workspace/output/artefacts/`; follow the PR to merge. The task is done when every issue is closed by a merged PR. |

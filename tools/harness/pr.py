@@ -198,18 +198,17 @@ def _resolve(target, branch, what):
 
 
 def _build_branch(root, solve, target, branch, base, found, reports, paths,
-                  subject, lines):
+                  subject, lines, source=None):
     """Commits the deliverables on `branch`, built from `base` in a
     worktree; returns (commit, committed paths). The clone's own checkout
     is not touched; on failure the branch is restored."""
     base_ref = _resolve(target, base, 'github.pr.base')
     work_ref = None
     if paths:
-        if not solve.output_work_branch:
+        if not source:
             raise HarnessError('code paths are declared, but solve.json '
                                'output.work-branch is empty')
-        work_ref = _resolve(target, solve.output_work_branch,
-                            'output.work-branch')
+        work_ref = _resolve(target, source, 'the packet\'s work branch')
     previous = gitutil.run(target, 'rev-parse', '--verify', '--quiet',
                            f'refs/heads/{branch}').stdout.strip()
     tree = (root / WORKTREES / branch).resolve()
@@ -339,7 +338,9 @@ def prepare(root, transport=None, issue=None, packet=None):
     commit, committed = _build_branch(
         root, solve, target, branch, base, found, reports, paths, title,
         [f'Closes {refs}', f'Deliverables only; session {session_id} stays '
-         'in the instance.'])
+         'in the instance.'],
+        source=((github.get('packet-source') or {}).get(packet)
+                if packet else None) or solve.output_work_branch)
 
     provenance = artifact.load_manifest(out)
     info = {'session': session_id, 'committed': committed,

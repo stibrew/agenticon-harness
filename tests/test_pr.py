@@ -325,6 +325,39 @@ class PullRequestTest(unittest.TestCase):
         self.assertEqual(git(self.target, 'rev-list', '--count',
                              'packet-p1').strip(), '2')
 
+    def test_packets_take_code_from_their_own_work_branch(self):
+        # Checkpoint 2 code lives on its own work branch so it never reaches
+        # a checkpoint 1 packet built from ocean-port.
+        self.configure(issues=[12, 13], output={
+            'work-branch': 'ocean-port',
+            'work-branches': {'ocean-port-cp2': str(self.root / 'cp2')}},
+            packets={'p1': [12], 'cp2': [13]},
+            **{'packet-paths': {'p1': ['target_ocean_model'],
+                                'cp2': ['target_ocean_model']},
+               'packet-source': {'cp2': 'ocean-port-cp2'}})
+        self.work_branch()
+        git(self.target, 'worktree', 'add', '-q', '-b', 'ocean-port-cp2',
+            str(self.root / 'cp2'), 'ocean-port')
+        (self.root / 'cp2' / 'target_ocean_model' / 'swm.cpp').write_text('x')
+        git(self.root / 'cp2', 'add', 'target_ocean_model/swm.cpp')
+        git(self.root / 'cp2', '-c', 'user.name=t', '-c', 'user.email=t@t',
+            'commit', '-q', '-m', 'cp2 code')
+        issues.sync(self.root)
+        self.finish_dod()
+        self.tick(f'{REPO}#13: Port the halo exchange')
+        p1 = git(self.target, 'ls-tree', '-r', '--name-only',
+                 pr.prepare(self.root, packet='p1')['branch'])
+        cp2 = git(self.target, 'ls-tree', '-r', '--name-only',
+                  pr.prepare(self.root, packet='cp2')['branch'])
+        self.assertNotIn('target_ocean_model/swm.cpp', p1)
+        self.assertIn('target_ocean_model/swm.cpp', cp2)
+        from harness.config import Solve
+        solve = Solve.load(self.root)
+        self.assertEqual(solve.work_checkout('ocean-port-cp2'),
+                         ('ocean-port-cp2', self.root / 'cp2'))
+        with self.assertRaisesRegex(HarnessError, 'not a work branch'):
+            solve.work_checkout('elsewhere')
+
     def test_packet_must_be_declared(self):
         self.configure_packets()
         self.finish_dod()
