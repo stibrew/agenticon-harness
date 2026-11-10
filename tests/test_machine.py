@@ -80,6 +80,18 @@ class GateTest(unittest.TestCase):
         self.assertIn('no machine-state record',
                       machine.contention('cpu', {}, CFG)[0])
 
+    def test_skipped_gate_judges_the_run_not_the_start_load(self):
+        # Back-to-back runs without the gate start at the previous run's
+        # load (round 4 of #38: 1.59 with 1.12 foreign cores in the run).
+        skipped = dict(IDLE, gate='skipped', load_start=7.1,
+                       foreign_cpu_cores=0.9)
+        self.assertEqual(machine.contention('cpu', skipped, CFG), [])
+        gated = dict(IDLE, gate='idle', load_start=7.1)
+        self.assertEqual(len(machine.contention('cpu', gated, CFG)), 1)
+        loaded = dict(skipped, foreign_cpu_cores=4.2)
+        self.assertIn('other load',
+                      machine.contention('cpu', loaded, CFG)[0])
+
     def test_load_sampler(self):
         sampler = machine.LoadSampler(interval=0.1)
         sampler.start()

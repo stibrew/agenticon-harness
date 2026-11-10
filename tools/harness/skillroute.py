@@ -234,9 +234,16 @@ def loaded(root, session_id, transcript_path, agent_id=''):
     for path in transcripts(transcript_path, agent_id):
         key = str(path)
         found = set(cache['skills'].get(key, []))
-        with open(path, 'rb') as f:
-            f.seek(cache['offsets'].get(key, 0))
-            chunk = f.read()
+        try:
+            with open(path, 'rb') as f:
+                f.seek(cache['offsets'].get(key, 0))
+                chunk = f.read()
+        except OSError:
+            # A subagent transcript can vanish between the glob and the
+            # open (agent stopped or cleaned up): its activations go too.
+            cache['offsets'].pop(key, None)
+            cache['skills'].pop(key, None)
+            continue
         # Only whole lines: a partly written last line is read next time.
         end = chunk.rfind(b'\n') + 1
         for line in chunk[:end].splitlines():

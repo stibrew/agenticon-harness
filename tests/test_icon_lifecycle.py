@@ -369,5 +369,43 @@ class ExecuteRunTest(unittest.TestCase):
         summary = json.loads((self.run_dir / 'summary.json').read_text())
         self.assertEqual(summary['status'], 'finished')
 
+class FindOutputsTest(unittest.TestCase):
+    """Output discovery for the run template that writes per-chunk dirs."""
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.exp = self.root / 'cpl_x'
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def _touch(self, rel):
+        path = self.exp / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('x')
+        return path
+
+    def test_chunk_dir_outputs_when_outdata_is_empty(self):
+        # cpl_r2b4_gb10: 24 outputs in work/run_<chunk>/ next to linked inputs.
+        (self.exp / 'outdata').mkdir(parents=True)
+        out = self._touch('work/run_20140120T000000-20140120T025920/'
+                          'cpl_x_atm_2d_mean_20140120T000000Z.nc')
+        src = self._touch('inputs/bc_sst.nc')
+        link = self.exp / 'work/run_20140120T000000-20140120T025920/bc_sst.nc'
+        link.symlink_to(src)
+        linked_named = (self.exp / 'work/run_20140120T000000-20140120T025920/'
+                        'cpl_x_linked.nc')
+        linked_named.symlink_to(src)
+        found = icon.find_outputs(self.exp)
+        self.assertEqual(list(found), [str(out.relative_to(self.exp))])
+
+    def test_outdata_wins_over_chunk_dirs(self):
+        # OMIP configs write to outdata/; their baselines must not change.
+        out = self._touch('outdata/cpl_x_oce_20100101T000000Z.nc')
+        self._touch('work/run_20100101T000000-20100101T235959/cpl_x_y.nc')
+        self.assertEqual(list(icon.find_outputs(self.exp)),
+                         [str(out.relative_to(self.exp))])
+
+
 if __name__ == '__main__':
     unittest.main()
