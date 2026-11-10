@@ -393,6 +393,9 @@ def harness_commit(argv):
                    choices=['harness', 'icon', 'target'])
     p.add_argument('--force', action='store_true',
                    help='allow a second checkpoint commit in one session')
+    p.add_argument('--branch', default='',
+                   help='with --repo target: a work branch of solve.json '
+                        'output.work-branches (default output.work-branch)')
     p.add_argument('paths', nargs='+')
     a = p.parse_args(argv)
     solve = Solve.load()
@@ -408,8 +411,7 @@ def harness_commit(argv):
         # Code that lives in the issue repository (output.target-repo) is
         # committed on its work branch; `pr prepare` copies the declared code
         # paths from it onto a PR branch built from the base branch.
-        repo = solve.output_target_repo
-        branch = solve.output_work_branch
+        branch, repo = solve.work_checkout(a.branch)
         if not repo or not gitutil.is_repo(repo):
             raise HarnessError('solve.json output.target-repo is not a git '
                                'clone; the human provides it')
