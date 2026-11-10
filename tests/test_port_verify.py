@@ -415,6 +415,11 @@ class RunVerifyTest(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, 'another configuration'):
             runcheck.set_baseline(self.solve, 'f2', tolerance_from=['e3'])
 
+    def test_contended_run_cannot_be_a_baseline(self):
+        self.make_run('f9', foreign_cpu_cores=4.1, gate='skipped')
+        with self.assertRaisesRegex(HarnessError, 'busy machine'):
+            runcheck.set_baseline(self.solve, 'f9')
+
     def test_physics_bound_violated(self):
         runcheck.set_baseline(self.solve, self.make_run('f1'))
         self.make_run('c1', env='increment_build1', to=np.full((2, 4), 99.0))

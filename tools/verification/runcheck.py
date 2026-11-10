@@ -512,6 +512,15 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
             'why in log.md. File it under ## Needs human.')
     if summary.get('status') != 'finished':
         raise HarnessError(f'{run_id} did not finish; not a baseline')
+    contended = machine.contention((job.get('build') or {}).get('kind'),
+                                   summary, solve.run_gate)
+    if contended:
+        # Its timing becomes the reference of every later --baseline check:
+        # a contended baseline makes all of them fail (2026-11-10: nine
+        # baselines set from rounds with 3-5 foreign cores).
+        raise HarnessError(f'{run_id} ran on a busy machine ('
+                           + '; '.join(contended) + '); a baseline needs a '
+                           'quiet run (icon run --gate, nothing else running)')
     if job.get('source_dirty') != 'no':
         raise HarnessError(f'{run_id} was built from a dirty tree '
                            f"(dirty={job.get('source_dirty')}); a baseline "
