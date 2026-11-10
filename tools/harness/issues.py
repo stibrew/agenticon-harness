@@ -194,7 +194,9 @@ def _milestone_issues(github, transport):
                 'reason': raw.get('state_reason') or '',
                 'url': raw.get('html_url', ''),
                 'labels': [label['name'] for label in raw.get('labels', [])],
-                'milestone': number})
+                'milestone': number,
+                'milestone_title': (raw.get('milestone') or {}).get(
+                    'title', '')})
         url = _next_link(link)
     return found, number
 
@@ -234,6 +236,8 @@ def _board_issues(github, transport):
                 'labels': [n['name'] for n in
                            (content.get('labels') or {}).get('nodes', [])],
                 'milestone': (content.get('milestone') or {}).get('number'),
+                'milestone_title': (content.get('milestone') or {}).get(
+                    'title', ''),
                 'status': status})
         if not items['pageInfo']['hasNextPage']:
             return found
@@ -259,7 +263,8 @@ def _named_issues(github, transport):
             'reason': raw.get('state_reason') or '',
             'url': raw.get('html_url', ''),
             'labels': [label['name'] for label in raw.get('labels', [])],
-            'milestone': (raw.get('milestone') or {}).get('number')})
+            'milestone': (raw.get('milestone') or {}).get('number'),
+            'milestone_title': (raw.get('milestone') or {}).get('title', '')})
     return found
 
 
@@ -347,8 +352,9 @@ def sync(root, transport=None):
     util.write_json(Path(root) / SNAPSHOT, {
         'source': {'github': scope(github)}, 'fetched': util.utc_now(),
         'items': items,
-        'issues': [{k: i[k] for k in ('repo', 'number', 'title', 'state',
-                                      'reason', 'url', 'body')}
+        'issues': [{**{k: i[k] for k in ('repo', 'number', 'title',
+                                         'state', 'reason', 'url', 'body')},
+                    'milestone_title': i.get('milestone_title', '')}
                    for i in found]})
     dod.write(root)
     return items

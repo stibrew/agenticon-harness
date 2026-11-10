@@ -20,6 +20,9 @@ def git(repo, *args):
                           capture_output=True, text=True).stdout
 
 
+MILESTONE = 'sprint-1-port-the-core'
+
+
 class FakeGitHub:
     """Issues and pull requests at the HTTP boundary."""
 
@@ -35,7 +38,8 @@ class FakeGitHub:
                     'body': BODY, 'state': self.issue_state,
                     'state_reason': 'completed' if self.issue_state ==
                     'closed' else None, 'html_url': 'https://x/12',
-                    'labels': [], 'milestone': None}, None
+                    'labels': [], 'milestone': {
+                        'number': 3, 'title': 'Sprint 1: Port the core'}}, None
         if parsed.path.endswith('/issues/13'):
             return {'number': 13, 'title': 'Halo exchange',
                     'body': '- [ ] Port the halo exchange\n',
@@ -68,89 +72,134 @@ class PullRequestTest(unittest.TestCase):
         self.patch = mock.patch.object(issues, 'http', self.github)
         self.patch.start()
         session.start(self.root, 'sess-0001')
+        for number in (12, 13):
+            self.write_report(number)
 
     def tearDown(self):
         self.patch.stop()
         support.remove(self.root)
         support.remove(self.target)
 
-    def configure(self, **github):
+    def configure(self, output=None, **github):
         data = json.loads((self.root / 'solve.json').read_text())
         data['github'] = {'repo': REPO, 'issues': [12], **github}
-        data['output'] = {'target-repo': str(self.target)}
+        data['output'] = {'target-repo': str(self.target), **(output or {})}
         data['definition-of-done'] = []
         (self.root / 'solve.json').write_text(json.dumps(data))
 
-    def finish_dod(self):
+    def write_report(self, number):
+        folder = self.root / pr.REPORTS_DIR / f'issue-{number}'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'report.md').write_text(f'# Report #{number}\n')
+        (folder / 'notes.md').write_text('notes\n')
+
+    def tick(self, text):
+        path = self.root / dod.DOD
+        path.write_text(path.read_text().replace(
+            f'- [ ] {text}', f'- [x] {text} (evidence: V-1)'))
+
+    def finish_dod(self, *more):
         ledger = self.root / 'lab_record' / 'verify' / 'ledger.jsonl'
         ledger.parent.mkdir(parents=True, exist_ok=True)
         ledger.write_text(json.dumps({
             'id': 'V-1', 'kind': 'compare', 'subject': 'ref/solver vs cxx',
             'passed': True, 'canonical': True}) + '\n')
         dod.write(self.root)
-        path = self.root / dod.DOD
-        path.write_text(path.read_text().replace(
-            f'- [ ] {REPO}#12: Port the solver',
-            f'- [x] {REPO}#12: Port the solver (evidence: V-1)'))
+        self.tick(f'{REPO}#12: Port the solver')
+        for text in more:
+            self.tick(text)
+
+    def work_branch(self):
+        """ocean-port, ahead of main by code and by an unrelated file."""
+        git(self.target, 'switch', '-q', '-c', 'ocean-port')
+        code = self.target / 'target_ocean_model'
+        code.mkdir()
+        (code / 'main.cpp').write_text('int\n')
+        (self.target / 'scratch.txt').write_text('not a deliverable\n')
+        git(self.target, 'add', 'target_ocean_model', 'scratch.txt')
+        git(self.target, '-c', 'user.name=t', '-c', 'user.email=t@t',
+            'commit', '-q', '-m', 'code')
+
+    def merge(self, branch, number, closes):
+        self.github.pulls.append({
+            'head': f'stibrew:{branch}', 'number': number, 'state': 'closed',
+            'merged_at': '2026-11-05T10:00:00Z', 'html_url': f'u/{number}',
+            'body': '\n'.join(f'Closes {REPO}#{n}' for n in closes)})
 
     def test_prepare_refuses_until_the_definition_of_done_holds(self):
         with self.assertRaisesRegex(HarnessError, 'unticked'):
             pr.prepare(self.root)
 
-    def test_prepare_commits_the_session_on_a_branch(self):
+    def test_prepare_commits_deliverables_only(self):
+        # Ruling 2026-11-09 (PRs #56/#57): the report folder goes to the
+        # issue repo; the lab record, ledger and provenance stay local.
         self.finish_dod()
         info = pr.prepare(self.root)
         branch = info['branch']
         self.assertTrue(branch.startswith('issue-12-'))
-        # The clone is left on its own branch, unchanged.
         self.assertEqual(git(self.target, 'branch', '--show-current').strip(),
                          'main')
-        files = git(self.target, 'ls-tree', '-r', '--name-only', branch)
-        for part in ('lab_record/dod.md', 'lab_record/log.md',
-                     'lab_record/verify/ledger.jsonl', 'provenance.json'):
-            self.assertIn(f'sess-0001/{part}', files)
+        files = git(self.target, 'ls-tree', '-r', '--name-only',
+                    branch).split()
+        self.assertEqual(sorted(files), [
+            'README.md', f'{MILESTONE}/issue-12/notes.md',
+            f'{MILESTONE}/issue-12/report.md'])
         message = git(self.target, 'log', '-1', '--format=%an|%B', branch)
         self.assertIn('Test Agent|', message)
         self.assertIn(f'Closes {REPO}#12', message)
         body = Path(info['body_file']).read_text()
         self.assertIn(f'Closes {REPO}#12', body)
         self.assertIn('V-1', body)
+        local = self.root / 'workspace' / 'output' / 'artefacts' / 'issue-12'
+        for part in ('lab_record/dod.md', 'lab_record/verify/ledger.jsonl',
+                     'provenance.json', 'deliverables/reports/issue-12/'
+                     'report.md'):
+            self.assertTrue((local / part).is_file(), part)
+        # The local artefacts are not copied into themselves.
+        self.assertFalse((local / 'deliverables' / 'artefacts').exists())
+        self.assertFalse((local / 'lab_record' / 'runs').exists())
+        self.assertFalse(list(self.target.glob('harness-artifacts')))
         state = (self.root / 'lab_record' / 'STATE.md').read_text()
         self.assertIn(f'git -C {self.target} push -u origin {branch}', state)
         self.assertEqual(pr.load(self.root)['status'], 'prepared')
 
+    def test_prepare_refuses_without_the_report(self):
+        self.finish_dod()
+        support.remove(self.root / pr.REPORTS_DIR / 'issue-12')
+        with self.assertRaisesRegex(HarnessError,
+                                    'reports/issue-12/report.md'):
+            pr.prepare(self.root)
+        self.assertNotIn('issue-12-', git(self.target, 'branch'))
 
-    def test_prepare_builds_on_the_work_branch(self):
-        # Code committed on the work branch reaches the PR with the record,
-        # and the PR is opened against the repository's base branch.
-        data = json.loads((self.root / 'solve.json').read_text())
-        data['output']['work-branch'] = 'ocean-port'
-        (self.root / 'solve.json').write_text(json.dumps(data))
-        git(self.target, 'switch', '-q', '-c', 'ocean-port')
-        (self.target / 'target_ocean_model').mkdir()
-        (self.target / 'target_ocean_model' / 'main.cpp').write_text('int\n')
-        git(self.target, 'add', 'target_ocean_model')
-        git(self.target, '-c', 'user.name=t', '-c', 'user.email=t@t',
-            'commit', '-q', '-m', 'code')
+    def test_prepare_builds_from_the_base_with_declared_code(self):
+        # The PR starts from main, carries the declared code paths as they
+        # are on the work branch, and nothing else of it; the clone stays
+        # on the work branch.
+        self.configure(output={'work-branch': 'ocean-port'},
+                       pr={'paths': ['target_ocean_model']})
+        self.work_branch()
         self.finish_dod()
         info = pr.prepare(self.root)
         files = git(self.target, 'ls-tree', '-r', '--name-only',
                     info['branch'])
         self.assertIn('target_ocean_model/main.cpp', files)
-        self.assertIn('sess-0001/lab_record/dod.md', files)
+        self.assertNotIn('scratch.txt', files)
+        self.assertEqual(
+            git(self.target, 'rev-parse', f"{info['branch']}~1").strip(),
+            git(self.target, 'rev-parse', 'main').strip())
         self.assertEqual(git(self.target, 'branch', '--show-current').strip(),
                          'ocean-port')
+        self.assertFalse((self.root / pr.WORKTREES / info['branch']).exists())
         state = (self.root / 'lab_record' / 'STATE.md').read_text()
         self.assertIn(f"compare/main...{info['branch']}", state)
 
     def test_required_artefacts(self):
-        self.configure(pr={'required': ['deliverables/report.md']})
+        self.configure(pr={'required': ['deliverables/extra.md']})
         self.finish_dod()
-        with self.assertRaisesRegex(HarnessError, 'deliverables/report.md'):
+        with self.assertRaisesRegex(HarnessError, 'deliverables/extra.md'):
             pr.prepare(self.root)
-        report = self.root / 'workspace' / 'output' / 'report.md'
-        report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text('# Report\n')
+        extra = self.root / 'workspace' / 'output' / 'extra.md'
+        extra.write_text('# Extra\n')
         self.assertIn('branch', pr.prepare(self.root))
 
     def test_target_must_be_the_issue_repo_and_clean(self):
@@ -239,6 +288,71 @@ class PullRequestTest(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, 'none prepared for #13'):
             pr.check_merged(self.root)
         self.assertEqual(pr.status(self.root, issue=12)['status'], 'done')
+
+    def configure_packets(self):
+        self.configure(issues=[12, 13], output={'work-branch': 'ocean-port'},
+                       packets={'p1': [12, 13], 'solo': [12], 'halo': [13]},
+                       **{'packet-paths': {'p1': ['target_ocean_model']}})
+        self.work_branch()
+        issues.sync(self.root)
+
+    def test_packet_closes_its_issues_with_their_deliverables(self):
+        self.configure_packets()
+        self.finish_dod()
+        with self.assertRaisesRegex(HarnessError, '#13 unticked'):
+            pr.prepare(self.root, packet='p1')
+        self.tick(f'{REPO}#13: Port the halo exchange')
+        info = pr.prepare(self.root, packet='p1')
+        self.assertEqual(info['branch'], 'packet-p1')
+        files = git(self.target, 'ls-tree', '-r', '--name-only',
+                    'packet-p1').split()
+        self.assertEqual(sorted(files), [
+            'README.md', 'issue-13/notes.md', 'issue-13/report.md',
+            f'{MILESTONE}/issue-12/notes.md',
+            f'{MILESTONE}/issue-12/report.md', 'target_ocean_model/main.cpp'])
+        self.assertEqual(git(self.target, 'branch', '--show-current').strip(),
+                         'ocean-port')
+        body = Path(info['body_file']).read_text()
+        for number in (12, 13):
+            self.assertIn(f'Closes {REPO}#{number}', body)
+        self.assertIn(f'- [x] {REPO}#13: Port the halo exchange', body)
+        self.assertEqual(pr.load(self.root, packet='p1')['issues'], [12, 13])
+        self.assertTrue((self.root / 'workspace' / 'output' / 'artefacts' /
+                         'packet-p1' / 'provenance.json').is_file())
+        # A second prepare rebuilds the branch from the base.
+        self.assertEqual(pr.prepare(self.root, packet='p1')['branch'],
+                         'packet-p1')
+        self.assertEqual(git(self.target, 'rev-list', '--count',
+                             'packet-p1').strip(), '2')
+
+    def test_packet_must_be_declared(self):
+        self.configure_packets()
+        self.finish_dod()
+        with self.assertRaisesRegex(HarnessError, 'not in solve.json'):
+            pr.prepare(self.root, packet='nope')
+        with self.assertRaisesRegex(HarnessError, 'exclusive'):
+            pr.prepare(self.root, issue=12, packet='solo')
+        self.configure(issues=[12], packets={'odd': [12, 99]})
+        with self.assertRaisesRegex(HarnessError, '#99 not in solve.json'):
+            pr.prepare(self.root, packet='odd')
+
+    def test_task_complete_with_packets(self):
+        self.configure_packets()
+        self.finish_dod(f'{REPO}#13: Port the halo exchange')
+        solo = pr.prepare(self.root, packet='solo')['branch']
+        self.merge(solo, 41, [12])
+        self.github.issue_state = 'closed'
+        with self.assertRaisesRegex(HarnessError, 'none prepared for #13'):
+            pr.check_merged(self.root)
+        halo = pr.prepare(self.root, packet='halo')['branch']
+        with self.assertRaisesRegex(HarnessError, '#13: its PR'):
+            pr.check_merged(self.root)
+        self.assertEqual(pr.status(self.root, packet='halo')['status'],
+                         'prepared')
+        self.merge(halo, 42, [13])
+        self.github.issue13_state = 'closed'
+        records = pr.check_merged(self.root)
+        self.assertEqual([r['status'] for r in records], ['done', 'done'])
 
     def test_pr_record_is_evidence(self):
         from harness import guard

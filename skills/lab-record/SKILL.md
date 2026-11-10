@@ -90,7 +90,7 @@ run is not evidence for a conclusion.
    (`tools/bin/harness dod sync` does it by hand); a retitled issue keeps
    its tick, an edited checklist line is a new item. Never close or edit
    the issues. When every box holds, `tools/bin/harness pr prepare` commits
-   the session record on the PR branch and lists the push and PR commands
+   the deliverables on the PR branch and lists the push and PR commands
    under Needs human; the task is complete only after `tools/bin/harness pr
    status` reports `done` (merged, closing the issue).
 4. `tools/bin/harness session end --outcome "<one line>" [--comment "..."]

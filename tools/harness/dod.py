@@ -297,11 +297,13 @@ def issue_items(root, repo, number):
     return [text for text in _items(root) if head.match(text)]
 
 
-def check_issue_complete(root, repo, number, transport=None):
+def check_issue_complete(root, repo, number, transport=None, sync=True):
     """As check_complete, for the items of one issue only: one pull request
-    per finished issue. Returns (done, total) of that issue."""
+    per finished issue. Returns (done, total) of that issue. `sync=False`
+    when the caller has just re-read GitHub (a packet of issues)."""
     from harness import issues
-    issues.sync(root, transport=transport)
+    if sync:
+        issues.sync(root, transport=transport)
     wanted = issue_items(root, repo, number)
     if not wanted:
         raise HarnessError(f'{repo}#{number} has no definition-of-done items '

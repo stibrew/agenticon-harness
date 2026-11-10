@@ -40,9 +40,9 @@ committed before it starts (see below).
 (`solve.json` `output.target-repo`, e.g. `target_ocean_model/` of the port's
 issue board) on its work branch `output.work-branch`. It is free as well. The
 clone must already be on that branch: the human creates it, the harness
-refuses otherwise and never switches. `harness pr prepare` builds the PR
-branch on top of the work branch, so the PR carries the code with the session
-record.
+refuses otherwise and never switches. `harness pr prepare` copies the code
+paths declared in `solve.json` `github` from the work branch onto a PR branch
+built from the base branch.
 
 ## When
 
@@ -58,10 +58,13 @@ record.
 
 ## The PR that closes a GitHub issue
 
-With `solve.json` `github.issues`, `tools/bin/harness pr prepare` makes the
-one commit in the issue repository's clone (`output.target-repo`): the
-session artifact on branch `issue-<N>-<session>`, subject `Close #N: title`,
-detail line `Closes owner/name#N`. Do not commit there by hand for this.
+With `solve.json` `github.issues`, `tools/bin/harness pr prepare [--issue N |
+--packet NAME]` makes the one commit in the issue repository's clone
+(`output.target-repo`), in a worktree from the base branch: deliverables only
+(`workspace/output/reports/issue-N/` as `<milestone-slug>/issue-N/`, declared
+code) on branch `packet-<NAME>` or `issue-<N>-<session>`, detail line
+`Closes owner/name#N`. The session artifact stays in
+`workspace/output/artefacts/`. Do not commit there by hand for this.
 Pushing it and opening the PR are the human's (the exact commands are under
 Needs human).
 
