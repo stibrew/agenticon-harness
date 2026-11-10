@@ -396,6 +396,25 @@ class RunVerifyTest(unittest.TestCase):
         result = runcheck.verify(self.solve, 'c2', baseline=True)
         self.assertFalse(result['passed'])
 
+    def test_decomposition_ensemble_members_may_differ_in_rank_count(self):
+        # TC2 (human ruling 2026-11-09): members differ in the number of
+        # ocean ranks, which icon_master.namelist records.
+        def master(run_id, ranks, extra=''):
+            (self.root / 'lab_record' / 'runs' / run_id / 'namelists' /
+             'icon_master.namelist').write_text(
+                f"&master_model_nml\n model_max_rank = {ranks - 1}.0\n"
+                f" model_rank_group_size = {ranks}.0\n{extra}/\n")
+        master(self.make_run('f1'), 8)
+        master(self.make_run('e1', to=np.full((2, 4), 10.0 + 1e-6)), 2)
+        master(self.make_run('e2', to=np.full((2, 4), 10.0 - 1e-6)), 4)
+        runcheck.set_baseline(self.solve, 'f1', tolerance_from=['e1', 'e2'])
+        master(self.make_run('f2'), 8)
+        master(self.make_run('e3', to=np.full((2, 4), 10.0 + 1e-6)), 2,
+               " model_min_rank = 1.0\n")
+        (self.root / 'tests' / 'baseline' / 'cpl.json').unlink()
+        with self.assertRaisesRegex(HarnessError, 'another configuration'):
+            runcheck.set_baseline(self.solve, 'f2', tolerance_from=['e3'])
+
     def test_physics_bound_violated(self):
         runcheck.set_baseline(self.solve, self.make_run('f1'))
         self.make_run('c1', env='increment_build1', to=np.full((2, 4), 99.0))
