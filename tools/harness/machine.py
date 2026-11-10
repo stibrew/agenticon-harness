@@ -92,11 +92,23 @@ def mixed_levels(flags):
                      for level, langs in sorted(levels.items()))
 
 
+# Build-record keys of a sub-build that replaces part of ICON's Fortran (the
+# C++ ocean of the in-ICON build, ADR-0020 H6). A record without such a key
+# built that part in Fortran, so the comparison takes its Fortran flags.
+REPLACES_FORTRAN = ('C++ externals/ocean_cpp',)
+
+
+def _flags_for(record, lang):
+    if lang not in record and lang in REPLACES_FORTRAN:
+        return record.get('Fortran', '')
+    return record.get(lang, '')
+
+
 def flag_differences(a, b):
     """Optimisation levels that differ between two flag records."""
     out = []
     for lang in sorted(set(a) | set(b)):
-        la, lb = opt_level(a.get(lang, '')), opt_level(b.get(lang, ''))
+        la, lb = opt_level(_flags_for(a, lang)), opt_level(_flags_for(b, lang))
         if la != lb:
             out.append(f"{lang} {la or '-'} vs {lb or '-'}")
     return out

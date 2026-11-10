@@ -92,6 +92,20 @@ class GateTest(unittest.TestCase):
         self.assertIn('other load',
                       machine.contention('cpu', loaded, CFG)[0])
 
+    def test_cpp_ocean_flags_compare_with_the_fortran_ocean(self):
+        # ADR-0020 H6: the cpp member (build-20261109T214130Z) records
+        # "C++ externals/ocean_cpp"; the Fortran reference has no such key.
+        ref = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2'}
+        cpp = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2',
+               'C++ externals/ocean_cpp': '-g -O2'}
+        self.assertEqual(machine.flag_differences(cpp, ref), [])
+        slow = dict(cpp, **{'C++ externals/ocean_cpp': '-g -O0'})
+        self.assertEqual(machine.flag_differences(slow, ref),
+                         ['C++ externals/ocean_cpp -O0 vs -O2'])
+        other = dict(ref, **{'C++ externals/iconmath': '-O2'})
+        self.assertEqual(machine.flag_differences(ref, other),
+                         ['C++ externals/iconmath - vs -O2'])
+
     def test_load_sampler(self):
         sampler = machine.LoadSampler(interval=0.1)
         sampler.start()
