@@ -318,7 +318,12 @@ def icon_quality(argv):
     solve = Solve.load()
     lk = icon.lock(solve)
     owner = f'quality:{os.getpid()}'
-    lk.acquire(owner)
+    # Queue behind a running job as icon run and icon build do (0.9.0).
+    lk.acquire_wait(owner, float(solve.run_gate.get('lock-wait-s', 7200)),
+                    icon.LOCK_POLL_S,
+                    lambda held: print(f"[agenticon] {owner}: machine lock held "
+                                       f"by {(held or {}).get('owner', '?')}; "
+                                       'queued', file=sys.stderr, flush=True))
     heartbeat = icon.Heartbeat(lk)
     heartbeat.start()
     try:
