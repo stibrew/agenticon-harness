@@ -399,6 +399,18 @@ class FindOutputsTest(unittest.TestCase):
         found = icon.find_outputs(self.exp)
         self.assertEqual(list(found), [str(out.relative_to(self.exp))])
 
+    def test_coupling_yaml_kept_with_the_run_record(self):
+        out = self._touch('work/run_20140120T000000-20140120T025920/'
+                          'coupling.yaml')
+        run_dir = self.root / 'rec'
+        run_dir.mkdir()
+        digest = icon._capture_coupling_yaml(self.exp, run_dir)
+        self.assertEqual((run_dir / 'coupling.yaml').read_text(), 'x')
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(icon._capture_coupling_yaml(self.root / 'none',
+                                                     run_dir), '')
+        self.assertTrue(out.is_file())
+
     def test_outdata_wins_over_chunk_dirs(self):
         # OMIP configs write to outdata/; their baselines must not change.
         out = self._touch('outdata/cpl_x_oce_20100101T000000Z.nc')

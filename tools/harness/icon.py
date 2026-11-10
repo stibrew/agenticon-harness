@@ -5,6 +5,7 @@ A job runs in a detached process (harness.runner) so that it outlives the
 agent session that started it.
 """
 import getpass
+import hashlib
 import os
 import shlex
 import signal
@@ -677,6 +678,8 @@ def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
                    find_outputs(Path(job['exp_root']))),
                'namelists': namelist.capture(job['exp_root'],
                                              run_dir / namelist.CAPTURE_DIR),
+               'coupling_yaml': _capture_coupling_yaml(
+                   Path(job['exp_root']), run_dir),
                'simulated_s': job.get('simulated_s'),
                'time_step_s': job.get('time_step_s'),
                'sdpd_total': _sdpd(job.get('simulated_s'),
@@ -704,6 +707,23 @@ def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
         'record': os.path.relpath(run_dir, solve.root),
         'notes': job.get('notes', '')})
     return rc
+
+
+def _capture_coupling_yaml(exp_root, run_dir):
+    """Keeps a coupled run's coupling.yaml with the run record (#37 DoD:
+    "coupling.yaml kept with the run record"); returns its sha256, or ''.
+
+    The YAC configuration sits in the work directory of the first chunk
+    (work/run_<chunk>/) or in work/; it is not a namelist, so it is kept
+    beside the captured namelists, not among them.
+    """
+    found = sorted(exp_root.glob('work/run_*/coupling.yaml')) or sorted(
+        exp_root.glob('work/coupling.yaml'))
+    if not found:
+        return ''
+    dest = run_dir / 'coupling.yaml'
+    dest.write_bytes(found[0].read_bytes())
+    return hashlib.sha256(dest.read_bytes()).hexdigest()
 
 
 def _gate(solve, job):
