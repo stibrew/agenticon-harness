@@ -125,12 +125,13 @@ def prepare_config(src_config, env_dir, out_path, environment):
     return out
 
 
-def prepare_environment(src_dir, out_dir, env_dir):
+def prepare_environment(src_dir, out_dir, env_dir, fill=None):
     """Copies the machine's mkexp environment with paths for env_dir.
 
     src_dir is machines/<name> or its legacy/. Executable paths are pointed
-    at the builds in env_dir, and a legacy [MPI] command naming
-    mpmd-launch.sh at src_dir's copy of it.
+    at the builds in env_dir, a legacy [MPI] command naming mpmd-launch.sh
+    at src_dir's copy of it, and each {key} of `fill` is replaced by its
+    value (cpus, input_root).
     """
     src = Path(src_dir) / 'mkexp' / 'environments'
     dst = Path(out_dir) / 'mkexp' / 'environments'
@@ -143,5 +144,7 @@ def prepare_environment(src_dir, out_dir, env_dir):
             continue
         text = _rewrite_builds(path.read_text(), env_dir)
         text = _MPI_COMMAND.sub(lambda m: f'{m.group(1)}{launcher}', text)
+        for key, value in (fill or {}).items():
+            text = text.replace(f'{{{key}}}', str(value))
         (dst / path.name).write_text(text)
     return dst

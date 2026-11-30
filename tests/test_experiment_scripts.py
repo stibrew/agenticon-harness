@@ -7,7 +7,7 @@ every run would overwrite the reference outputs a baseline pins.
 import json
 import unittest
 
-from harness import icon
+from harness import HarnessError, icon
 from harness.config import Solve
 from tests import support
 
@@ -79,6 +79,28 @@ class ModelRootScriptsTest(unittest.TestCase):
         self.assertEqual(scripts, member / 'oce_exp_gb10' / 'scripts')
         values = icon.experiment_values(self.solve, exp, self.env)
         self.assertEqual(values['scripts_dir'], str(scripts))
+
+
+    def test_machine_without_legacy_refuses_the_old_layout(self):
+        # The fake tree has no new-layout DEFAULT.run.tmpl: icon-2026.04.
+        data = json.loads((self.root / 'solve.json').read_text())
+        data['icon']['machine'] = 'gcc'
+        (self.root / 'solve.json').write_text(json.dumps(data))
+        solve = Solve.load(self.root)
+        with self.assertRaisesRegex(HarnessError, 'supports only the newer'):
+            icon.generate_experiment(solve, str(self.config), (),
+                                     build='cpu', env_dir=self.env)
+
+
+
+class UsesGpuTest(unittest.TestCase):
+
+    def test_cpu_builds_are_not_sampled(self):
+        self.assertFalse(icon.uses_gpu({'build_kind': 'cpu'}))
+        self.assertFalse(icon.uses_gpu({'build': {'kind': 'cpu'}}))
+        self.assertTrue(icon.uses_gpu({'build_kind': 'gpu'}))
+        # Records from before 1.0 carry neither; they were GPU runs.
+        self.assertTrue(icon.uses_gpu({}))
 
 
 if __name__ == '__main__':

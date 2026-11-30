@@ -40,7 +40,7 @@ for f in configure env.sh profile.json; do
     [ -e "${machine_dir}/${f}" ] || { echo "missing ${machine_dir}/${f}" >&2; exit 1; }
 done
 
-for tool in git make python3 rsync; do
+for tool in git make python3; do
     command -v "${tool}" >/dev/null || { echo "missing: ${tool}" >&2; exit 1; }
 done
 ICON_SRC_DIR="$(cd "${ICON_SRC}" && pwd)"
@@ -101,18 +101,24 @@ step_venv() {
 }
 
 # Out-of-source builds need the run-script inputs next to them, as ICON's
-# own configure wrappers copy them.
+# own configure wrappers copy them: run/ without the *.in templates, with
+# standard_* and mkexp linked, and the data directories of the externals.
 copy_run_inputs() {
-    rsync -ua "${ICON_SRC_DIR}/run" . --exclude='*.in' --exclude='.*' \
-        --exclude='standard_*' --exclude=mkexp
-    ln -sf -t run/ "${ICON_SRC_DIR}"/run/standard_* "${ICON_SRC_DIR}/run/mkexp"
-    local dir
+    local f dir
+    mkdir -p run
+    for f in "${ICON_SRC_DIR}"/run/*; do
+        case "${f##*/}" in
+            *.in) ;;
+            standard_*|mkexp) ln -sfn "${f}" "run/${f##*/}" ;;
+            *) cp -Rpu "${f}" run/ ;;
+        esac
+    done
     for dir in externals/art/runctrl_examples externals/ecrad/data externals/jsbach/data; do
         if [ -d "${ICON_SRC_DIR}/${dir}" ]; then
-            mkdir -p "${dir}" && rsync -ua "${ICON_SRC_DIR}/${dir}/" "${dir}"
+            mkdir -p "${dir}" && cp -Rpu "${ICON_SRC_DIR}/${dir}/." "${dir}/"
         fi
     done
-    rsync -ua "${ICON_SRC_DIR}/make_runscripts" "${ICON_SRC_DIR}/scripts" .
+    cp -Rpu "${ICON_SRC_DIR}/make_runscripts" "${ICON_SRC_DIR}/scripts" .
     ln -sfn "${ICON_SRC_DIR}/data" data
     ln -sfn "${ICON_SRC_DIR}/vertical_coord_tables" vertical_coord_tables
 }
@@ -123,11 +129,15 @@ if [ -n "${ICON_CONFIGURE_EXTRA:-}" ]; then
     echo "== extra configure arguments: ${extra_configure[*]}"
 fi
 
+require_kind() {
+    case " ${KINDS[*]} " in *" $1 "*) ;; *)
+        echo "this machine builds ${KINDS[*]}, not $1" >&2; exit 2 ;;
+    esac
+}
+
 step_build() {
     local kind="$1" dir args=()
-    case " ${KINDS[*]} " in *" ${kind} "*) ;; *)
-        echo "this machine builds ${KINDS[*]}, not ${kind}" >&2; exit 2 ;;
-    esac
+    require_kind "${kind}"
     dir="$(build_dir "${kind}")"
     # The CPU build carries YAC's Python binding and the install prefix.
     if [ "${kind}" = cpu ]; then
@@ -163,9 +173,11 @@ step_hiopy() {
 case "${what}" in
     source)  step_source ;;
     venv)    step_venv ;;
-    gpu|cpu) step_source; [ "${what}" = cpu ] && step_venv; step_build "${what}" ;;
-    yac)     step_yac ;;
-    hiopy)   step_hiopy ;;
+    gpu|cpu) require_kind "${what}"; step_source
+             if [ "${what}" = cpu ]; then step_venv; fi
+             step_build "${what}" ;;
+    yac)     require_kind cpu; step_yac ;;
+    hiopy)   require_kind cpu; step_hiopy ;;
     all)
         step_source
         step_venv

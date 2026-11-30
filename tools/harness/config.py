@@ -176,6 +176,13 @@ class Solve:
             return json.load(f)
 
     @property
+    def icon_input_root(self):
+        """Root of ICON's input pool (grids, forcing, restarts): icon.input-root,
+        else $ICON_INPUT_ROOT, else DKRZ's /pool/data."""
+        return (self.get('icon', 'input-root')
+                or os.environ.get('ICON_INPUT_ROOT') or '/pool/data')
+
+    @property
     def icon_component(self):
         """The component being worked on (harness.components); its loop
         timer is the run's timer_loop_s. Empty: the atmosphere if present."""

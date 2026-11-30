@@ -11,7 +11,7 @@ config name under `tools/build_and_run_icon/experiments`, such as `cpl_r2b4`,
 or a path to a mkexp config).
 
 `icon.machine` names a profile in `tools/build_and_run_icon/machines/`
-(`gb10`, `gcc-cpu`): its configure wrapper, build kinds and mkexp
+(`gb10`, `gcc`): its configure wrapper, build kinds and mkexp
 environment. Experiment ids are `<config>_<machine>`, so results and
 baselines stay per machine.
 

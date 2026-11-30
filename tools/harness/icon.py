@@ -480,7 +480,8 @@ def generate_experiment(solve, config=None, overrides=(), build='',
         '' if cfg_path.stem.endswith(suffix) else suffix)
     cfg = mkexp.prepare_config(cfg_path, env_dir, overlay / f'{exp}.config',
                                profile['environment'])
-    mkexp.prepare_environment(machine_env, overlay, env_dir)
+    mkexp.prepare_environment(machine_env, overlay, env_dir, {
+        'cpus': os.cpu_count(), 'input_root': solve.icon_input_root})
     default_env = (src / 'experiments').resolve()
     if env_dir.resolve() != default_env and 'MODEL_ROOT' not in ov:
         ov['MODEL_ROOT'] = str(env_dir / exp)
