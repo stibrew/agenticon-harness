@@ -110,8 +110,8 @@ Work:
 - Judgement calls the task does not settle: decide and log them as
   `[decision]`; departures from `plan.md` as `[deviation]`. Both are reported
   to the human at the end.
-- The obvious fix failed twice: `root-cause-investigator` skill. The approach
-  itself is failing: `dead-end` skill. Real but out of scope: `backlog` skill.
+- The obvious fix failed twice, or the approach itself is failing:
+  `debugging` skill. Real but out of scope: a backlog item (`lab-record`).
 
 End (the `Stop` hook refuses to end a session that changed things without
 this):
@@ -255,7 +255,7 @@ turned into one with `harness init`, with its own `solve.json` and lab
 record. Three rules keep the two in step:
 
 - Something wrong or missing in the harness itself is filed with
-  `harness feedback add` (the `learn` skill says what qualifies), never
+  `harness feedback add` (`lab-record` says what qualifies), never
   fixed ad hoc in the instance's `tools/` or skills beyond what the task
   needs.
 - Newer harness versions arrive through `harness upgrade`, which replaces
@@ -267,57 +267,36 @@ record. Three rules keep the two in step:
 - The generated adapters (`.claude/settings.json`, `.opencode/opencode.json`,
   `.opencode/agents/*`) are never edited by hand:
   `tools/harness/policy.py` is the source and `harness sync` renders it
-  for every runtime. Maintenance sessions in the boilerplate follow the
-  `harvest` skill.
+  for every runtime.
 
 ## Skills
 
-`git`, `code-style`, `lab-record`, `icon-workflow`, `port-verification` are
-harness-specific;
-`harvest` is for maintenance sessions in the boilerplate only.
-`writing-style`, `root-cause-investigator`, `dialectic`, `backlog`, `learn`,
-`dead-end` are adapted from umputun/cc-thingz (MIT). Activate the ones that
-apply before acting; they are short. Unsure which applies, or at a phase
-boundary: `ask-sid`, the router over every skill and flow.
-
-The HPC skills carry the engineering knowledge for the port and its
-performance work. Activate them by the work, not by the task's name:
+Skills are written for every runtime: under opencode nothing enforces them,
+so read the matching SKILL.md before acting. Unsure which applies, or at a
+phase boundary: `ask-sid`, the router over every skill and flow.
 
 | Work | Skills |
 |---|---|
-| Any change to parallel or performance-relevant code; planning a port or an optimisation | `hpc` |
-| Measuring or improving speed: SDPD, timers, profilers (`nsys`, `ncu`, `likwid-*`, `perf`), roofline, vectorisation | `node-performance` |
-| Memory layout, loop order, blocking/tiling, `nproma`, AoS/SoA, NUMA, false sharing | `cache-optimization` |
-| Halo exchange, reductions across ranks, decomposition, any `MPI_*` call or ICON's `mo_mpi`/`mo_sync` | `mpi` |
-| Writing or reviewing C++ (`.cpp`, `.hpp`, `.cu`), CMake | `modern-cpp` |
+| Starting a task, `plan.md`, work larger than a session, implementing a task, stress-testing a plan or claim | `planning` |
+| Writing or changing any code or test; module design; naming; self-review of a diff | `programming-style-guide` |
 | Reading or changing Fortran (`.f90`, `.F90`, `.incf`) | `fortran` |
+| Writing or reviewing C++ (`.cpp`, `.hpp`, `.cu`), CMake | `modern-cpp` |
 | `!$ACC` / `#pragma acc`, GPU data movement, async queues | `openacc` |
-| `Kokkos::` views, policies, execution and memory spaces | `kokkos` |
 | `!$OMP` / `#pragma omp`, CPU threading or `target` offload | `openmp` |
+| `Kokkos::` views, policies, execution and memory spaces | `kokkos` |
+| Halo exchange, reductions across ranks, decomposition, any `MPI_*` call | `mpi` |
+| Speed: timers, SDPD, profilers, roofline, `nproma`, layout, a speed claim | `performance` |
+| Any ICON build, experiment, run or verify | `icon-workflow` |
+| Porting or changing a component; baselines; milestones | `port-verification` |
+| Something fails, differs or regressed; two fixes did not hold | `debugging` |
+| `STATE.md`, `log.md`, `plan.md`, backlog, session end, what was learned | `lab-record` |
+| Any git write | `git` |
+| Prose another agent or the human reads | `writing-style` |
 
-Engineering-practice skills, adapted from mattpocock/skills (MIT) and
-AC-framework (MIT), each with an "In this harness" section that wins over
-the upstream text:
-
-| Work | Skills |
-|---|---|
-| Implementing a plan task, a port map entry or a wayfinder ticket | `implement` |
-| Writing or changing tests (any `tests/`, `test_*`, `*_test.*` file); savepoint tests | `tdd` |
-| Writing or reviewing C++ for maintainability; refactoring; technical debt | `code-maintainability` |
-| Reviewing a diff against its spec (plan task, ticket, Fortran procedure) and the standards; with Claude Code's `/code-review` for bugs | `spec-standards-review` |
-| Designing an interface, a module or a seam | `codebase-design` |
-| Looking for deepening refactors in the port or the harness | `improve-codebase-architecture` |
-| Planning an effort larger than one session (the whole port, a component) | `wayfinder` |
-| Stress-testing a plan or decision with the human | `grilling` |
-| Naming things: the port's `GLOSSARY.md`, ADRs | `domain-modeling` |
-
-Under Claude Code the hooks enforce this (`tools/harness/skillroute.py`): an
-Edit/Write of Fortran or C++ (C++ also needs `code-maintainability`), of a
-test file (`tdd`), of code containing OpenACC, OpenMP, Kokkos or MPI, or a
-profiler command, is denied until the session has activated the matching
-skill with the Skill tool; the prompt reminder names the skills a prompt
-touches. solve.json `skills.gate` = `remind` or `off` relaxes it. Under
-opencode and the API there are no hooks: use the table yourself.
+`writing-style` and parts of `debugging` and `lab-record` are adapted from
+umputun/cc-thingz (MIT); `planning` and `programming-style-guide` from
+mattpocock/skills and AC-framework (MIT); the HPC skills carry their own
+licence notes.
 
 ## Runtimes
 

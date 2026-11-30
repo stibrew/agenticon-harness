@@ -56,10 +56,10 @@ When you ask about something not in Core Frameworks, I read the relevant chapter
 
 | # | Clause | Title | Key topics |
 |---|--------|-------|------------|
-| [ch01](chapters/ch01-scope.md) | 1 | Scope | what the standard does/doesn't specify |
-| [ch02](chapters/ch02-normative-references.md) | 2 | Normative references | IEEE 60559:2020, ISO 646/10646 |
+| ch01 (not kept in this harness; see the standard) | 1 | Scope | what the standard does/doesn't specify |
+| ch02 (not kept in this harness; see the standard) | 2 | Normative references | IEEE 60559:2020, ISO 646/10646 |
 | [ch03](chapters/ch03-terms-definitions.md) | 3 | Terms and definitions | 243 normative terms; declared/dynamic type |
-| [ch04](chapters/ch04-notation-conformance.md) | 4 | Notation, conformance, compatibility | Rxxx/Cxxx, conformance, F-version deltas |
+| ch04 (not kept in this harness; see the standard) | 4 | Notation, conformance, compatibility | Rxxx/Cxxx, conformance, F-version deltas |
 | [ch05](chapters/ch05-fortran-concepts.md) | 5 | Fortran concepts | program-unit hierarchy, statement order |
 | [ch06](chapters/ch06-lexical-tokens.md) | 6 | Lexical tokens and source form | names, operators, free form (10k chars) |
 | [ch07](chapters/ch07-types.md) | 7 | Types | type params, polymorphism, enums, TYPEOF |
@@ -67,8 +67,8 @@ When you ask about something not in Core Frameworks, I read the relevant chapter
 | [ch09](chapters/ch09-data-objects.md) | 9 | Use of data objects | sections, ALLOCATE, coarrays, image selectors |
 | [ch10](chapters/ch10-expressions-assignment.md) | 10 | Expressions and assignment | precedence, conditional expr, WHERE/FORALL |
 | [ch11](chapters/ch11-execution-control.md) | 11 | Execution control | DO CONCURRENT+REDUCE, SELECT TYPE/RANK, BLOCK |
-| [ch12](chapters/ch12-io-statements.md) | 12 | Input/output statements | OPEN/READ/WRITE, stream, async, NEWUNIT |
-| [ch13](chapters/ch13-io-editing.md) | 13 | Input/output editing | edit descriptors, AT, LZ, rounding |
+| ch12 (not kept in this harness; see the standard) | 12 | Input/output statements | OPEN/READ/WRITE, stream, async, NEWUNIT |
+| ch13 (not kept in this harness; see the standard) | 13 | Input/output editing | edit descriptors, AT, LZ, rounding |
 | [ch14](chapters/ch14-program-units.md) | 14 | Program units | modules, submodules, USE association |
 | [ch15](chapters/ch15-procedures.md) | 15 | Procedures | interfaces, PURE/SIMPLE/ELEMENTAL, generics |
 | [ch16](chapters/ch16-intrinsic-procedures.md) | 16 | Intrinsic procedures and modules | intrinsics, SPLIT/TOKENIZE, IEEE/C/ENV modules |
@@ -77,7 +77,7 @@ When you ask about something not in Core Frameworks, I read the relevant chapter
 | [ch19](chapters/ch19-scope-association.md) | 19 | Scope, association, definition | scoping, associations, defined/undefined |
 | [ch20](chapters/ch20-annex-a-processor-dependencies.md) | A | Processor dependencies | the portability-hazard catalogue |
 | [ch21](chapters/ch21-annex-b-deleted-obsolescent.md) | B | Deleted & obsolescent features | what not to use + replacements |
-| [ch22](chapters/ch22-annex-c-extended-notes.md) | C | Extended notes | F2018 feature list, worked examples |
+| ch22 (not kept in this harness; see the standard) | C | Extended notes | F2018 feature list, worked examples |
 
 ## Topic Index
 

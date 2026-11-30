@@ -54,8 +54,8 @@ a rebuild of the same source reuses the current one.
 ## Skills for the work around a run
 
 Changing Fortran: `fortran` (and `openacc`/`openmp` for directive code).
-Measuring or improving speed: `hpc`, `node-performance`, and
-`cache-optimization` for layout or `nproma` changes. Rank counts, halos and
+Measuring or improving speed: `performance`, and
+`performance` for layout or `nproma` changes. Rank counts, halos and
 reductions: `mpi`. The hooks deny edits and profiler commands until the
 matching skill is active (AGENTS.md, Skills).
 

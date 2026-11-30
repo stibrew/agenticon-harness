@@ -215,7 +215,7 @@ The body may run on a GPU. It must not:
 - Kokkos Tools load at run time: `--kokkos-tools-libs=<lib>` or
   `KOKKOS_TOOLS_LIBS`. `kp_kernel_timer` and `space-time-stack` for a
   first look, `nvtx-connector` to see kernel names and regions in `nsys`
-  (`node-performance`), `kp_kernel_logger` to trace launches.
+  (`performance`), `kp_kernel_logger` to trace launches.
 - Mark phases with `Kokkos::Profiling::ScopedRegion region("name");`.
 - Timers around kernels fence first (a GPU kernel returns at once);
   construct timers outside parallel regions, start and stop them outside
