@@ -275,7 +275,7 @@ class RunVerifyTest(unittest.TestCase):
     """icon verify on registered runs: the port against a Fortran baseline."""
 
     def setUp(self):
-        self.root = support.make_root()
+        self.root = support.make_root(git=True)
         self.write_solve()
 
     def tearDown(self):
@@ -325,6 +325,18 @@ class RunVerifyTest(unittest.TestCase):
         self.assertTrue(result['canonical'])
         record = ledger.find(self.solve, result['ledger_id'])
         self.assertTrue(ledger.is_evidence(record))
+        self.assertFalse(record['harness']['dirty'])
+
+    def test_pass_from_a_dirty_harness_is_not_evidence(self):
+        runcheck.set_baseline(self.solve, self.make_run('f1'))
+        self.make_run('c1', env='increment_build1')
+        (self.root / 'tools').mkdir(exist_ok=True)
+        (self.root / 'tools' / 'tweak.py').write_text('LOOSE = True\n')
+        result = runcheck.verify(self.solve, 'c1', baseline=True)
+        record = ledger.find(self.solve, result['ledger_id'])
+        self.assertTrue(record['passed'])
+        self.assertFalse(ledger.is_evidence(record))
+        self.assertIn('harness dirty', record['overrides'])
 
     def test_baseline_rules(self):
         self.make_run('c0', env='increment_build1')

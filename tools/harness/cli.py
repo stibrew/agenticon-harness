@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
+from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
 from harness import hooks, issues, maintenance, policy, pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
@@ -640,43 +640,6 @@ def harness_artifact(argv):
     return 0
 
 
-def harness_guard(argv):
-    p = _parser('harness guard', 'sudo/push policy: record a refused '
-                'request (three shut the harness down), check a command, '
-                'show or reset the state.')
-    sub = p.add_subparsers(dest='cmd', required=True)
-    s = sub.add_parser('strike', help='record a refused request')
-    s.add_argument('--what', required=True, choices=['sudo', 'push'])
-    s.add_argument('--reason', required=True, help='quote the request')
-    s.add_argument('--command', default='',
-                   help='the exact command, filed under Needs human')
-    c = sub.add_parser('check', help='would this command be denied?')
-    c.add_argument('command', nargs=argparse.REMAINDER)
-    sub.add_parser('status')
-    sub.add_parser('reset', help='human only: clear strikes and shutdown')
-    a = p.parse_args(argv)
-    if a.cmd == 'strike':
-        count, down, text = guard.strike(ROOT, a.what, a.reason,
-                                         command=a.command)
-        print(text)
-        return 3 if down else 0
-    if a.cmd == 'check':
-        words = a.command[1:] if a.command[:1] == ['--'] else a.command
-        reason = guard.check_command(' '.join(words))
-        print(reason or 'allowed')
-        return 2 if reason else 0
-    if a.cmd == 'reset':
-        guard.reset(ROOT)
-        print('[agenticon] strikes and shutdown flag cleared')
-        return 0
-    print(json.dumps({'shutdown': guard.is_shutdown(ROOT),
-                      'strikes': guard.strike_count(ROOT),
-                      'session': guard.current_session_id(ROOT)}, indent=2))
-    return 0
-
-
-# --- boilerplate loop ------------------------------------------------------
-
 def harness_sync(argv):
     p = _parser('harness sync', 'Render the runtime adapters (.claude, '
                 '.opencode, symlinks) from tools/harness/'
@@ -787,8 +750,7 @@ COMMANDS = {
              'compare': icon_compare, 'quality': icon_quality,
              'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
-                'guard': harness_guard,
-                'feedback': harness_feedback, 'hook': harness_hook,
+                                'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,

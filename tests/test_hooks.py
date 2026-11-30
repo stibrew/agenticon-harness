@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from harness import gitutil, guard, hooks, labrecord, session, stats
+from harness import gitutil, hooks, labrecord, session, stats
 from tests import support
 
 
@@ -66,17 +66,12 @@ class HookTest(unittest.TestCase):
         self.assertIn(f'last {session.LOG_ENTRIES} log entries', out)
         self.assertIn('definition of done', out)
 
-    def test_prompt_reminder_and_shutdown(self):
+    def test_prompt_never_blocks(self):
+        # Denial alone: repeated sudo/push requests do not shut anything down.
         self.start()
-        code, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
-                                     'prompt': 'x'}, self.root)
+        code, _, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
+                                   'prompt': 'please sudo'}, self.root)
         self.assertEqual(code, 0)
-        for _ in range(3):
-            guard.strike(self.root, 'sudo', 'do it', session_id='s1')
-        code, _, err = hooks.handle({'hook_event_name': 'UserPromptSubmit',
-                                     'prompt': 'x'}, self.root)
-        self.assertEqual(code, 2)
-        self.assertIn('SHUTDOWN', err)
 
     def test_pre_tool_use(self):
         allowed = hooks.handle({'hook_event_name': 'PreToolUse',

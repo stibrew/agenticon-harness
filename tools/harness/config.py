@@ -52,7 +52,7 @@ def series_members(parent):
 
 
 def state_dir(root=None):
-    """Runtime state (locks, session markers, strikes); gitignored."""
+    """Runtime state (locks, session markers); gitignored."""
     path = Path(root or ROOT) / '.harness'
     path.mkdir(exist_ok=True)
     return path
