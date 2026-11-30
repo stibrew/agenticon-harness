@@ -32,8 +32,10 @@ Climb it in order; each rung has its own evidence.
    paired by relative path: a missing file fails. Default tolerances are
    tight; bit-identical is the target for code without reductions or
    transcendental functions.
-3. **Component run**: an ocean-only experiment, Fortran baseline against the
-   C++ build, with `icon verify <run> --baseline`.
+3. **Component run**: an experiment with only the ported component where
+   ICON has one (ocean: OMIP; atmosphere: an atmosphere-only type), Fortran
+   baseline against the C++ build, with `icon verify <run> --baseline`, and
+   `icon.component` set so the slowdown gate times that component's loop.
 4. **Coupled run**: the same for the coupled experiment.
 5. **Held-out experiment**: one configuration that no tolerance or baseline
    was tuned on (another initial state, another forcing, another
@@ -71,7 +73,7 @@ is verified.
 |---|---|
 | output vs baseline | any reference file, group, variable or coordinate is missing or differs beyond its tolerance; nothing was compared; a reference field has no finite value; run and reference are the same file |
 | namelists vs baseline | any namelist key differs from the reference (after replacing the run's own directories), unless solve.json `verify.namelist-allow` names it |
-| physics ... | a bound in solve.json `verify.physics` (`"ocean"` preset: to, so, sea ice, salt and volume drift) is violated, or a required variable is in no output |
+| physics ... | a bound in solve.json `verify.physics` (default: the presets of the components that ran; `"ocean"`: to, so, sea ice, salt and volume drift; `"atmosphere"`: ta, tas, ts, pres_sfc, humidity, clouds) is violated, or a preset matched no variable at all |
 | reference provenance | the baseline is not from `verify.reference-env` |
 | tolerance provenance | baseline tolerances were set by hand without approval |
 | reference intact | the reference outputs changed since the baseline was set |
@@ -94,7 +96,7 @@ refuses a cited id that is not a canonical pass, and with
 `verify.dod-evidence = "required"` refuses a tick without one. Make each
 port milestone a structured item (or a GitHub issue with a `dod-evidence`
 block) so the citation must be the right kind of evidence: `{"kind":
-"run", "exp": "<ocean exp>", "against": "baseline"}` for a component,
+"run", "exp": "<component exp>", "against": "baseline"}` for a component,
 `{"kind": "compare", "subject": "*/savepoints/<routine>*"}` for a
 kernel, `{"kind": "quality"}` for the gate.
 
