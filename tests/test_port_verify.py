@@ -472,7 +472,7 @@ class RunVerifyTest(unittest.TestCase):
     def test_reference_from_another_machine_fails(self):
         runcheck.set_baseline(self.solve, self.make_run('f1'))
         self.make_run('c1', env='increment_build1',
-                      platform={'machine': 'gcc-cpu', 'arch': 'x86_64'})
+                      platform={'machine': 'gcc', 'arch': 'x86_64'})
         result = runcheck.verify(self.solve, 'c1', baseline=True)
         self.assertFalse(self.checks(result)['same machine'])
         self.assertFalse(result['passed'])

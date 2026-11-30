@@ -1,3 +1,4 @@
+import re
 import unittest
 
 from harness import mkexp
@@ -127,6 +128,32 @@ class ValuesTest(unittest.TestCase):
         text = (out / 'gb10_hybrid.config').read_text()
         self.assertIn(f'command = {legacy / "mpmd-launch.sh"}', text)
         self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
+
+    def test_gcc_environment_fills_cpus_and_input_root(self):
+        gcc = GB10.parent / 'gcc'
+        env = self.root / 'env'
+        (env / 'build_dir' / 'icon_cpu_gcc-13.3.0' / 'bin').mkdir(parents=True)
+        out = mkexp.prepare_environment(gcc, self.root / 'overlay', env,
+                                        {'cpus': 8, 'input_root': '/data'})
+        text = (out / 'gcc_cpu.config').read_text()
+        self.assertIn('INPUT_ROOT = /data\n', text)
+        self.assertIn('CPUS = 8\n', text)
+        self.assertIn(
+            f'command = {env}/build_dir/icon_cpu_gcc-13.3.0/bin/icon', text)
+        self.assertNotIn('{', text.split('[jobs]')[0])
+        # The rank split, evaluated the way mkexp does with $CPUS and
+        # is_set() substituted: half each when coupled, all for one.
+        exprs = re.findall(r'^\s*tasks = eval\((.*)\)$', text, re.M)
+        self.assertEqual(len(exprs), 2)
+
+        def ranks(atmo, ocean):
+            names = {'$WITH_ATMO': atmo, '$WITH_OCEAN': ocean}
+            return [eval(e.replace("'$CPUS'", "'8'"),
+                         {'is_set': lambda v: names[v]}) for e in exprs]
+        self.assertEqual(ranks(True, True), [4, 4])
+        self.assertEqual(ranks(True, False), [8, 0])
+        self.assertEqual(ranks(False, True), [0, 8])
+
 
 if __name__ == '__main__':
     unittest.main()

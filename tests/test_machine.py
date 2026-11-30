@@ -96,9 +96,9 @@ class GateTest(unittest.TestCase):
                                                          hostname='b'))[0])
         self.assertTrue(machine.same_platform(gb10, None)[0])
         ok, detail = machine.same_platform(
-            {'machine': 'gcc-cpu', 'arch': 'x86_64'}, gb10)
+            {'machine': 'gcc', 'arch': 'x86_64'}, gb10)
         self.assertFalse(ok)
-        self.assertIn('gcc-cpu vs gb10', detail)
+        self.assertIn('gcc vs gb10', detail)
 
     def test_load_sampler(self):
         sampler = machine.LoadSampler(interval=0.1)
