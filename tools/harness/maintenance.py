@@ -12,7 +12,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from harness import HarnessError, gitutil, labrecord, registry, stats, util
+from harness import HarnessError, gitutil, labrecord, registry, session
+from harness import util
 from harness import config
 from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
 
@@ -314,7 +315,7 @@ def init(root, force=False):
     (lab / 'runs.csv').unlink(missing_ok=True)
     registry.ensure_header(lab / 'runs.csv', registry.RUN_COLUMNS)
     (lab / 'builds.csv').unlink(missing_ok=True)
-    (root / stats.STATS).write_text(stats.HEADER)
+    (root / session.STATS).write_text(session.HEADER)
     shutil.rmtree(root / '.harness', ignore_errors=True)
     solve_path = root / 'solve.json'
     if solve_path.is_file():

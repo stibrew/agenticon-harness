@@ -12,7 +12,6 @@ import sys
 import threading
 import time
 import unittest
-from pathlib import Path
 
 from harness import icon
 from harness.config import Solve

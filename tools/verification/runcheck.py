@@ -65,25 +65,8 @@ def run_row(solve, run_id):
 
 
 def output_set(summary):
-    """{relative path: absolute path} of a run's outputs.
-
-    Runs recorded before 0.2 have only `output` (one file); they are keyed
-    by file name, and so is the other side of the comparison (_pair).
-    """
-    outputs = summary.get('outputs')
-    if outputs:
-        return dict(outputs)
-    single = summary.get('output')
-    return {Path(single).name: single} if single else {}
-
-
-def _pair(ref_files, run_files):
-    """Both sets keyed the same way: by file name if either is legacy."""
-    def by_name(files):
-        return {Path(k).name: v for k, v in files.items()}
-    if any('/' in k for k in ref_files) and any('/' in k for k in run_files):
-        return ref_files, run_files
-    return by_name(ref_files), by_name(run_files)
+    """{relative path: absolute path} of a run's outputs."""
+    return dict(summary.get('outputs') or {})
 
 
 def env_name(job):
@@ -193,9 +176,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
     reasons = timing_reasons(solve, job, summary)
     if base:
         ref_label = f"baseline {base.get('run_id')}"
-        ref_files = dict(base.get('outputs') or {}) or (
-            {Path(base['output']).name: base['output']}
-            if base.get('output') else {})
+        ref_files = output_set(base)
         ref_namelists = baseline_namelists(solve, job['exp_id'])
         ref_replace = _replacements(base)
         _reference_checks(solve, check, run_id, job, base, ref_files)
@@ -459,7 +440,6 @@ def _output_check(check, result, ref_files, run_files, label, tol,
     if not ref_files:
         check(name, False, 'reference has no output files')
         return
-    ref_files, run_files = _pair(ref_files, run_files)
     same = [k for k in ref_files if k in run_files and
             Path(ref_files[k]).resolve() == Path(run_files[k]).resolve()]
     if same:
@@ -569,10 +549,10 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
                     f'ensemble member {member} ran another configuration: '
                     + '; '.join(f'{k} {a!r} -> {b!r}'
                                 for k, a, b in differences[:3]))
-            members.append(_pair(outputs, output_set(msummary))[1])
+            members.append(output_set(msummary))
         try:
             tol, report = tolerance.derive(
-                _pair(outputs, outputs)[0], members,
+                outputs, members,
                 factor or tolerance.DEFAULT_FACTOR)
         except ValueError as e:
             raise HarnessError(f'tolerance ensemble: {e}')
