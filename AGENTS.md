@@ -18,7 +18,7 @@ Two kinds of file live here, and they are not the same:
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tools/bin/`,
   `tools/build_and_run_icon/`, `tools/verification/`, `tests/` (except
-  baselines), and the generated adapters. A task session does **not** edit
+  baselines), `docs/`, and the generated adapters. A task session does **not** edit
   these; a template fix goes through `harness feedback add`, or a maintenance
   session (`HARNESS_MAINTENANCE=1`).
 - **Instance** (gitignored, created by `harness init`, emitted as an artifact):

@@ -17,7 +17,7 @@ SOLVE_FILE = 'solve.json'
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
                      '.claude', '.opencode', '.agents',
-                     'skills', 'agents', 'tools', 'tests')
+                     'skills', 'agents', 'tools', 'tests', 'docs')
 # Env var that marks a session as harness maintenance: the template write
 # guard stands down so the session may edit the template.
 MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
