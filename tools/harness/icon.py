@@ -15,8 +15,8 @@ import threading
 import time
 from pathlib import Path
 
-from harness import (HarnessError, gitutil, machine, mkexp, registry, timers,
-                     util)
+from harness import (HarnessError, components, gitutil, machine, mkexp,
+                     registry, timers, util)
 from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
 from harness.gpu import GpuSampler
 from harness.lock import Lock
@@ -321,7 +321,8 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
     job = {'kind': 'build', 'id': build_id, 'step': step, 'env': env,
            'cwd': str(src), 'env_dir': str(env_dir),
            'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
-           'options': options, 'created': util.utc_now(), **state}
+           'options': options, 'created': util.utc_now(),
+           'platform': machine.platform(solve.icon_machine), **state}
     if state['source_dirty'] == 'yes':
         (job_dir / 'source.diff').write_text(gitutil.diff(src))
     util.write_json(job_dir / 'job.json', job)
@@ -522,7 +523,9 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
     run_dir = solve.runs_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     previous = previous or registry.last_run_id(solve.registry)
-    time_step = _try(mkexp.duration_seconds, values.get('ATMO_TIME_STEP', ''))
+    time_step = next((_try(mkexp.duration_seconds, values[k]) for k in
+                      ('ATMO_TIME_STEP', 'OCEAN_TIME_STEP') if values.get(k)),
+                     None)
     simulated = mkexp.simulated_seconds(values)
     job = {'kind': 'run', 'run_id': run_id, 'exp_id': exp, 'change': change,
            'previous_run': previous, 'notes': notes, **state,
@@ -532,7 +535,8 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
            'sim_start': values.get('INITIAL_DATE', ''),
            'time_step_s': time_step, 'simulated_s': simulated,
            'dataset': _dataset(values), 'sample_interval': sample_interval,
-           'build': build, 'created': util.utc_now()}
+           'build': build, 'created': util.utc_now(),
+           'platform': machine.platform(solve.icon_machine)}
     if build.get('source_diff') and Path(build['source_diff']).is_file():
         (run_dir / 'source.diff').write_text(
             Path(build['source_diff']).read_text())
@@ -571,9 +575,11 @@ def _try(func, value):
 
 
 def _dataset(values):
-    atm = values.get('ATMO_GRID_TYPE', '')
-    oce = values.get('OCEAN_GRID_TYPE', '')
-    return f'atm:{atm}/oce:{oce}' if atm or oce else ''
+    """Grid label of the experiment, e.g. atm:R02B04/oce:R02B04. JSBACH runs
+    on the atmosphere grid."""
+    return '/'.join(f'{short}:{values[key]}' for short, key in (
+        ('atm', 'ATMO_GRID_TYPE'), ('oce', 'OCEAN_GRID_TYPE'))
+        if values.get(key))
 
 
 def execute_run(solve, run_dir):
@@ -654,29 +660,33 @@ def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
     log = run_dir / 'run.log'
     wall = round(time.time() - t0, 1)
     text = log.read_text(errors='replace') if log.exists() else ''
-    metrics = timers.atmosphere_metrics(text)
+    metrics = components.timer_metrics(timers.parse_reports(text),
+                                       solve.icon_component)
     if metrics['timer_total_s'] is None:
-        metrics = _metrics_from_other_logs(Path(job['exp_root'])) or metrics
+        metrics = _metrics_from_other_logs(
+            Path(job['exp_root']), solve.icon_component) or metrics
+    captured = namelist.capture(job['exp_root'],
+                                run_dir / namelist.CAPTURE_DIR)
     checks = logcheck.check_text(text)
     status = 'finished' if rc == 0 and not checks['aborted'] else 'failed'
     summary = {'run_id': job['run_id'], 'exp_id': job['exp_id'],
                'status': status, 'rc': rc, 'wall_s': wall, **metrics, **gpu,
                **checks, **gate, **load,
                'error': error,
-               'output': _find_output(Path(job['exp_root'])),
                'outputs': find_outputs(Path(job['exp_root'])),
                'output_manifest': integrity.manifest(
                    find_outputs(Path(job['exp_root']))),
-               'namelists': namelist.capture(job['exp_root'],
-                                             run_dir / namelist.CAPTURE_DIR),
+               'namelists': captured,
+               'components': components.from_namelists(captured),
+               'platform': job.get('platform'),
                'coupling_yaml': _capture_coupling_yaml(
                    Path(job['exp_root']), run_dir),
                'simulated_s': job.get('simulated_s'),
                'time_step_s': job.get('time_step_s'),
                'sdpd_total': _sdpd(job.get('simulated_s'),
                                    metrics['timer_total_s']),
-               'sdpd_integrate': _sdpd(job.get('simulated_s'),
-                                       metrics['timer_integrate_nh_s']),
+               'sdpd_loop': _sdpd(job.get('simulated_s'),
+                                  metrics['timer_loop_s']),
                'ended': util.utc_now()}
     util.write_json(run_dir / 'summary.json', summary)
     set_status(run_dir, status, rc=rc, wall_s=wall)
@@ -691,9 +701,13 @@ def _record_run(solve, run_dir, job, rc, t0, gate, gpu, load, error):
         'time_step_s': job.get('time_step_s'), 'steps': steps,
         'simulated_s': job.get('simulated_s'),
         'timer_total_s': metrics['timer_total_s'],
-        'timer_integrate_nh_s': metrics['timer_integrate_nh_s'],
+        'timer_loop_s': metrics['timer_loop_s'],
         'sdpd_total': summary['sdpd_total'],
-        'sdpd_integrate': summary['sdpd_integrate'], **gpu,
+        'sdpd_loop': summary['sdpd_loop'],
+        'loop_component': metrics['loop_component'],
+        'components': ' '.join(summary['components']),
+        'machine': (job.get('platform') or {}).get('machine', ''),
+        **_legacy_columns(metrics, summary), **gpu,
         'dataset': job.get('dataset', ''),
         'record': os.path.relpath(run_dir, solve.root),
         'notes': job.get('notes', '')})
@@ -732,11 +746,22 @@ def _sdpd(simulated_s, seconds):
     return round(simulated_s / seconds, 3)
 
 
-def _metrics_from_other_logs(exp_root):
+def _legacy_columns(metrics, summary):
+    """A runs.csv from before 1.0 has atmosphere-named loop columns; fill
+    them only when the loop is the atmosphere's (registry.append drops
+    columns the file does not have)."""
+    if metrics['loop_component'] != 'atmo':
+        return {}
+    return {'timer_integrate_nh_s': metrics['timer_loop_s'],
+            'sdpd_integrate': summary['sdpd_loop']}
+
+
+def _metrics_from_other_logs(exp_root, wanted):
     candidates = sorted(exp_root.rglob('*.log'),
                         key=lambda p: p.stat().st_mtime, reverse=True)
     for path in candidates[:10]:
-        metrics = timers.atmosphere_metrics(path.read_text(errors='replace'))
+        metrics = components.timer_metrics(
+            timers.parse_reports(path.read_text(errors='replace')), wanted)
         if metrics['timer_total_s'] is not None:
             return metrics
     return None
@@ -767,14 +792,6 @@ def find_outputs(exp_root):
             if not path.is_symlink():
                 found[str(path.relative_to(exp_root))] = str(path)
     return found
-
-
-def _find_output(exp_root):
-    for pattern in OUTPUT_GLOBS:
-        found = sorted(exp_root.glob(pattern))
-        if found:
-            return str(found[-1])
-    return ''
 
 
 # --- detached execution and status ------------------------------------------

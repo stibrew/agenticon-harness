@@ -154,6 +154,17 @@ class PhysicsTest(unittest.TestCase):
     def tearDown(self):
         support.remove(self.root)
 
+    def test_atmosphere_preset_needs_one_of_its_variables(self):
+        files = {'o.nc': write_nc(self.root / 'g.nc')}
+        self.assertEqual(physics.default_spec(['land']), [])
+        results = physics.check(files, physics.default_spec(['atmo']))
+        self.assertEqual([ok for _, ok, _ in results], [False])
+        hot = {'a.nc': write_nc(self.root / 'a.nc', extra={
+            'ta': np.full((2, 4), 400.0)})}
+        results = dict((n, ok) for n, ok, _ in physics.check(
+            hot, physics.default_spec(['atmo'])))
+        self.assertFalse(results['physics ta bounds'])
+
     def test_bounds_and_missing(self):
         good = {'o.nc': write_nc(self.root / 'g.nc')}
         hot = {'o.nc': write_nc(self.root / 'h.nc',
@@ -448,6 +459,32 @@ class RunVerifyTest(unittest.TestCase):
         checks = self.checks(runcheck.verify(self.solve, 'f1'))
         self.assertIsNone(checks['physics'])  # no rule for cpl: a warning
         self.assertNotIn('physics so', checks)
+
+    def test_physics_defaults_to_the_run_components(self):
+        self.write_solve(physics=[])
+        self.make_run('f1', components=['ocean'])
+        checks = self.checks(runcheck.verify(self.solve, 'f1'))
+        self.assertTrue(checks['physics to bounds'])
+        self.make_run('f2', components=['land'])
+        self.assertIsNone(self.checks(runcheck.verify(self.solve, 'f2'))[
+            'physics'])
+
+    def test_reference_from_another_machine_fails(self):
+        runcheck.set_baseline(self.solve, self.make_run('f1'))
+        self.make_run('c1', env='increment_build1',
+                      platform={'machine': 'gcc-cpu', 'arch': 'x86_64'})
+        result = runcheck.verify(self.solve, 'c1', baseline=True)
+        self.assertFalse(self.checks(result)['same machine'])
+        self.assertFalse(result['passed'])
+
+    def test_loop_rates_of_different_components_are_not_compared(self):
+        runcheck.set_baseline(self.solve, self.make_run('f1'))
+        self.make_run('c1', env='increment_build1', sdpd_loop=0.1,
+                      loop_component='ocean')
+        checks = self.checks(runcheck.verify(self.solve, 'c1',
+                                             baseline=True))
+        self.assertIsNone(checks['sdpd_loop vs baseline f1'])
+        self.assertTrue(checks['sdpd_total vs baseline f1'])
 
     def test_timer_report_without_total(self):
         # The ocean testbed (test_mode) prints a timer report but has no

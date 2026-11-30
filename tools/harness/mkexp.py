@@ -8,7 +8,7 @@ _ASSIGN = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$')
 _DURATION = re.compile(
     r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$')
 # `exec` in the legacy [[[hybrid]]] layout, `command` in [[[processes]]].
-_EXEC = (r'^(\s*(?:exec|command|OCEAN_COMMAND)\s*=\s*)'
+_EXEC = (r'^(\s*(?:exec|command|[A-Z]+_COMMAND)\s*=\s*)'
          r'\S*icon_{kind}_[^/\s]*/bin/icon'
          r'\s*$')
 _MPI_COMMAND = re.compile(r'^(\s*command\s*=\s*)\S*mpmd-launch\.sh\s*$', re.M)

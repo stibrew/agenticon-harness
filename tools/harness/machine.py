@@ -91,29 +91,49 @@ def mixed_levels(flags):
                      for level, langs in sorted(levels.items()))
 
 
-# Build-record keys of a sub-build that replaces part of ICON's Fortran (the
-# C++ ocean of the in-ICON build, ADR-0020 H6). A record without such a key
-# built that part in Fortran, so the comparison takes its Fortran flags.
-REPLACES_FORTRAN = ('C++ externals/ocean_cpp',)
-
-
-def _flags_for(record, lang):
-    if lang not in record and lang in REPLACES_FORTRAN:
+def _flags_for(record, lang, replaces):
+    if lang not in record and lang in replaces:
         return record.get('Fortran', '')
     return record.get(lang, '')
 
 
-def flag_differences(a, b):
-    """Optimisation levels that differ between two flag records."""
+def flag_differences(a, b, replaces=()):
+    """Optimisation levels that differ between two flag records.
+
+    `replaces` names build-record keys of a sub-build that replaces part of
+    ICON's Fortran (solve.json port.replaces-fortran): a record without such
+    a key built that part in Fortran, so its Fortran flags stand in.
+    """
     out = []
     for lang in sorted(set(a) | set(b)):
-        la, lb = opt_level(_flags_for(a, lang)), opt_level(_flags_for(b, lang))
+        la = opt_level(_flags_for(a, lang, replaces))
+        lb = opt_level(_flags_for(b, lang, replaces))
         if la != lb:
             out.append(f"{lang} {la or '-'} vs {lb or '-'}")
     return out
 
 
 # --- machine state ---------------------------------------------------------
+
+def platform(profile):
+    """Which machine a build, run or check happened on. Results from
+    different profiles are not compared: GCC and NVHPC are not
+    bit-identical, so references and baselines are per machine."""
+    import platform as _platform
+    import socket
+    return {'machine': profile, 'hostname': socket.gethostname(),
+            'arch': _platform.machine(), 'cpus': os.cpu_count()}
+
+
+def same_platform(a, b):
+    """(ok, detail); a record without a platform predates 1.0 and ran on
+    gb10, the only machine then."""
+    a = a or {'machine': 'gb10'}
+    b = b or {'machine': 'gb10'}
+    keys = [k for k in ('machine', 'arch') if a.get(k) and b.get(k)]
+    differ = [f'{k} {a[k]} vs {b[k]}' for k in keys if a[k] != b[k]]
+    return not differ, '; '.join(differ) or f"machine {a.get('machine')}"
+
 
 def loadavg():
     return float(Path('/proc/loadavg').read_text().split()[0])
