@@ -71,7 +71,7 @@ END DO
   `mem:separate` at least once so missing data clauses are caught.
 - `-Minfo=accel` at build time, `NVCOMPILER_ACC_NOTIFY=3` (launches and
   transfers) or `NV_ACC_TIME=1` at run time, `nsys profile --trace=openacc`
-  for the timeline (`node-performance`).
+  for the timeline (`performance`).
 
 ## Mapping to the C++ port
 

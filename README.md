@@ -241,23 +241,18 @@ reads fine for humans too.
 
 ## Third-party content
 
-Six skills are adapted from [umputun/cc-thingz](https://github.com/umputun/cc-thingz)
-(MIT); see `skills/LICENSE-cc-thingz.txt`. The specification references
-under `skills/{openacc,openmp,mpi,fortran,modern-cpp}/reference/` are
-adapted from [szaghi/claude-skills-hpc](https://github.com/szaghi/claude-skills-hpc)
+`writing-style`, `debugging` and parts of `lab-record` are adapted from
+[umputun/cc-thingz](https://github.com/umputun/cc-thingz) (MIT); see
+`skills/LICENSE-cc-thingz.txt`. The specification references under
+`skills/{openacc,openmp,mpi,fortran,modern-cpp}/reference/` are adapted from
+[szaghi/claude-skills-hpc](https://github.com/szaghi/claude-skills-hpc)
 (CC BY 4.0); see `skills/LICENSE-claude-skills-hpc.txt` for the changes
-made. `implement`, `tdd`, `codebase-design`,
-`improve-codebase-architecture`, `wayfinder`, `grilling`,
-`domain-modeling` and `spec-standards-review` (upstream `code-review`,
-renamed so it does not shadow Claude Code's built-in `/code-review`) are
-adapted from
+made. `planning` and `programming-style-guide` merge material from
 [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, see
-`skills/LICENSE-mattpocock-skills.txt`), and `code-maintainability` from
+`skills/LICENSE-mattpocock-skills.txt`) and
 [B4san/AC-framework](https://github.com/B4san/AC-framework) (MIT, see
-`skills/LICENSE-ac-framework.txt`); each has an "In this harness" section
-added, `disable-model-invocation` removed so the agent can use them, and
-wayfinder's research branches replaced by local notes. `ask-sid` is this
-harness's own router, inspired by mattpocock's `ask-matt`. The ICON build and run scripts under
+`skills/LICENSE-ac-framework.txt`), rewritten for both runtimes. `ask-sid`
+is this harness's own router. The ICON build and run scripts under
 `tools/build_and_run_icon/` carry ICON's BSD-3-Clause header.
 
 [ICON](https://www.icon-model.org/) is an open-source climate model.

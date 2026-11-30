@@ -9,7 +9,7 @@
 - **With an `MPI_` routine** — name it (`MPI_Allreduce`, `MPI_Win_fence`, `MPI_File_set_view`); I find the chapter.
 - **With a chapter** — `ch03` (point-to-point), `ch06` (collectives), `ch12` (RMA), `ch14` (I/O).
 
-This is the *standard*, not a tutorial or an implementation manual — answers cite chapters. For exact signatures see ch18 (Annex A). Pairs with `openmp` (reference/openmp-6.0), `openacc` (reference/openacc-3.4), `fortran` (reference/fortran-2023-standard), `hpc` skill.
+This is the *standard*, not a tutorial or an implementation manual — answers cite chapters. For exact signatures see ch18 (Annex A). Pairs with `openmp` (reference/openmp-6.0), `openacc` (reference/openacc-3.4), `fortran` (reference/fortran-2023-standard), `performance` skill.
 
 ---
 
@@ -59,22 +59,22 @@ One rank per NUMA domain; threads/GPU within (`MPI_THREAD_FUNNELED`/`MULTIPLE`);
 
 | # | Covers | Key topics |
 |---|--------|------------|
-| [ch01](chapters/ch01-introduction.md) | Ch 1 | message-passing model, spec vs impl, rank/communicator |
+| ch01 (not kept in this harness; see the standard) | Ch 1 | message-passing model, spec vs impl, rank/communicator |
 | [ch02](chapters/ch02-terms-conventions.md) | Ch 2 | operation taxonomy, opaque handles, errors, thread levels |
 | [ch03](chapters/ch03-point-to-point.md) | Ch 3 | send modes, nonblocking, Sendrecv, deadlock |
-| [ch04](chapters/ch04-partitioned.md) | Ch 4 | partitioned point-to-point (multithreaded senders) |
+| ch04 (not kept in this harness; see the standard) | Ch 4 | partitioned point-to-point (multithreaded senders) |
 | [ch05](chapters/ch05-datatypes.md) | Ch 5 | derived datatypes, subarray, pack/unpack |
 | [ch06](chapters/ch06-collective.md) | Ch 6 | bcast/reduce/allreduce/alltoall/scan, nonblocking, neighborhood |
 | [ch07](chapters/ch07-communicators.md) | Ch 7 | groups, contexts, comm split, caching, Sessions intro |
 | [ch08](chapters/ch08-topologies.md) | Ch 8 | Cartesian/graph topologies, Cart_shift, neighborhood |
 | [ch09](chapters/ch09-environment.md) | Ch 9 | error handlers, MPI_Wtime, MPI_Alloc_mem |
-| [ch10](chapters/ch10-info-object.md) | Ch 10 | MPI_Info hints/assertions |
+| ch10 (not kept in this harness; see the standard) | Ch 10 | MPI_Info hints/assertions |
 | [ch11](chapters/ch11-process-management.md) | Ch 11 | World vs Sessions model, Init_thread, spawn |
 | [ch12](chapters/ch12-one-sided.md) | Ch 12 | RMA windows, put/get/accumulate, fence/lock, shared mem |
 | [ch13](chapters/ch13-external-interfaces.md) | Ch 13 | generalized requests, datatype decoding, progress |
 | [ch14](chapters/ch14-io.md) | Ch 14 | MPI-IO file views, collective I/O, datarep |
-| [ch15](chapters/ch15-tool-support.md) | Ch 15 | PMPI profiling, MPI_T cvars/pvars |
-| [ch16](chapters/ch16-deprecated-removed.md) | Ch 16-18 | deprecated/removed, mpi_f08, semantic changes |
+| ch15 (not kept in this harness; see the standard) | Ch 15 | PMPI profiling, MPI_T cvars/pvars |
+| ch16 (not kept in this harness; see the standard) | Ch 16-18 | deprecated/removed, mpi_f08, semantic changes |
 | [ch17](chapters/ch17-language-bindings.md) | Ch 19-20 | C/Fortran bindings, large-count `_c`, standard ABI |
 | [ch18](chapters/ch18-bindings-summary.md) | Annex A | signature + constant reference |
 
@@ -121,4 +121,4 @@ One rank per NUMA domain; threads/GPU within (`MPI_THREAD_FUNNELED`/`MULTIPLE`);
 
 ## Scope & Limits
 
-Covers MPI Standard v5.0. Extracted with pdftotext (docling garbles this spec class — see the fortran-2023-standard note). This is the *standard* — implementation behavior (transport, progress engine, default eager limits, launch via `mpirun`/`srun`) belongs to Open MPI / MPICH / Cray MPICH / Intel MPI docs. Exact routine signatures live in ch18 (Annex A); consult it rather than recalling argument order. For shared-memory threading use `openmp` (reference/openmp-6.0); for GPU offload `openacc` (reference/openacc-3.4); for the Fortran `mpi_f08` base language `fortran` (reference/fortran-2023-standard); for HPC practice `hpc` skill.
+Covers MPI Standard v5.0. Extracted with pdftotext (docling garbles this spec class — see the fortran-2023-standard note). This is the *standard* — implementation behavior (transport, progress engine, default eager limits, launch via `mpirun`/`srun`) belongs to Open MPI / MPICH / Cray MPICH / Intel MPI docs. Exact routine signatures live in ch18 (Annex A); consult it rather than recalling argument order. For shared-memory threading use `openmp` (reference/openmp-6.0); for GPU offload `openacc` (reference/openacc-3.4); for the Fortran `mpi_f08` base language `fortran` (reference/fortran-2023-standard); for HPC practice `performance` skill.

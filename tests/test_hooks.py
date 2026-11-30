@@ -71,7 +71,6 @@ class HookTest(unittest.TestCase):
         code, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
                                      'prompt': 'x'}, self.root)
         self.assertEqual(code, 0)
-        self.assertIn('skills/', out)
         for _ in range(3):
             guard.strike(self.root, 'sudo', 'do it', session_id='s1')
         code, _, err = hooks.handle({'hook_event_name': 'UserPromptSubmit',

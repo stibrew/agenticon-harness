@@ -43,7 +43,7 @@ Climb it in order; each rung has its own evidence.
 Writing the port uses the HPC skills: `fortran` to read the reference
 exactly, `modern-cpp` for the C++, `openacc`, `openmp` or `kokkos` for the
 parallel model (decide once, log it as `[decision]`), `mpi` for halos and
-reductions, `node-performance` and `cache-optimization` only after a kernel
+reductions, `performance` only after a kernel
 is verified.
 
 ## The reference
@@ -140,5 +140,5 @@ necessary, stop and put it under `## Needs human` with the reason.
 A failure is information about the port, not about the check. Read the
 worst variable and its location (`icon verify --json`), go down the ladder
 to the kernel that produces it, compare savepoints there. After two failed
-fixes use `root-cause-investigator`. If the check itself is wrong (a false
+fixes use `debugging`. If the check itself is wrong (a false
 failure), file it with `harness feedback add`; do not route around it.

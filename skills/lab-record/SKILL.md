@@ -1,6 +1,6 @@
 ---
 name: lab-record
-description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, backlog, runs.csv - plus session end, needs-human items and session stats. Use at session start, before ending a session, and whenever a result is recorded.
+description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, the backlog of deferred work, runs.csv - plus session end, needs-human items, and capturing what a session learned (skills, AGENTS.md, harness feedback). Use at session start, before ending a session, whenever a result is recorded, when something real is deferred, and when a session worked out something a later one will need.
 ---
 
 # lab-record
@@ -38,7 +38,7 @@ One entry per event, newest last:
 
 ```
 ## 2026-10-08T12:00Z [run] cpl-20261008T120000Z
-Change: ocean nproma 8 -> 16 (previous cpl-20261008T100000Z)
+Change: atmosphere nblocks_c 1 -> 2 (previous cpl-20261008T100000Z)
 Evidence: icon verify pass; sdpd_total 41.2 vs 39.6; gpu_busy_frac 0.93
 Result: keep.
 ```
@@ -67,9 +67,6 @@ Tick boxes as soon as an item is done. A task discovered on the way gets a
 it. The `plan-review` agent reviews the plan once it is written and after
 major changes.
 
-## backlog/
-
-One file per deferred item. The `backlog` skill owns the format.
 
 ## runs.csv and runs/<id>/
 
@@ -119,3 +116,119 @@ depend on it.
 `solve.json` `tmp.path` (default `workspace/tmp`) is scratch. With
 `tmp.persist = no`, `harness session end --task-complete` empties it. A
 session boundary never empties it.
+
+## backlog/: deferred work
+
+<!-- Adapted from umputun/cc-thingz plugins/workflow/skills/backlog (MIT, commit 99e1c8d). -->
+
+`lab_record/backlog/` holds work that is real but not being done now: a
+defect the task did not introduce, a fix whose blast radius exceeds its
+value, an idea worth keeping. One file per item. It never gates anything.
+
+### Item format
+
+`lab_record/backlog/<slug>.md`. The slug names the defect, not the file it
+lives in, so it can be cited from a commit and dedupe is a filename check.
+
+```markdown
+---
+worth: later
+where: src/atm_dyn_iconam/mo_solve_nonhydro.f90:1210
+added: 2026-10-08
+---
+# ocean nproma is hard-coded in the environment config
+
+`DEFAULT_OCEAN_NPROMA = 8` in gb10_hybrid.config; the run cpl-20261008T120000Z
+suggests 16 is faster, but changing it touches every experiment. Deferred
+because the task is the atmosphere.
+```
+
+- `worth: yes | no | later`. `yes`: agreed worth doing, schedule unknown.
+  `later`: the value decision is unresolved; the body must name what would
+  settle it. `no`: decided against, kept only while that stops the next
+  session from rediscovering and re-arguing it.
+- `where: path:line` when the item is anchored to one place; omit otherwise.
+- `added: YYYY-MM-DD`, never updated; age is information.
+
+The H1 is the title. The body has no required sections; two lines is fine.
+
+### Lifecycle
+
+Create the file. When the work lands, `git rm` it in the same commit as the
+fix. Dropping an item decided against is the same operation with a different
+reason. There is no in-progress marker; the staged deletion is the state.
+
+### Reading at planning time
+
+List every item: `yes` first, then `later`, then `no`, oldest first within a
+group. For each item with `where`, check the location still says what the
+item claims; report a stale item as stale, not as work. Reading the backlog
+is not permission to work it: an item becomes a task only when `plan.md`
+says so, and then its deletion is part of that task's commit.
+
+### Dedupe before writing
+
+The `where` path and the slug find candidates; the defect each claims settles
+it. A shared path alone is not a duplicate. If a new sighting sharpens an
+existing item, edit that file rather than adding a second one.
+
+### Rules
+
+- Commit items with the lab record, never mixed into a code commit.
+- Never change `worth` without a line saying why.
+- Never post backlog items to an issue or merge request unless the task
+  asks for it.
+
+## Learning: what a later session needs
+
+<!-- Adapted from umputun/cc-thingz plugins/workflow/skills/learn (MIT, commit 99e1c8d). -->
+
+Review what this session discovered and write down what a later session
+would otherwise have to rediscover.
+
+### Destinations
+
+- `skills/<name>/SKILL.md`: a procedure. How to do something on this machine
+  or in this ICON tree that took real effort to work out: a build recipe, a
+  way to read a diagnostic, a verification method. Frontmatter `name` must
+  equal the directory name, lowercase with hyphens; `description` says when
+  to use it. Record the path with
+  `harness session end --skills-gained skills/<name>`.
+- `AGENTS.md`: a project-wide convention or layout fact every session needs
+  on day one. Rare; keep that file short.
+- `lab_record/log.md` as a `[learned]` entry: a fact specific to this task
+  (a variable name, a namelist limit, a timing).
+- `lab_record/harness-feedback/<slug>.md`, through
+  `tools/bin/harness feedback add --target <skills/x | AGENTS.md | tools/...
+  | policy> --kind <fix | addition | removal> --title ... --body ...
+  --evidence <run/session ids>`: something wrong or missing in the harness
+  itself (a tool that misparsed a log, a skill step that does not hold on
+  this machine, a command the guard should deny). The maintainer reads
+  these; do not edit the harness tools in an instance beyond what the task
+  needs.
+- Never `~/.claude` or anything outside the repository: it does not survive
+  the container.
+
+### What qualifies
+
+Include: a pattern seen in several places, a convention, a trap and its
+diagnosis, a verification step, an operational fact (where a log is, which
+command shows a thing), a performance observation with its run id.
+
+Exclude: the specific bug fixed, the specific change made, temporary
+workarounds, anything already in the skills, `AGENTS.md` or the ICON README
+under `tools/build_and_run_icon/`.
+
+Test each candidate: would this save a later agent time, and will it still
+be true next month?
+
+### Process
+
+1. List the candidates from this session's work, with the evidence.
+2. Read the existing skills and `AGENTS.md`; drop duplicates, or sharpen the
+   existing text instead of adding.
+3. Write each item to its destination, short and concrete, in the
+   comment register of `programming-style-guide`.
+4. Log one `[learned]` entry naming what was written where, so the human
+   sees it in the session report.
+5. Nothing worth keeping is a valid outcome; say so and stop.
