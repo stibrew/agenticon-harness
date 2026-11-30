@@ -1,8 +1,7 @@
 # ICON long-horizon harness
 
 Instructions for any agent working in this repository. Claude Code and
-opencode load this file on their own; API-based agents get it from
-`tools/bin/harness prompt`.
+opencode load this file on their own.
 
 ## What this is
 
@@ -238,7 +237,6 @@ count. An unrelated pass is refused.
 | `harness issue comment N --body-file F` | Comment on an issue of `solve.json` `github` (ruling requests, proposals, results with ledger ids); prints the comment URL for `log.md`. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
 | `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
-| `harness prompt` | Assemble these instructions and the skills for API-based agents. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
 | `harness upgrade [--url URL]` | Fetch the boilerplate and replace its paths in this instance (one commit, no merge). |
 | `harness sync [--check]` | Regenerate the runtime adapters from `tools/harness/policy.py` (boilerplate maintenance). |
@@ -304,5 +302,3 @@ licence notes.
   hooks (session start and end, prompt guard, command guard, stop gate).
 - opencode: reads this file; `.opencode/opencode.json` denies sudo and git
   push; there are no hooks, so the session protocol is on you.
-- Claude API: `tools/bin/harness prompt` prints the system prompt; expose
-  `tools/bin/*` as tools; call `harness session start` and `end`.
