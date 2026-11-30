@@ -23,22 +23,21 @@ description: Commit rules for the harness repository and the ICON checkout - com
 ## How
 
 ```
-tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon|target] [--force] PATH ...
+tools/bin/harness commit -m "Subject" [-l "detail line"] [-l "second line"] [--repo icon|target] PATH ...
 ```
 
-The commit unit is the **session**, not a batch of changed files. In the
-harness repository one checkpoint commit is made per session; a second one in
-the same session is refused unless `--force` says the split is deliberate. The
-tool applies the identity, validates the message against the rules above,
-stages exactly the paths given, commits and prints the hash.
+The tool applies the identity, validates the message against the rules
+above, stages exactly the paths given, commits and prints the hash. Commit
+the harness repository at the session end (the checkpoint), and before any
+`icon verify` whose result should count: a pass from a harness with
+uncommitted template changes is never evidence.
 
-`--repo icon` commits inside the ICON checkout named in `solve.json` and is
-**not** a session checkpoint: it is free, because a run needs its source
-committed before it starts (see below).
+`--repo icon` commits inside the ICON checkout named in `solve.json`; a run
+needs its source committed before it starts (see below).
 
 `--repo target` commits code that lives in the issue repository
 (`solve.json` `output.target-repo`, e.g. `target_ocean_model/` of the port's
-issue board) on its work branch `output.work-branch`. It is free as well. The
+issue board) on its work branch `output.work-branch` (or a packet's own branch). The
 clone must already be on that branch: the human creates it, the harness
 refuses otherwise and never switches. `harness pr prepare` copies the code
 paths declared in `solve.json` `github` from the work branch onto a PR branch
@@ -46,7 +45,7 @@ built from the base branch.
 
 ## When
 
-- Harness repository: once, at session end, as the session's checkpoint commit
+- Harness repository: at session end, as the session's checkpoint commit
   (`lab_record`, `session_stats.csv`). If the work spans several sessions, each
   session commits its own checkpoint.
 - ICON checkout: on the branch `solve.json` `icon.branch` names (used as-is,

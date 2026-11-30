@@ -3,14 +3,25 @@
 Claude Code drives this through hooks; other runtimes call
 `harness session start` and `harness session end` themselves.
 """
+import json
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
-from harness import HarnessError, gitutil, labrecord, registry
-from harness import stats, util
+from harness import HarnessError, gitutil, labrecord, registry, util
 from harness.config import Solve, state_dir
+
+STATS = 'session_stats.csv'
+# registry.header skips '#' lines; the comment marks the optional columns.
+HEADER = ('# optional from the 5th column\n'
+          'session_id,started,ended,runtime,tokens-in,tokens-out,'
+          'checkpoint-path,diff-to-previous-state,comments,'
+          'new-outcome,path-to-skills-gained,human-interventions\n')
+# Token counts sit in the last assistant messages; the SessionEnd hook has a
+# fixed timeout, so only the transcript's tail is read.
+TRANSCRIPT_TAIL_BYTES = 32 * 1024 * 1024
 
 STATE_LINES = 80
 # A fresh agent needs the recent history, not just the last three entries: the
@@ -31,24 +42,6 @@ def session_file(root):
 
 def current(root):
     return util.read_json(session_file(root), {})
-
-
-def checkpoint_committed(root):
-    """The session's checkpoint commit hash, or '' if none yet.
-
-    The commit unit is the session (one checkpoint commit per session); the
-    hash is recorded so a second commit in the same session can be refused.
-    """
-    return current(root).get('checkpoint_commit', '')
-
-
-def mark_checkpoint(root, commit):
-    """Records the session's checkpoint commit."""
-    data = current(root)
-    if not data.get('id'):
-        return
-    data['checkpoint_commit'] = commit
-    util.write_json(session_file(root), data)
 
 
 def heartbeat(root):
@@ -77,8 +70,7 @@ def start(root, session_id='', transcript=''):
     now = time.time()
     data = {'id': session_id, 'started': util.utc_now(),
             'started_ts': now, 'heartbeat': util.utc_now(),
-            'heartbeat_ts': now, 'transcript': transcript,
-            'stop_blocks': 0}
+            'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
@@ -201,23 +193,68 @@ def finish_row(root, session_id, started, runtime, tokens_in, tokens_out,
                human_interventions):
     """Builds and appends the session_stats.csv row; once per session id."""
     root = Path(root)
-    existing = registry.find_row(root / stats.STATS, 'session_id', session_id)
+    existing = registry.find_row(root / STATS, 'session_id', session_id)
     if existing:
         return existing
     outcome = util.read_json(outcome_file(root, session_id), {})
-    previous = stats.previous_checkpoint(root)
-    checkpoint = gitutil.head(root)
     row = {'session_id': session_id, 'started': started,
            'ended': util.utc_now(), 'runtime': runtime,
            'tokens-in': tokens_in, 'tokens-out': tokens_out,
-           'checkpoint-path': checkpoint,
-           'diff-to-previous-state': stats.state_diff(root, previous),
+           'checkpoint-path': gitutil.head(root),
+           'diff-to-previous-state': '',
            'comments': outcome.get('comment', ''),
            'new-outcome': outcome.get('outcome', ''),
            'path-to-skills-gained': outcome.get('skills_gained', ''),
            'human-interventions': human_interventions}
-    stats.append_row(root, row)
+    registry.append(root / STATS, row)
     return row
+
+
+def transcript_usage(path):
+    """Token totals, human message count and model from the tail of a
+    Claude Code transcript (JSONL); zeros when it cannot be read."""
+    usage = {'tokens_in': 0, 'tokens_out': 0, 'human_messages': 0,
+             'model': ''}
+    try:
+        with open(path, 'rb') as f:
+            size = f.seek(0, os.SEEK_END)
+            f.seek(max(0, size - TRANSCRIPT_TAIL_BYTES))
+            lines = f.read().decode(errors='replace').splitlines()
+    except (TypeError, OSError):
+        return usage
+    if size > TRANSCRIPT_TAIL_BYTES:
+        lines = lines[1:]  # cut mid-line
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        message = entry.get('message') or {}
+        if entry.get('type') == 'assistant':
+            u = message.get('usage') or {}
+            usage['tokens_in'] += (u.get('input_tokens', 0)
+                                   + u.get('cache_creation_input_tokens', 0)
+                                   + u.get('cache_read_input_tokens', 0))
+            usage['tokens_out'] += u.get('output_tokens', 0)
+            usage['model'] = message.get('model') or usage['model']
+        elif entry.get('type') == 'user' and not entry.get('isMeta'):
+            content = message.get('content')
+            if (isinstance(content, str) and not content.startswith('<')) or (
+                    isinstance(content, list) and any(
+                        isinstance(b, dict) and b.get('type') == 'text'
+                        for b in content)):
+                usage['human_messages'] += 1
+    return usage
+
+
+def runtime_label(model=''):
+    try:
+        version = subprocess.run(['claude', '--version'], capture_output=True,
+                                 text=True, timeout=10).stdout.split()[0]
+    except (OSError, IndexError, subprocess.TimeoutExpired):
+        version = 'unknown'
+    label = f'claude-code/{version}'
+    return f'{label}+{model}' if model else label
 
 
 def clean_tmp(root):

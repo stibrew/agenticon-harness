@@ -375,16 +375,14 @@ def icon_portmap(argv):
 # --- harness <command> ---------------------------------------------------
 
 def harness_commit(argv):
-    p = _parser('harness commit', 'Checkpoint commit for the harness repo, '
-                'or a path-scoped ICON commit. One checkpoint commit per '
-                'session; ICON commits are free (pre-run provenance).')
+    p = _parser('harness commit', 'Path-scoped commit with the solve.json '
+                'identity: the harness repo (default), the ICON tree before a '
+                'run, or the target repo on its work branch.')
     p.add_argument('-m', '--subject', required=True)
     p.add_argument('-l', '--line', action='append', default=[],
                    help='detail line (at most two)')
     p.add_argument('--repo', default='harness',
                    choices=['harness', 'icon', 'target'])
-    p.add_argument('--force', action='store_true',
-                   help='allow a second checkpoint commit in one session')
     p.add_argument('--branch', default='',
                    help='with --repo target: the branch of a solve.json '
                         'github.packets entry (default output.work-branch)')
@@ -418,18 +416,8 @@ def harness_commit(argv):
         commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
         print(f'[agenticon] committed {commit} on {branch} in {repo}')
         return 0
-    # Harness repo: the commit unit is the session checkpoint. Refuse a second
-    # one unless asked for, so history is one commit per session, not per
-    # arbitrary change.
-    session_id = session.current(ROOT).get('id', '')
-    if session_id and session.checkpoint_committed(ROOT) and not a.force:
-        raise HarnessError(
-            'this session already has a checkpoint commit; the commit unit is '
-            'the session. Pass --force only to split one deliberately, or '
-            'make the change part of the next session.')
     commit = gitutil.commit(solve.root, a.subject, a.line, a.paths, name,
                             email)
-    session.mark_checkpoint(ROOT, commit)
     print(f'[agenticon] committed {commit} in {solve.root}')
     return 0
 
@@ -475,13 +463,6 @@ def harness_session(argv):
                                       a.runtime, a.tokens_in, a.tokens_out)
         print(f'[agenticon] session {session_id} outcome recorded'
               + ('' if row is None else '; stats row appended'))
-        checkpoint = session.checkpoint_committed(ROOT)
-        if checkpoint:
-            print(f'[agenticon] checkpoint commit {checkpoint}')
-        else:
-            print('[agenticon] no checkpoint commit this session; when the '
-                  'work is done, `tools/bin/harness commit -m "<subject>" '
-                  '<paths>` makes the one commit for this session')
         if a.emit_artifact:
             try:
                 out, info = artifact.emit(Solve.load(ROOT), session_id)
@@ -620,8 +601,8 @@ def harness_artifact(argv):
                         'output.target-repo, else workspace/output)')
     e.add_argument('--no-runs', action='store_true',
                    help='omit the run and build registries')
-    s = sub.add_parser('show', help='print the current artifact target and '
-                       'session')
+    sub.add_parser('show', help='print the current artifact target and '
+                   'session')
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.cmd == 'show':

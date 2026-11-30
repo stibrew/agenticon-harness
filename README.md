@@ -74,16 +74,13 @@ timing is not comparable. The tools work with no agent at all.
 
 ### 4. Commit at the session checkpoint
 
-The commit unit is the **session**, not a batch of changed files: the harness
-repo gets one checkpoint commit per session.
+The harness repo is committed at the end of each session (its checkpoint).
 
 ```bash
 tools/bin/harness commit -m "<subject>" lab_record session_stats.csv
 ```
 
-A second commit in the same session is refused (`--force` splits one
-deliberately). ICON-tree commits are the exception and are free — a run needs
-its source committed before it starts:
+ICON-tree commits come before every run, so a run names its exact source:
 
 ```bash
 tools/bin/harness commit --repo icon -m "<subject>" <paths>
@@ -215,7 +212,7 @@ missing or stale.
 | `harness pr prepare \| status [--issue N \| --packet NAME]` | Finish a `github.issues` task through PRs that close the issues: prepare a deliverables-only branch, then follow it to merge. |
 | `harness dod show \| init \| sync` | The definition-of-done checklist; `sync` reads the GitHub issues. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json`. |
-| `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit with the `solve.json` identity; one per session, `--repo icon` for the free pre-run ICON commit, `--repo target` for code in `output.target-repo` on `output.work-branch`. |
+| `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit, `--repo target` for code in `output.target-repo` on `output.work-branch`. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate. |
 | `harness upgrade [--url URL]` | Pull newer boilerplate paths into an instance (one commit, no merge). |
 
