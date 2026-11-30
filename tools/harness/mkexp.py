@@ -72,10 +72,6 @@ def parse_overrides(args):
     return overrides
 
 
-def exp_id(config_path, overrides=None):
-    return (overrides or {}).get('EXP_ID') or Path(config_path).stem
-
-
 def find_build(env_dir, kind):
     """Newest <env_dir>/build_dir/icon_<kind>_* or None."""
     candidates = sorted((Path(env_dir) / 'build_dir').glob(f'icon_{kind}_*'))
@@ -87,17 +83,12 @@ def run_layout(icon_src):
 
     ICON cfff867f1d (2026-08-10, icon-2026.10) rewrote DEFAULT.run.tmpl: it
     reads [jobs][run][[processes]] and ignores the [[hybrid]] section and
-    run_gb10_hybrid.tmpl the older template used.
+    the machine templates (run_<env>.tmpl) the older one used.
     """
     tmpl = Path(icon_src) / 'run' / 'mkexp' / 'defaults' / 'DEFAULT.run.tmpl'
     if tmpl.is_file() and 'JOB.processes' in tmpl.read_text(errors='replace'):
         return 'processes'
     return 'hybrid'
-
-
-def layout_dir(gb10_dir, layout):
-    """Where the environment and configs for a layout live."""
-    return Path(gb10_dir) / 'legacy' if layout == 'hybrid' else Path(gb10_dir)
 
 
 def _rewrite_builds(text, env_dir):
@@ -111,40 +102,40 @@ def _rewrite_builds(text, env_dir):
     return text
 
 
-def prepare_config(src_config, env_dir, out_dir):
-    """Copies the config with executable, venv and python paths for env_dir.
+def prepare_config(src_config, env_dir, out_path, environment):
+    """Copies the config with ENVIRONMENT and paths for env_dir.
 
-    The shipped config names $SRC_DIR/experiments/build_dir/icon_*_nvhpc-25.9;
-    the build directories are found instead of assumed, so a different SDK
-    version or build location still produces a runnable experiment.
+    ENVIRONMENT is the machine profile's: any the config sets is replaced.
+    The executables are the builds found in env_dir rather than the paths a
+    config may name, so another compiler version or build location still
+    produces a runnable experiment. mkexp takes EXP_ID from the file name.
     """
     env_dir = Path(env_dir)
     text = _rewrite_builds(Path(src_config).read_text(), env_dir)
+    text = re.sub(r'^ENVIRONMENT\s*=.*\n', '', text, flags=re.M)
     text = re.sub(r'^(\s*venv\s*=\s*).*$',
                   lambda m: f'{m.group(1)}{env_dir}/py_env', text, flags=re.M)
     text = re.sub(r'^(\s*python3\s*=\s*).*$',
                   lambda m: f'{m.group(1)}{env_dir}/py_env/bin/python', text,
                   flags=re.M)
     text = text.replace('$SRC_DIR/experiments', str(env_dir))
-    out = Path(out_dir) / Path(src_config).name
+    out = Path(out_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text)
+    out.write_text(f'ENVIRONMENT = {environment}\n{text}')
     return out
 
 
 def prepare_environment(src_dir, out_dir, env_dir):
-    """Copies src_dir's mkexp environment with paths for env_dir.
+    """Copies the machine's mkexp environment with paths for env_dir.
 
-    src_dir is layout_dir(): its environment names the builds under
-    $SRC_DIR/experiments, and the legacy one launches through
-    $SRC_DIR/config/docker/gb10/mpmd-launch.sh, which only exists on ICON
-    branches that carry the gb10 docker config; src_dir ships its own copy.
+    src_dir is machines/<name> or its legacy/. Executable paths are pointed
+    at the builds in env_dir, and a legacy [MPI] command naming
+    mpmd-launch.sh at src_dir's copy of it.
     """
     src = Path(src_dir) / 'mkexp' / 'environments'
     dst = Path(out_dir) / 'mkexp' / 'environments'
-    dst.mkdir(parents=True, exist_ok=True)
-    for stale in ('gb10_hybrid.config', 'run_gb10_hybrid.tmpl'):
-        (dst / stale).unlink(missing_ok=True)
+    shutil.rmtree(dst, ignore_errors=True)
+    dst.mkdir(parents=True)
     launcher = Path(src_dir) / 'mpmd-launch.sh'
     for path in src.iterdir():
         if path.suffix != '.config':

@@ -48,10 +48,10 @@ is verified.
 
 ## The reference
 
-- Build the Fortran reference in the build series member named by solve.json
-  `verify.reference-env` (normally `baseline`); the port goes into the
-  `increment_build*` members. `--set-baseline` refuses a run from any other
-  member, a run from a dirty tree, a run without outputs, and an existing
+- Build the Fortran reference in the build environment named by solve.json
+  `verify.reference-env` (normally `baseline`); the port goes into other
+  environments (`icon build --env NAME`). `--set-baseline` refuses a run from
+  any other environment, a run from a dirty tree, a run without outputs, and an existing
   baseline. Replacing a baseline is a human action.
 - **Tolerances come from the reference's own spread**, not from a guess:
   run the reference two or more times with a perturbation that should not

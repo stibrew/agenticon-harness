@@ -151,7 +151,7 @@ pixi install -e build     # or: pixi run -e build <task>
 
 **The NVHPC SDK is not provided by pixi.** `nvfortran`, `nvc` and the MPI it
 ships are a container/system install on the GB10 target; see
-`tools/build_and_run_icon/gb10-hybrid/README.md`.
+`tools/build_and_run_icon/machines/gb10/README.md`.
 
 `pixi.lock` is committed in the template so a fresh clone resolves the identical
 environment. `pixi install --locked` is the staleness gate (non-zero when the
@@ -176,8 +176,11 @@ missing or stale.
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
-| `icon.build-dir` | Where builds, venv and experiments go; empty means `<source-dir>/experiments`. Ending it in `{series}` gives one directory per iteration (`baseline`, `increment_build1`, ...); `icon build --new` allocates the next, `--env NAME` selects one. |
-| `icon.experiment` | mkexp config name (e.g. `cpl_r2b4_gb10`) or path, used for baseline and verification runs. |
+| `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
+| `icon.env` | The build environment in use, default `baseline`; `--env NAME` on `icon build/experiment/run` picks another. |
+| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/` (`gb10`, `gcc-cpu`), default `gb10`. |
+| `icon.component` | `atmo`, `ocean` or `land`: whose time loop is the run's `timer_loop_s`. Empty: the atmosphere if it ran. |
+| `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
 | `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
@@ -186,7 +189,7 @@ missing or stale.
 | `run-gate` | Optional. `max-foreign-cores` (1.0: CPU cores of other users during a run above which its timing is not comparable), `lock-wait-s` (7200: how long a run or build started while another job holds the machine lock queues for it before it fails). |
 | `run.timeout-s` / `build.timeout-s` | Optional wall-clock limit for a job. When it expires the process group is killed and the job is recorded failed, so a hung ICON run or build cannot hold the machine lock. Absent or `0` disables. |
 | `verify.max-slowdown-pct` | How much slower than the reference `icon verify` tolerates before a run fails (default 3). A check against `--ref` or `--baseline` is a speed claim: the slowdown gate and the timing checks apply, and `--no-strict-timing` relaxes the latter. |
-| `verify.reference-env` | Build series member the reference implementation runs from (e.g. `baseline`). `--set-baseline` refuses runs from any other member; unset, `reference provenance` warns. |
+| `verify.reference-env` | Build environment the reference implementation runs from (e.g. `baseline`). `--set-baseline` refuses runs from any other; unset, `reference provenance` warns. |
 | `verify.namelist-allow` | fnmatch patterns over `<file>:<group>.<key>` of namelist keys that may differ from the reference (e.g. `NAMELIST_oce:parallel_nml.*`). Any other difference fails. |
 | `verify.physics` | Physics invariants checked on every run: `"ocean"` (bounds on to, so, sea ice; salt and volume drift against the reference), a list of rules (`var`, `min`, `max`, `max-rel-drift`, `match-ref-drift`, `optional`), or a map from EXP_ID patterns to either (`{"oce_omip_*": "ocean", "oce_div_*": []}`; first match wins, no match means no rules). |
 | `verify.manual-tolerance-ok` | `true` when the human accepts baseline tolerances set by hand (`--rtol/--atol` at `--set-baseline`); otherwise they fail. Ensemble-derived tolerances (`--tolerance-from`) need no approval. |

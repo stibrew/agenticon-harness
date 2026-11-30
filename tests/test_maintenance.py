@@ -69,6 +69,21 @@ class MigrateSolveTest(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertEqual(maintenance.migrate_solve(self.path), [])
 
+    def test_build_series_becomes_named_environments(self):
+        series = self.root / 'b'
+        for name in ('baseline', 'increment_build2', 'increment_build10',
+                     'capture'):
+            (series / name).mkdir(parents=True)
+        self.path.write_text(json.dumps({'icon': {'build-dir': './b/{series}'}}))
+        maintenance.migrate_solve(self.path)
+        icon = json.loads(self.path.read_text())['icon']
+        self.assertEqual(icon, {'build-dir': './b', 'env': 'increment_build10'})
+        self.assertEqual(maintenance.migrate_solve(self.path), [])
+        self.path.write_text(json.dumps({'icon': {'build-dir': './x/build'}}))
+        maintenance.migrate_solve(self.path)
+        icon = json.loads(self.path.read_text())['icon']
+        self.assertEqual(icon, {'build-dir': './x', 'env': 'build'})
+
     def test_legacy_source_moves_and_milestones_are_reported(self):
         self.path.write_text(json.dumps({'definition-of-done-source': {
             'github': {'repo': 'o/r', 'milestone': 'v1'}}}))
