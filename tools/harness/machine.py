@@ -21,12 +21,11 @@ from harness import gpu
 _OPT = re.compile(r'^(-O\d?|-Ofast|-Os|-fast)$')
 _CACHE_LINE = re.compile(r'^([A-Za-z0-9_]+):[A-Z]+=(.*)$')
 
-# The idle gate is off by default (only one container uses this machine; the
-# wait after a many-rank run cost minutes per run). The in-run foreign-load
-# measurement (max-foreign-cores) stays on either way.
-GATE_DEFAULTS = {'enabled': False, 'max-load': 1.5, 'max-gpu-pct': 5,
-                 'checks': 3, 'interval-s': 10, 'timeout-s': 1800,
-                 'max-foreign-cores': 1.0, 'lock-wait-s': 7200}
+# solve.json run-gate: what counts as foreign load during a run, and how long
+# a run waits for the machine lock. No run waits for an idle machine: the
+# in-run foreign-load measurement says whether the timing is clean.
+GATE_DEFAULTS = {'max-load': 1.5, 'max-foreign-cores': 1.0,
+                 'lock-wait-s': 7200}
 
 
 # --- build flags -----------------------------------------------------------
@@ -122,32 +121,6 @@ def loadavg():
 
 def gpu_util():
     return gpu.query_util()
-
-
-def wait_idle(cfg, check_gpu=True, read_load=loadavg, read_gpu=gpu_util,
-              sleep=time.sleep, clock=time.time):
-    """Waits until the machine is idle; returns what the gate saw.
-
-    Idle means 1-minute load below max-load and, if check_gpu, GPU
-    utilisation below max-gpu-pct, for `checks` samples in a row. After
-    timeout-s the run starts anyway and the record says 'timeout'.
-    """
-    t0 = clock()
-    streak = 0
-    while True:
-        load = read_load()
-        util = read_gpu() if check_gpu else None
-        busy = load >= cfg['max-load'] or (
-            util is not None and util >= cfg['max-gpu-pct'])
-        streak = 0 if busy else streak + 1
-        waited = round(clock() - t0)
-        if streak >= cfg['checks']:
-            return {'gate': 'idle', 'gate_wait_s': waited,
-                    'load_start': load, 'gpu_start_pct': util}
-        if waited >= cfg['timeout-s']:
-            return {'gate': 'timeout', 'gate_wait_s': waited,
-                    'load_start': load, 'gpu_start_pct': util}
-        sleep(cfg['interval-s'])
 
 
 def _busy_jiffies():

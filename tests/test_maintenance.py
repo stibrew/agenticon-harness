@@ -14,40 +14,24 @@ def git(repo, *args):
                    capture_output=True)
 
 
-class FeedbackAndHarvestTest(unittest.TestCase):
+class FeedbackTest(unittest.TestCase):
 
     def setUp(self):
-        self.boilerplate = support.make_root()
-        (self.boilerplate / 'VERSION').write_text('0.1.0\n')
-        self._skill(self.boilerplate, 'git', 'rules v1')
-        (self.boilerplate / 'lab_record' / 'plan.md').write_text(
-            labrecord.TEMPLATES['plan.md'])
         self.instance = support.make_root()
         (self.instance / 'VERSION').write_text('0.1.0\n')
-        self._skill(self.instance, 'git', 'rules v1 amended')
-        self._skill(self.instance, 'icon-tricks', 'how to read nvfortran')
 
     def tearDown(self):
-        support.remove(self.boilerplate)
         support.remove(self.instance)
-
-    @staticmethod
-    def _skill(root, name, body):
-        path = root / 'skills' / name / 'SKILL.md'
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f'---\nname: {name}\ndescription: {body}\n---\n'
-                        f'# {name}\n{body}\n')
 
     def test_feedback_add_writes_frontmatter_and_logs(self):
         path = maintenance.feedback_add(
             self.instance, 'tools/harness/timers.py', 'fix',
             'Timer parser misses 1h02m', 'total was blank for run r1',
             evidence='r1')
-        meta, body = maintenance.parse_frontmatter(path.read_text())
-        self.assertEqual(meta['target'], 'tools/harness/timers.py')
-        self.assertEqual(meta['version'], '0.1.0')
-        self.assertEqual(meta['instance'], 'test')
-        self.assertIn('# Timer parser misses 1h02m', body)
+        text = path.read_text()
+        for line in ('target: tools/harness/timers.py', 'version: 0.1.0',
+                     'instance: test', '# Timer parser misses 1h02m'):
+            self.assertIn(line + '\n', text)
         self.assertIn('[learned] harness feedback',
                       labrecord.last_entries(self.instance, 1))
         with self.assertRaises(HarnessError):
@@ -56,36 +40,42 @@ class FeedbackAndHarvestTest(unittest.TestCase):
         with self.assertRaises(HarnessError):
             maintenance.feedback_add(self.instance, 'x', 'wish', 'y')
 
-    def test_harvest_collects_feedback_and_skills_into_plan(self):
-        maintenance.feedback_add(self.instance, 'tools/harness/timers.py',
-                                 'fix', 'Timer parser misses 1h02m', 'body')
-        (self.instance / '.harness').mkdir()
-        (self.instance / '.harness' / 'hook-errors.log').write_text('boom\n')
-        items, record = maintenance.harvest(self.boilerplate,
-                                            [str(self.instance)])
-        targets = sorted(i['target'] for i in items)
-        self.assertEqual(targets, ['skills/git', 'skills/icon-tricks',
-                                   'tools/harness/hooks.py',
-                                   'tools/harness/timers.py'])
-        kinds = {i['target']: i['kind'] for i in items}
-        self.assertEqual(kinds['skills/git'], 'fix')
-        self.assertEqual(kinds['skills/icon-tricks'], 'addition')
-        self.assertTrue((record / 'items.json').is_file())
-        self.assertTrue((record / 'timer-parser-misses-1h02m.md').is_file())
-        staged = self.boilerplate / '.harness' / 'harvest'
-        self.assertTrue(list(staged.glob('*/skills/icon-tricks/SKILL.md')))
-        plan = (self.boilerplate / 'lab_record' / 'plan.md').read_text()
-        self.assertIn('### Task 2: [harvest', plan)
-        self.assertIn('### Task 6: [harvest', plan)
-        self.assertIn('release', plan)
-        self.assertIn('harness sync', plan)
 
-    def test_harvest_with_nothing_new(self):
-        self._skill(self.instance, 'git', 'rules v1')
-        (self.instance / 'skills' / 'icon-tricks' / 'SKILL.md').unlink()
-        items, record = maintenance.harvest(self.boilerplate,
-                                            [str(self.instance)])
-        self.assertEqual((items, record), ([], None))
+class MigrateSolveTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.path = self.root / 'solve.json'
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_pre_1_0_packets_become_one_entry_each(self):
+        self.path.write_text(json.dumps({
+            'github': {'repo': 'o/r', 'issues': [12, 13],
+                       'packets': {'p1': [12], 'cp2': [13]},
+                       'packet-paths': {'p1': ['ocean'], 'cp2': ['ocean']},
+                       'packet-source': {'cp2': 'ocean-port-cp2'}},
+            'output': {'work-branch': 'ocean-port',
+                       'work-branches': {'ocean-port-cp2': '../cp2'}}}))
+        notes = maintenance.migrate_solve(self.path)
+        data = json.loads(self.path.read_text())
+        self.assertEqual(data['github']['packets'], {
+            'p1': {'issues': [12], 'paths': ['ocean']},
+            'cp2': {'issues': [13], 'paths': ['ocean'],
+                    'branch': 'ocean-port-cp2', 'checkout': '../cp2'}})
+        self.assertNotIn('packet-paths', data['github'])
+        self.assertEqual(data['output'], {'work-branch': 'ocean-port'})
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(maintenance.migrate_solve(self.path), [])
+
+    def test_legacy_source_moves_and_milestones_are_reported(self):
+        self.path.write_text(json.dumps({'definition-of-done-source': {
+            'github': {'repo': 'o/r', 'milestone': 'v1'}}}))
+        notes = maintenance.migrate_solve(self.path)
+        self.assertEqual(json.loads(self.path.read_text())['github'],
+                         {'repo': 'o/r', 'milestone': 'v1'})
+        self.assertTrue(any('not migrated' in n for n in notes))
 
 
 class InitTest(unittest.TestCase):

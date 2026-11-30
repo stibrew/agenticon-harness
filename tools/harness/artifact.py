@@ -94,7 +94,7 @@ def _copy_lab_record(solve, dest, include_runs):
     if not src.is_dir():
         return
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns(
-        '__pycache__', '*.pyc', 'harvest', 'sessions'))
+        '__pycache__', '*.pyc', 'sessions'))
     if not include_runs:
         shutil.rmtree(dest / 'runs', ignore_errors=True)
         shutil.rmtree(dest / 'builds', ignore_errors=True)

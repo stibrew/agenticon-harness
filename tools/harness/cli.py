@@ -144,21 +144,14 @@ def icon_run(argv):
     p.add_argument('--sample-interval', type=float, default=2.0)
     p.add_argument('--env', default='',
                    help='series member whose scripts to run (default: current)')
-    gate = p.add_mutually_exclusive_group()
-    gate.add_argument('--gate', dest='gate', action='store_true', default=None,
-                      help='wait for an idle machine before starting (default '
-                           'only when solve.json run-gate.enabled is true)')
-    gate.add_argument('--no-gate', dest='gate', action='store_false',
-                      help='start at once; the run still records other load')
     a = p.parse_args(argv)
     solve = Solve.load()
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,
                                     a.notes, a.pre, a.sample_interval,
-                                    icon.env_dir_for(solve, a.env), a.gate)
+                                    icon.env_dir_for(solve, a.env))
     print(f"[agenticon] run {job['run_id']} (exp {a.exp_id}, commit "
           f"{job['git_commit']}, dirty={job['source_dirty']}, previous "
-          f"{job['previous_run'] or '-'}, gate "
-          f"{'on' if job['gate'] else 'off'})")
+          f"{job['previous_run'] or '-'})")
     if a.wait:
         rc = icon.execute_run(solve, run_dir)
         if icon.job_status(run_dir).get('state') == 'failed' and \
@@ -393,8 +386,8 @@ def harness_commit(argv):
     p.add_argument('--force', action='store_true',
                    help='allow a second checkpoint commit in one session')
     p.add_argument('--branch', default='',
-                   help='with --repo target: a work branch of solve.json '
-                        'output.work-branches (default output.work-branch)')
+                   help='with --repo target: the branch of a solve.json '
+                        'github.packets entry (default output.work-branch)')
     p.add_argument('paths', nargs='+')
     a = p.parse_args(argv)
     solve = Solve.load()
@@ -517,8 +510,7 @@ def harness_dod(argv):
                        'from solve.json, preserving existing ticks')
     w.add_argument('--force', action='store_true',
                    help='reset every box, discarding ticks')
-    sub.add_parser('sync', help='read the GitHub milestone/project named by '
-                   'solve.json definition-of-done-source into '
+    sub.add_parser('sync', help='read the issues of solve.json github into '
                    'lab_record/dod-source.json and refresh dod.md')
     a = p.parse_args(argv)
     if a.cmd == 'sync':
@@ -552,20 +544,26 @@ def harness_dod(argv):
 
 
 def harness_issue(argv):
-    p = _parser('harness issue', 'Comment on an issue of solve.json github: '
-                'one comment per event (a ruling request, a proposal for the '
-                'human, a result with its ledger ids). Log the printed URL in '
-                'log.md.')
+    p = _parser('harness issue', 'Write to GitHub: comment on an issue of '
+                'solve.json github.issues (a ruling request, a proposal, a '
+                'result with its ledger ids), or open a new issue in the '
+                'same repository for follow-up work. Log the URL in log.md.')
     sub = p.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('comment', help='post a comment on issue N')
     c.add_argument('number', type=int)
-    body = c.add_mutually_exclusive_group(required=True)
-    body.add_argument('--body', help='the comment text (Markdown)')
-    body.add_argument('--body-file', type=Path,
-                      help='a file with the comment text (Markdown)')
+    n = sub.add_parser('create', help='open a new issue')
+    n.add_argument('--title', required=True)
+    for sp in (c, n):
+        body = sp.add_mutually_exclusive_group(required=True)
+        body.add_argument('--body', help='the text (Markdown)')
+        body.add_argument('--body-file', type=Path,
+                          help='a file with the text (Markdown)')
     a = p.parse_args(argv)
     text = a.body if a.body is not None else a.body_file.read_text()
-    print(f'[agenticon] commented: {issues.comment(ROOT, a.number, text)}')
+    if a.cmd == 'create':
+        print(f'[agenticon] opened: {issues.create(ROOT, a.title, text)}')
+    else:
+        print(f'[agenticon] commented: {issues.comment(ROOT, a.number, text)}')
     return 0
 
 
@@ -668,7 +666,7 @@ def harness_sync(argv):
 
 def harness_feedback(argv):
     p = _parser('harness feedback', 'Feedback about the harness itself, '
-                'written in an instance for the boilerplate to harvest.')
+                'written in an instance for the boilerplate.')
     sub = p.add_subparsers(dest='cmd', required=True)
     add = sub.add_parser('add')
     add.add_argument('--target', required=True,
@@ -678,35 +676,10 @@ def harness_feedback(argv):
     add.add_argument('--title', required=True)
     add.add_argument('--body', default='', help='what and why, with numbers')
     add.add_argument('--evidence', default='', help='run and session ids')
-    sub.add_parser('list')
     a = p.parse_args(argv)
-    if a.cmd == 'add':
-        path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
-                                        a.body, a.evidence)
-        print(f'[agenticon] wrote {path.relative_to(ROOT)}')
-        return 0
-    for path in maintenance.feedback_list(ROOT):
-        meta, _ = maintenance.parse_frontmatter(path.read_text())
-        print(f"{path.name}: {meta.get('target', '?')} ({meta.get('kind')})")
-    return 0
-
-
-def harness_harvest(argv):
-    p = _parser('harness harvest', 'Collect harness feedback, changed and '
-                'new skills and hook errors from instances into plan.md '
-                'tasks of this boilerplate.')
-    p.add_argument('sources', nargs='+',
-                   help='instance checkout paths or git URLs')
-    a = p.parse_args(argv)
-    items, record = maintenance.harvest(ROOT, a.sources)
-    if not items:
-        print('[agenticon] nothing to harvest')
-        return 0
-    for item in items:
-        print(f"[agenticon] {item['target']}: {item['title']} "
-              f"({item['kind']}, from {item['source']})")
-    print(f'[agenticon] {len(items)} task(s) appended to lab_record/plan.md; '
-          f'record in {record.relative_to(ROOT)}')
+    path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
+                                    a.body, a.evidence)
+    print(f'[agenticon] wrote {path.relative_to(ROOT)}')
     return 0
 
 
@@ -751,7 +724,7 @@ COMMANDS = {
              'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
                                 'feedback': harness_feedback, 'hook': harness_hook,
-                'sync': harness_sync, 'harvest': harness_harvest,
+                'sync': harness_sync,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,
                 'pr': harness_pr, 'issue': harness_issue}}

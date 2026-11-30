@@ -38,7 +38,7 @@ Two kinds of file live here, and they are not the same:
 | `tools/build_and_run_icon/` | Template. Machine-specific ICON build and run scripts the CLIs wrap. |
 | `tools/verification/` | Template. Output and log checks behind `icon verify`. |
 | `lab_record/` | Instance. Durable memory: `STATE.md` (current state, rewritten), `log.md` (append-only), `plan.md` (tasks with checkboxes), `dod.md` (definition-of-done checklist), `backlog/`, `runs.csv` and `runs/<id>/` (every run, with its namelists), `builds/`, `verify/ledger.jsonl` (every check), `quality/`. |
-| `lab_record/harness-feedback/` | Instance, harvested by the boilerplate. Feedback about the harness template, one file per item. |
+| `lab_record/harness-feedback/` | Instance, carried to the boilerplate by the human. Feedback about the harness template, one file per item. |
 | `session_stats.csv` | Instance. One row per session, appended by the harness. |
 | `VERSION` | Template. Harness version; `harness upgrade` pulls newer ones into an instance. `.upstream` (instances only) records the boilerplate commit last synced. |
 | `tests/` | Template. Harness unit tests. `tests/baseline/` is instance state (known-good run references). |
@@ -193,19 +193,20 @@ The task cannot be closed before every definition-of-done item is ticked in
 `lab_record/dod.md` (create it with `tools/bin/harness dod init`). The items
 come from `solve.json` `definition-of-done` and from `solve.json` `github`:
 with `issues`, every checklist line of each named issue (plus the issue
-itself when it has a `dod-evidence` block or no checklist); with a
-`milestone` or `project` board, the same for every issue in it. The
+itself when it has a `dod-evidence` block or no checklist). The
 SessionStart hook and `tools/bin/harness dod sync` read GitHub into
 `lab_record/dod-source.json`, which only the CLI writes. A box ticked on
-GitHub does not tick `dod.md`; ledger evidence does. The harness reads
-GitHub and writes to it in two ways. It replies to review comments on a
-pull request it prepared: a threaded reply to an existing review comment,
-or one reply to a review. It comments on the issues of `solve.json`
-`github` with `tools/bin/harness issue comment N --body-file F`: a ruling
-request, a proposal for the human to paste, a result with its ledger ids.
-One comment per event, no status chatter, and the printed URL goes in
-`log.md`; what the human must do is a comment on the issue, not a new
-file. Nothing else: no new review threads, no edits or deletions, no
+GitHub does not tick `dod.md`; ledger evidence does. The harness writes
+to GitHub in three ways. It replies to review comments on a pull request
+it prepared: a threaded reply to an existing review comment, or one reply
+to a review. It comments on the issues of `solve.json` `github` with
+`tools/bin/harness issue comment N --body-file F`: a ruling request, a
+proposal for the human to paste, a result with its ledger ids. It opens a
+new issue in the same repository with `tools/bin/harness issue create
+--title T --body-file F` for real follow-up work or a question that
+outlives the session; the human decides whether it joins the task. One
+comment per event, no status chatter, and the printed URL goes in
+`log.md`. Nothing else: no new review threads, no edits or deletions, no
 reviews, approvals or merges, no issue or PR state, title, body or label
 changes. Closing issues is the human's call.
 `harness session end --task-complete` re-reads GitHub, and refuses while any
@@ -231,14 +232,13 @@ count. An unrelated pass is refused.
 | `icon quality` | Software-engineering gate from `solve.json` `quality` (warnings as errors, static analysis, format, tests, sanitizers, coverage, port map); ledger record. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit, with the `solve.json` identity; `--repo icon` for the free pre-run ICON commit; `--repo target [--branch B]` for code in `output.target-repo` on `output.work-branch` (or a branch of `output.work-branches`, one per checkpoint). |
 | `harness session start \| end \| needs-human \| reconcile \| status` | Session ritual helpers; the Claude Code hooks call them. |
-| `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub milestone or board); `session end --task-complete` refuses while any box is unticked. |
+| `harness dod show \| init \| sync` | The definition-of-done checklist (`sync`: from the GitHub issues); `session end --task-complete` refuses while any box is unticked. |
 | `harness pr prepare \| status [--issue N \| --packet NAME]` | With `github.issues`: commit the deliverables (report folders, declared code) on a PR branch from the base in the issue repo (the human pushes it); the session artefacts stay in `workspace/output/artefacts/`; follow the PR to merge. The task is done when every issue is closed by a merged PR. |
-| `harness issue comment N --body-file F` | Comment on an issue of `solve.json` `github` (ruling requests, proposals, results with ledger ids); prints the comment URL for `log.md`. |
+| `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue of `solve.json` `github`, or open a new issue in its repository; prints the URL for `log.md`. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json` into `output.target-repo` for the user to persist. |
-| `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
+| `harness feedback add ...` | File feedback about the harness for the boilerplate. |
 | `harness upgrade [--url URL]` | Fetch the boilerplate and replace its paths in this instance (one commit, no merge). |
 | `harness sync [--check]` | Regenerate the runtime adapters from `tools/harness/policy.py` (boilerplate maintenance). |
-| `harness harvest SOURCE ...` | Collect instance feedback into plan tasks (boilerplate maintenance). |
 | `harness init` | Turn a fresh clone into an instance (creates the gitignored instance files). |
 
 Run them as `tools/bin/icon <command>` and `tools/bin/harness <command>`;

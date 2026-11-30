@@ -50,26 +50,6 @@ class FlagsTest(unittest.TestCase):
 
 class GateTest(unittest.TestCase):
 
-    def _gate(self, loads, utils, check_gpu=True):
-        clock = iter(range(100))
-        return machine.wait_idle(CFG, check_gpu, read_load=iter(loads).__next__,
-                                 read_gpu=iter(utils).__next__,
-                                 sleep=lambda s: None,
-                                 clock=lambda: next(clock))
-
-    def test_waits_until_idle(self):
-        result = self._gate([5.0, 0.2, 0.3], [0, 0, 0])
-        self.assertEqual(result['gate'], 'idle')
-        self.assertEqual(result['load_start'], 0.3)
-
-    def test_busy_gpu_times_out(self):
-        result = self._gate([0.1] * 10, [95] * 10)
-        self.assertEqual(result['gate'], 'timeout')
-
-    def test_cpu_run_ignores_gpu(self):
-        result = self._gate([0.1] * 10, [95] * 10, check_gpu=False)
-        self.assertEqual(result['gate'], 'idle')
-
     def test_contention(self):
         self.assertEqual(machine.contention('cpu', IDLE, CFG), [])
         busy = dict(IDLE, foreign_cpu_cores=4.2, gpu_peak_pct=95)

@@ -507,7 +507,7 @@ def experiment_values(solve, exp, env_dir=None):
 # --- run -------------------------------------------------------------------
 
 def prepare_run(solve, exp, change, previous='', notes='', pre=False,
-                sample_interval=2.0, env_dir=None, gate=None):
+                sample_interval=2.0, env_dir=None):
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
     values = experiment_values(solve, exp, env_dir)
@@ -532,9 +532,7 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
            'sim_start': values.get('INITIAL_DATE', ''),
            'time_step_s': time_step, 'simulated_s': simulated,
            'dataset': _dataset(values), 'sample_interval': sample_interval,
-           'build': build,
-           'gate': solve.run_gate['enabled'] if gate is None else gate,
-           'created': util.utc_now()}
+           'build': build, 'created': util.utc_now()}
     if build.get('source_diff') and Path(build['source_diff']).is_file():
         (run_dir / 'source.diff').write_text(
             Path(build['source_diff']).read_text())
@@ -608,14 +606,7 @@ def execute_run(solve, run_dir):
     error = ''
     gate = {}
     try:
-        set_status(run_dir, 'running', pid=os.getpid(), log=str(log),
-                   gate='waiting for an idle machine' if job.get('gate', True)
-                   else 'skipped')
-        # The heartbeat starts before the gate: the gate can wait for
-        # run-gate.timeout-s (default 1800 s) and the lock must stay fresh for
-        # that whole time, or another process reclaims it (lock.py) and starts
-        # a second job on the one GPU. It also keeps the lock truthful to
-        # `icon status` while the run waits.
+        set_status(run_dir, 'running', pid=os.getpid(), log=str(log))
         heartbeat.start()
         gate = _gate(solve, job)
         set_status(run_dir, 'running', **gate)
@@ -727,13 +718,12 @@ def _capture_coupling_yaml(exp_root, run_dir):
 
 
 def _gate(solve, job):
-    """Waits for an idle machine unless the run opted out (icon run --no-gate)."""
+    """The machine state at start. Nothing waits for an idle machine; the
+    'skipped' gate value keeps old and new records comparable."""
     check_gpu = (job.get('build') or {}).get('kind') != 'cpu'
-    if not job.get('gate', True):
-        util_pct = machine.gpu_util() if check_gpu else None
-        return {'gate': 'skipped', 'gate_wait_s': 0,
-                'load_start': machine.loadavg(), 'gpu_start_pct': util_pct}
-    return machine.wait_idle(solve.run_gate, check_gpu=check_gpu)
+    return {'gate': 'skipped', 'gate_wait_s': 0,
+            'load_start': machine.loadavg(),
+            'gpu_start_pct': machine.gpu_util() if check_gpu else None}
 
 
 def _sdpd(simulated_s, seconds):
