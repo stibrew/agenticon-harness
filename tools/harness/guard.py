@@ -123,7 +123,7 @@ def check_write(root, path, scope=None, maintenance=None):
                 f'({template}). A task session must not edit the harness it '
                 'runs on (the template would drift with every task). Record '
                 'the change with `tools/bin/harness feedback add --target '
-                '<path>` and it is harvested centrally, or run the session '
+                '<path>`, or run the session '
                 'with HARNESS_MAINTENANCE=1 to edit the template on purpose.')
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[agenticon] Denied: writes must stay inside '

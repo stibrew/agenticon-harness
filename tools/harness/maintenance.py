@@ -1,9 +1,9 @@
-"""The boilerplate loop: instance init, harness feedback, harvest, upgrade.
+"""The boilerplate loop: instance init, harness feedback, upgrade.
 
 Instances are clones of the boilerplate. Feedback about the harness is
-written in the instance (feedback_add), collected into the boilerplate
-(harvest), applied there by a session using the harvest skill, and pulled
-back into instances (upgrade). The human pushes in both directions.
+written in the instance (feedback_add) for the human to carry to the
+boilerplate; newer harness versions come back with upgrade, which also
+migrates solve.json. The human pushes in both directions.
 """
 import json
 import os
@@ -14,11 +14,9 @@ from pathlib import Path
 
 from harness import HarnessError, gitutil, labrecord, registry, stats, util
 from harness import config
-from harness.config import (BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR,
-                            state_dir)
+from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
 
 FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
-HARVEST_DIR = Path('lab_record') / 'harvest'
 # A blank task definition `harness init` writes when a fresh template clone has
 # no solve.json (the file is gitignored in the template).
 SOLVE_TEMPLATE = {
@@ -52,9 +50,6 @@ KINDS = ('fix', 'addition', 'removal')
 ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality')
 TASK_FIELDS = ('entry-url', 'name', 'goal', 'background', 'description',
                'hints', 'references', 'definition-of-done')
-_TASK_HEADING = re.compile(r'^### Task (\d+):', re.M)
-_FRONTMATTER = re.compile(r'^---\n(.*?)\n---\n?(.*)$', re.S)
-_TITLE = re.compile(r'^#\s+(.+)$', re.M)
 
 
 def version(root):
@@ -66,18 +61,6 @@ def version(root):
 
 def slugify(text):
     return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:60] or 'item'
-
-
-def parse_frontmatter(text):
-    m = _FRONTMATTER.match(text)
-    if not m:
-        return {}, text
-    meta = {}
-    for line in m.group(1).splitlines():
-        if ':' in line:
-            key, value = line.split(':', 1)
-            meta[key.strip()] = value.strip()
-    return meta, m.group(2)
 
 
 # --- feedback, written in an instance -------------------------------------
@@ -102,133 +85,6 @@ def feedback_add(root, target, kind, title, body='', evidence=''):
     labrecord.append_log(root, 'learned', f'harness feedback: {title}',
                          f'{path.relative_to(root)} -> {target}')
     return path
-
-
-def feedback_list(root):
-    return sorted((Path(root) / FEEDBACK_DIR).glob('*.md'))
-
-
-# --- harvest, run in the boilerplate ---------------------------------------
-
-def materialize(root, source):
-    """A local instance path as is; a git URL as a fresh shallow clone."""
-    path = Path(source).expanduser()
-    if path.is_dir():
-        return path.resolve()
-    if '://' in source or source.endswith('.git') or ':' in source:
-        dest = state_dir(root) / 'harvest' / 'clones' / slugify(source)
-        shutil.rmtree(dest, ignore_errors=True)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        gitutil.git(dest.parent, 'clone', '--quiet', '--depth', '1',
-                    source, str(dest))
-        return dest
-    raise HarnessError(f'{source}: not a directory and not a git URL')
-
-
-def feedback_items(instance, source):
-    items = []
-    for path in sorted((instance / FEEDBACK_DIR).glob('*.md')):
-        meta, body = parse_frontmatter(path.read_text())
-        title = _TITLE.search(body)
-        items.append({'target': meta.get('target', '?'),
-                      'kind': meta.get('kind', 'fix'),
-                      'title': title.group(1).strip() if title else path.stem,
-                      'slug': path.stem, 'source': source, 'file': str(path),
-                      'version': meta.get('version', ''),
-                      'evidence': meta.get('evidence', '')})
-    return items
-
-
-def skill_items(root, instance, source, staging):
-    """Skills an instance added or changed relative to the boilerplate."""
-    items = []
-    for skill_md in sorted((instance / 'skills').glob('*/SKILL.md')):
-        name = skill_md.parent.name
-        ours = Path(root) / 'skills' / name / 'SKILL.md'
-        if ours.is_file() and ours.read_text() == skill_md.read_text():
-            continue
-        staged = staging / 'skills' / name
-        shutil.rmtree(staged, ignore_errors=True)
-        shutil.copytree(skill_md.parent, staged)
-        items.append({'target': f'skills/{name}',
-                      'kind': 'fix' if ours.is_file() else 'addition',
-                      'title': f"{'changed' if ours.is_file() else 'new'} "
-                               f'skill {name}',
-                      'slug': f'skill-{name}', 'source': source,
-                      'file': str(skill_md), 'staged': str(staged)})
-    return items
-
-
-def hook_error_items(instance, source):
-    path = instance / '.harness' / 'hook-errors.log'
-    if not path.is_file() or not path.read_text().strip():
-        return []
-    return [{'target': 'tools/harness/hooks.py', 'kind': 'fix',
-             'title': f'hook errors in {source}', 'slug': 'hook-errors',
-             'source': source, 'file': str(path)}]
-
-
-def harvest(root, sources):
-    """Collects feedback from instances into plan.md tasks and a record."""
-    root = Path(root)
-    stamp = util.stamp()
-    staging = state_dir(root) / 'harvest' / stamp
-    items = []
-    for source in sources:
-        instance = materialize(root, source)
-        items += feedback_items(instance, source)
-        items += skill_items(root, instance, source, staging)
-        items += hook_error_items(instance, source)
-    seen, unique = set(), []
-    for item in items:
-        key = (item['target'], item['slug'])
-        if key not in seen:
-            seen.add(key)
-            unique.append(item)
-    if not unique:
-        return [], None
-    record = root / HARVEST_DIR / stamp
-    record.mkdir(parents=True, exist_ok=True)
-    for item in unique:
-        if item.get('file'):
-            dst = record / f"{item['slug']}{Path(item['file']).suffix or '.txt'}"
-            shutil.copy2(item['file'], dst)
-            item['record'] = str(dst.relative_to(root))
-    util.write_json(record / 'items.json', unique)
-    append_tasks(root, unique, stamp)
-    labrecord.append_log(
-        root, 'learned', f'harvest {stamp}: {len(unique)} item(s)',
-        '\n'.join(f"- {i['target']}: {i['title']} ({i['source']})"
-                  for i in unique))
-    return unique, record
-
-
-def append_tasks(root, items, stamp):
-    path = Path(root) / 'lab_record' / 'plan.md'
-    text = path.read_text() if path.is_file() else '# Plan\n'
-    numbers = [int(n) for n in _TASK_HEADING.findall(text)]
-    n = max(numbers, default=0) + 1
-    blocks = []
-    for item in items:
-        where = item.get('record') or item.get('staged') or item.get('file')
-        blocks.append(
-            f"### Task {n}: [harvest {stamp}] {item['title']}\n"
-            f"Target: {item['target']} ({item['kind']}); source: "
-            f"{item['source']}; copy: {where}\n"
-            f"- [ ] review the copy against the current {item['target']}\n"
-            '- [ ] apply it, or decide against it with a [decision] entry in '
-            'log.md\n'
-            '- [ ] tools/bin/harness sync && python3 -m unittest discover -s '
-            'tests -t .\n'
-            '- [ ] log.md [learned] entry naming the instance and the '
-            'evidence\n')
-        n += 1
-    blocks.append(
-        f'### Task {n}: [harvest {stamp}] release\n'
-        '- [ ] bump VERSION and note the changes in log.md\n'
-        '- [ ] tools/bin/harness commit -m "Harvest <date>" <paths>\n'
-        '- [ ] tools/bin/harness session needs-human "git push" "release"\n')
-    path.write_text(text.rstrip('\n') + '\n\n' + '\n'.join(blocks))
 
 
 # --- upgrade, run in an instance -------------------------------------------
@@ -315,6 +171,10 @@ def upgrade(root, remote='upstream', branch='main', url=''):
         gitutil.git(root, 'rev-parse', ref).strip() + '\n')
     gitutil.git(root, 'add', '--', UPSTREAM_FILE)
     after = version(root)
+    notes = migrate_solve(root / 'solve.json')
+    if notes:
+        gitutil.run(root, 'add', '--', 'solve.json')
+        pending = '\n'.join(filter(None, [pending] + notes))
     gitutil.git(root, '-c', f'user.name={name}', '-c', f'user.email={email}',
                 'commit', '-q', '--no-verify', '-m',
                 f'Upgrade harness {before or "?"} -> {after or "?"}')
@@ -323,6 +183,54 @@ def upgrade(root, remote='upstream', branch='main', url=''):
                          pending)
     return {'updated': True, 'before': before, 'version': after,
             'pending': pending}
+
+
+def migrate_solve(path):
+    """Rewrites a pre-1.0 solve.json in place; returns what changed.
+
+    github.packets {NAME: [N]} with packet-paths, packet-source and
+    output.work-branches become {NAME: {issues, paths, branch, checkout}};
+    definition-of-done-source.github moves to github. A milestone or
+    project source cannot be migrated: the human lists its issues.
+    """
+    path = Path(path)
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text())
+    notes = []
+    legacy = data.pop('definition-of-done-source', None)
+    if isinstance(legacy, dict) and legacy.get('github') and \
+            not data.get('github'):
+        data['github'] = legacy['github']
+        notes.append('solve.json: definition-of-done-source.github -> github')
+    github = data.get('github') if isinstance(data.get('github'), dict) else {}
+    output = data.get('output') if isinstance(data.get('output'), dict) else {}
+    paths = github.pop('packet-paths', None) or {}
+    sources = github.pop('packet-source', None) or {}
+    checkouts = output.pop('work-branches', None) or {}
+    packets = github.get('packets') or {}
+    if paths or sources or checkouts or any(
+            isinstance(v, list) for v in packets.values()):
+        migrated = {}
+        for name, entry in packets.items():
+            entry = {'issues': entry} if isinstance(entry, list) else entry
+            if name in paths:
+                entry.setdefault('paths', paths[name])
+            if name in sources:
+                entry.setdefault('branch', sources[name])
+            if entry.get('branch') in checkouts:
+                entry.setdefault('checkout', checkouts[entry['branch']])
+            migrated[name] = entry
+        github['packets'] = migrated
+        notes.append('solve.json: github.packets now hold issues, paths, '
+                     'branch and checkout')
+    if github.get('milestone') or github.get('project'):
+        notes.append('solve.json: github milestone/project sources were '
+                     'removed in 1.0.0; list the issues in github.issues '
+                     '(not migrated)')
+    if notes:
+        path.write_text(json.dumps(data, indent=4) + '\n')
+    return notes
 
 
 # --- init, run in a fresh clone --------------------------------------------
@@ -387,8 +295,7 @@ def init(root, force=False):
                            'pass --force to reset it as a new instance')
     for name, text in labrecord.TEMPLATES.items():
         (lab / name).write_text(text)
-    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'harvest',
-                'sessions'):
+    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'sessions'):
         directory = lab / sub
         (directory).mkdir(parents=True, exist_ok=True)
         for child in directory.iterdir():
@@ -450,8 +357,8 @@ def blank_solve(path):
     scope['budget'] = {k: None for k in scope.get('budget', {})} or {
         'sessions': None, 'gpu-hours': None}
     if isinstance(data.get('github'), dict):
-        # The repository outlives the task; issues, milestone, board and PR
-        # rules were the last task's.
+        # The repository outlives the task; issues, packets and PR rules
+        # were the last task's.
         data['github'] = {k: v for k, v in data['github'].items()
                           if k == 'repo'}
     output = data.setdefault('output', {})

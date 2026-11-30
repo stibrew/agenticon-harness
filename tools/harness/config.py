@@ -266,22 +266,21 @@ class Solve:
     def work_checkout(self, branch=''):
         """(branch, checkout) for `harness commit --repo target`.
 
-        The default is output.work-branch in output.target-repo. Further
-        work branches (one per checkpoint, so a later checkpoint's code does
-        not reach an earlier checkpoint's PRs) are listed in
-        output.work-branches as {branch: checkout path}; each checkout is a
-        git worktree of the target repo, created by the human like the work
-        branch itself.
+        The default is output.work-branch in output.target-repo. A packet
+        (solve.json github.packets) may name its own branch and checkout,
+        a git worktree of the target repo the human created, so a later
+        checkpoint's code does not reach an earlier checkpoint's PR.
         """
         default = self.output_work_branch
         if not branch or branch == default:
             return default, self.output_target_repo
-        extra = self.get('output', 'work-branches', default={}) or {}
-        if branch not in extra:
-            known = ', '.join([default] + sorted(extra)) or 'none'
-            raise HarnessError(f'{branch!r} is not a work branch of solve.json '
-                               f'output (have: {known})')
-        return branch, self._resolve(extra[branch])
+        packets = (self.get('github', default={}) or {}).get('packets') or {}
+        for packet in packets.values():
+            if isinstance(packet, dict) and packet.get('branch') == branch \
+                    and packet.get('checkout'):
+                return branch, self._resolve(packet['checkout'])
+        raise HarnessError(f'{branch!r} is not output.work-branch nor the '
+                           'branch of a github.packets entry with a checkout')
 
     @property
     def output_target_repo(self):

@@ -8,8 +8,9 @@ of session record): the session record stays in the instance.
 1. `harness pr prepare [--issue N | --packet NAME]`, after the definition of
    done of the issues it closes holds (re-read from GitHub):
    - scope: the plain form closes every issue of `github.issues`; `--issue
-     N` one of them; `--packet NAME` the issues solve.json
-     `github.packets` {"NAME": [N, ...]} lists.
+     N` one of them; `--packet NAME` the entry of solve.json
+     `github.packets`: {"NAME": {"issues": [N, ...], "paths": [...],
+     "branch": "<work branch>", "checkout": "<its worktree>"}}.
    - branch `packet-<NAME>` (or `issue-<N...>-<session>`) is built from
      the base branch (`github.pr.base`, default main) in a git worktree
      under workspace/tmp/pr-worktrees/, so the clone named by
@@ -18,8 +19,8 @@ of session record): the session record stays in the instance.
      workspace/output/reports/issue-N/ (report.md required) as
      `<milestone-slug>/issue-N/` (the issue's milestone title, slugged;
      `issue-N/` without a milestone), and the code paths the scope declares
-     (`github.packet-paths` {"NAME": [...]} for a packet, `github.pr.paths`
-     otherwise) as they are on `output.work-branch`.
+     (the packet's `paths`, `github.pr.paths` otherwise) as they are on the
+     packet's `branch` (default `output.work-branch`).
    - the session artifact (lab record without runs, provenance, solve.json)
      goes to workspace/output/artefacts/<packet-NAME | issue-N...>/; the
      required artefacts (`github.pr.required`) are checked there.
@@ -65,12 +66,19 @@ def _issue_source(root):
 
 
 def packets(github):
-    """solve.json github.packets: {name: [issue numbers]}."""
+    """solve.json github.packets as {name: {issues, paths, branch}}."""
     found = github.get('packets') or {}
-    if not isinstance(found, dict):
-        raise HarnessError('solve.json github.packets must be '
-                           '{"name": [issue numbers]}')
-    return {str(k): [int(n) for n in v] for k, v in found.items()}
+    if not isinstance(found, dict) or not all(
+            isinstance(v, dict) and isinstance(v.get('issues'), list)
+            for v in found.values()):
+        raise HarnessError('solve.json github.packets must be {"NAME": '
+                           '{"issues": [N, ...], "paths": [...], "branch": '
+                           '"..."}} (1.0.0; `harness upgrade` migrates the '
+                           'older keys)')
+    return {str(k): {'issues': [int(n) for n in v['issues']],
+                     'paths': list(v.get('paths') or []),
+                     'branch': v.get('branch') or ''}
+            for k, v in found.items()}
 
 
 def record_path(issue=None, packet=None):
@@ -133,7 +141,8 @@ def report_folder(issue):
 
 
 def _scope(github, issue, packet):
-    """(issue numbers, label, code paths) of what the PR closes."""
+    """(issue numbers, label, code paths, source branch) of what the PR
+    closes; an empty branch means output.work-branch."""
     pr_config = github.get('pr') or {}
     if packet is not None:
         if issue is not None:
@@ -145,15 +154,15 @@ def _scope(github, issue, packet):
         if not PACKET_NAME.match(packet):
             raise HarnessError(f'packet name {packet!r}: letters, digits, '
                                '".", "_" and "-" only (it names a branch)')
-        numbers = known[packet]
+        numbers = known[packet]['issues']
         stray = [n for n in numbers if n not in github['issues']]
         if not numbers or stray:
             raise HarnessError(f'packet {packet!r}: '
                                + (', '.join(f'#{n}' for n in stray)
                                   + ' not in solve.json github.issues'
                                   if stray else 'no issues'))
-        paths = (github.get('packet-paths') or {}).get(packet, [])
-        return numbers, f'packet-{packet}', list(paths)
+        return (numbers, f'packet-{packet}', known[packet]['paths'],
+                known[packet]['branch'])
     if issue is not None:
         if int(issue) not in github['issues']:
             raise HarnessError(f"{github['repo']}#{issue} is not in solve.json "
@@ -162,7 +171,7 @@ def _scope(github, issue, packet):
     else:
         numbers = list(github['issues'])
     label = 'issue-' + '-'.join(str(n) for n in numbers)
-    return numbers, label, list(pr_config.get('paths') or [])
+    return numbers, label, list(pr_config.get('paths') or []), ''
 
 
 def _check_dod(root, github, numbers, whole, transport):
@@ -300,7 +309,7 @@ def prepare(root, transport=None, issue=None, packet=None):
     github = _issue_source(root)
     if github is None:
         raise HarnessError('harness pr needs solve.json github.issues')
-    numbers, label, paths = _scope(github, issue, packet)
+    numbers, label, paths, source = _scope(github, issue, packet)
     whole = issue is None and packet is None
     _check_dod(root, github, numbers, whole, transport)
     solve = Solve.load(root)
@@ -339,8 +348,7 @@ def prepare(root, transport=None, issue=None, packet=None):
         root, solve, target, branch, base, found, reports, paths, title,
         [f'Closes {refs}', f'Deliverables only; session {session_id} stays '
          'in the instance.'],
-        source=((github.get('packet-source') or {}).get(packet)
-                if packet else None) or solve.output_work_branch)
+        source=source or solve.output_work_branch)
 
     provenance = artifact.load_manifest(out)
     info = {'session': session_id, 'committed': committed,
