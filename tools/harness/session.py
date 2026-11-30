@@ -8,7 +8,7 @@ import shutil
 import time
 from pathlib import Path
 
-from harness import HarnessError, gitutil, guard, labrecord, registry
+from harness import HarnessError, gitutil, labrecord, registry
 from harness import stats, util
 from harness.config import Solve, state_dir
 
@@ -121,13 +121,6 @@ def context(root, session=None):
                    f" (branch {record['branch']}, not opened yet)")
                 + '; `tools/bin/harness pr status` re-checks; the task is '
                 'done when it is merged and closed the issue')
-    strikes = guard.strike_count(root, session.get('id'))
-    if guard.is_shutdown(root):
-        lines.append('[agenticon] SHUTDOWN flag is set: a human must run '
-                     'tools/bin/harness guard reset before work continues.')
-    elif strikes:
-        lines.append(f'[agenticon] sudo/push strikes this session: {strikes} '
-                     f'of {guard.STRIKE_LIMIT}')
     lines.append('--- lab_record/STATE.md ---')
     lines.append(_head(root / labrecord.STATE, STATE_LINES))
     lines.append(f'--- last {LOG_ENTRIES} log entries ---')

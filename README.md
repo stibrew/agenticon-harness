@@ -115,8 +115,7 @@ if you want it persisted. `harness artifact emit|show` does the same on demand.
 ### 6. Review and push
 
 Commits are local. **Push yourself** — the agent commits but never pushes, and
-never runs `sudo`; both are refused mechanically, and a third insistence shuts
-the harness down until a human runs `tools/bin/harness guard reset`.
+never runs `sudo`; both are refused mechanically.
 
 ## Three kinds of file
 
@@ -217,7 +216,6 @@ missing or stale.
 | `harness dod show \| init \| sync` | The definition-of-done checklist; `sync` reads the GitHub milestone or board. |
 | `harness artifact emit \| show` | Emit the session's lab record, deliverables and `provenance.json`. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | The session's checkpoint commit with the `solve.json` identity; one per session, `--repo icon` for the free pre-run ICON commit, `--repo target` for code in `output.target-repo` on `output.work-branch`. |
-| `harness guard strike \| status \| reset \| check` | sudo/push policy and the three-strike shutdown. |
 | `harness feedback add ...` | File feedback about the harness for the boilerplate to harvest. |
 | `harness upgrade [--url URL]` | Pull newer boilerplate paths into an instance (one commit, no merge). |
 | `harness harvest SOURCE ...` | Boilerplate maintenance: collect instance feedback into `plan.md`. |

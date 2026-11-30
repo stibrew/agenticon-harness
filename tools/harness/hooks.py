@@ -103,8 +103,6 @@ def session_start(payload, root):
 
 
 def prompt(payload, root):
-    if guard.is_shutdown(root):
-        return 2, '', guard.shutdown_message()
     session.heartbeat(root)
     text = ''
     errors = _new_hook_errors(root)
@@ -132,7 +130,7 @@ def pre_tool_use(payload, root):
     reason = guard.check_command(command)
     if reason:
         return 2, '', reason
-    reason = guard.check_command_write(root, command, _write_scope(root))
+    reason = guard.check_command_write(root, command)
     if reason:
         return 2, '', reason
     return 0, '', ''
@@ -146,8 +144,6 @@ def _write_scope(root):
 
 
 def stop(payload, root):
-    if guard.is_shutdown(root):
-        return 0, '', ''
     current = session.current(root)
     if not current.get('id'):  # a session the harness never saw start
         return 0, '', ''

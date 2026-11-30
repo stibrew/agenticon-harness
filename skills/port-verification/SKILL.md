@@ -83,7 +83,9 @@ Every `icon verify`, `icon compare` and `icon quality` invocation is
 appended to `lab_record/verify/ledger.jsonl` with its options. A record is
 **canonical** when it compared against a reference and used no override
 (`--rtol`, `--atol`, `--vars`, `--min-gpu-busy`, `--max-slowdown` other than
-the configured one, `--no-strict-timing`). Only a canonical pass is
+the configured one, `--no-strict-timing`) from a harness whose template
+paths (`tools/`, `skills/`, `AGENTS.md`, ...) were committed; every record
+carries the harness commit and a dirty flag. Only a canonical pass is
 evidence. The session start prints the ledger summary, and a subject that
 failed a canonical check and then passed only with overrides is printed as
 `LOOSENED AFTER FAILURE`. Cite ledger ids in `lab_record/dod.md`:
