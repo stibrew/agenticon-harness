@@ -25,56 +25,50 @@ class PathsTest(unittest.TestCase):
                            'build-dir': 'workspace/runtime/build'})
         self.assertEqual(solve.icon_source_dir,
                          self.root / 'workspace' / 'repo' / 'icon')
-        self.assertEqual(solve.icon_env_dir,
+        self.assertEqual(solve.build_root,
                          self.root / 'workspace' / 'runtime' / 'build')
+        self.assertEqual(solve.icon_env_dir, solve.build_root / 'baseline')
         self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
         self.assertEqual(solve.run_root, self.root / 'lab_record')
-        self.assertIsNone(solve.build_series_root)
-        self.assertEqual(solve.next_env_dir(), solve.icon_env_dir)
 
     def test_default_env_dir_is_icon_experiments(self):
         solve = self.load({'source-dir': '/abs/icon'})
         self.assertEqual(str(solve.icon_env_dir), '/abs/icon/experiments')
+        with self.assertRaises(HarnessError):
+            solve.env_dir('capture')
         solve = self.load({})
         self.assertIsNone(solve.icon_env_dir)
         with self.assertRaises(HarnessError):
             solve.require_icon()
 
-    def test_build_series(self):
-        solve = self.load({'source-dir': '/abs/icon',
-                           'build-dir': './workspace/runtime/build/{series}'})
-        series = self.root / 'workspace' / 'runtime' / 'build'
-        self.assertEqual(solve.build_series_root, series)
-        self.assertEqual(solve.icon_env_dir, series / 'baseline')
-        self.assertEqual(solve.next_env_dir(), series / 'baseline')
-        (series / 'baseline').mkdir(parents=True)
-        self.assertEqual(solve.icon_env_dir, series / 'baseline')
-        self.assertEqual(solve.next_env_dir(), series / 'increment_build1')
-        (series / 'increment_build1').mkdir()
-        (series / 'increment_build2').mkdir()
-        (series / 'unrelated').mkdir()
-        self.assertEqual(solve.icon_env_dir, series / 'increment_build2')
-        self.assertEqual(solve.next_env_dir(), series / 'increment_build3')
-        self.assertEqual(solve.env_dir_named('baseline'), series / 'baseline')
-        with self.assertRaises(HarnessError):
-            solve.env_dir_named('increment_build9')
+    def test_named_environments(self):
+        # A capture build next to the reference is another named directory;
+        # the default stays icon.env until solve.json says otherwise.
+        from harness import icon
+        solve = self.load({'source-dir': '/abs/icon', 'build-dir': './b',
+                           'env': 'ref'})
+        root = self.root / 'b'
+        self.assertEqual(solve.icon_env_dir, root / 'ref')
+        self.assertEqual(solve.env_dir('capture-hooks'),
+                         root / 'capture-hooks')
+        (root / 'ref').mkdir(parents=True)
+        self.assertEqual(solve.env_names(), ['ref'])
+        self.assertEqual(icon.env_dir_for(solve, 'ref'), root / 'ref')
+        with self.assertRaisesRegex(HarnessError, 'have: ref'):
+            icon.env_dir_for(solve, 'capture-hooks')
+        for bad in ('../x', 'a/b', ''):
+            if bad:
+                with self.assertRaises(HarnessError):
+                    solve.env_dir(bad)
 
-    def test_named_member(self):
-        # A capture build next to the reference must not become the current
-        # build of the series.
-        solve = self.load({'source-dir': '/abs/icon',
-                           'build-dir': './workspace/runtime/build/{series}'})
-        series = self.root / 'workspace' / 'runtime' / 'build'
-        (series / 'baseline').mkdir(parents=True)
-        self.assertEqual(solve.member_env_dir('capture-hooks'),
-                         series / 'capture-hooks')
-        self.assertTrue((series / 'capture-hooks').is_dir())
-        self.assertEqual(solve.icon_env_dir, series / 'baseline')
-        self.assertEqual(solve.env_dir_named('capture-hooks'),
-                         series / 'capture-hooks')
-        for bad in ('baseline', 'increment_build4', '../x'):
-            with self.assertRaises(HarnessError):
-                solve.member_env_dir(bad)
+    def test_machine_profile(self):
+        solve = self.load({})
+        self.assertEqual(solve.icon_machine, 'gb10')
+        self.assertEqual(solve.machine_profile['kinds'], ['gpu', 'cpu'])
+        self.assertTrue(solve.machine_profile['legacy'])
+        solve = self.load({'machine': 'nowhere'})
+        with self.assertRaisesRegex(HarnessError, 'have gb10'):
+            solve.machine_dir
 
     def test_member_options_are_fixed_at_the_first_build(self):
         from harness import icon, util
@@ -88,13 +82,8 @@ class PathsTest(unittest.TestCase):
         # A rebuild without options keeps them; other options are refused.
         self.assertEqual(icon.build_options(env, {}), first)
         self.assertEqual(icon.build_options(env, given), first)
-        with self.assertRaisesRegex(HarnessError, 'another member'):
+        with self.assertRaisesRegex(HarnessError, 'another environment'):
             icon.build_options(env, {'fcflags': '-O3'})
-
-    def test_series_token_must_be_last(self):
-        solve = self.load({'build-dir': './x/{series}/y'})
-        with self.assertRaises(HarnessError):
-            solve.build_series_root
 
 
 if __name__ == '__main__':

@@ -1,0 +1,120 @@
+#!/bin/bash
+# ICON configure wrapper for the NVIDIA GB10 (DGX Spark) container:
+#
+#   configure gpu|cpu [configure arguments]
+#
+# gpu: the OpenACC build (atmosphere). cpu: the same compiler and libraries
+# with every accelerator flag removed and OpenMP on; it runs the ocean in a
+# hybrid job and must not touch the GPU the atmosphere ranks use.
+#
+# Derived from ICON's config/dkrz/dolpung.gpu.nvhpc-25.7, with the Spack
+# prefixes replaced by what the container provides:
+#
+#   compilers, CUDA, CUDA-aware OpenMPI : the NVIDIA HPC SDK at ${NVHPC_ROOT}
+#   NetCDF-C, HDF5, libfyaml, libxml2   : Ubuntu packages under /usr
+#   NetCDF-Fortran                      : built with nvfortran into ${NETCDFF_ROOT}
+#                                         (a gfortran-built libnetcdff has .mod
+#                                          files nvfortran cannot read)
+#
+# eccodes is absent: GRIB output is not enabled, so nothing links it.
+# build-icon.sh calls this from the build directory with ICON_DIR set.
+
+set -eu
+unset CDPATH
+ulimit -c 0
+
+kind="${1:?usage: $0 gpu|cpu [configure arguments]}"
+shift
+icon_dir="${ICON_DIR:?ICON_DIR must name the ICON source tree}"
+
+NVHPC_ROOT="${NVHPC_ROOT:-/opt/nvidia/hpc_sdk/current}"
+MPI_ROOT="${MPI_ROOT:-${NVHPC_ROOT}/comm_libs/mpi}"
+NETCDFF_ROOT="${NETCDFF_ROOT:-/opt/netcdf-fortran}"
+multiarch="$(uname -m)-linux-gnu"
+
+HDF5_INCLUDE="/usr/include/hdf5/serial"
+HDF5_LIBDIR="/usr/lib/${multiarch}/hdf5/serial"
+
+# LDSHARED: the bundled Python bindings (YAC's) are linked by setuptools,
+# which takes its link command from the interpreter's sysconfig -- built with
+# gcc, carrying -fwrapv, which nvc rejects ("nvc-Error-Unknown switch").
+BUILD_ENV="export LD_LIBRARY_PATH=\"${HDF5_LIBDIR}:${NETCDFF_ROOT}/lib:\${LD_LIBRARY_PATH:-}\"; export LDSHARED=\"${MPI_ROOT}/bin/mpicc -shared\";"
+LIBRARY_PATH_ADD="/usr/lib/${multiarch}"
+
+CC="${MPI_ROOT}/bin/mpicc"
+CFLAGS='-g -O2'
+ICON_YAC_CFLAGS='-fortranlibs'   # lets YAC find LAPACK with the C compiler
+CXX="${NVHPC_ROOT}/compilers/bin/nvc++"
+CXXFLAGS='-g -O2'
+CPPFLAGS="-I${HDF5_INCLUDE} -I/usr/include -I/usr/include/libxml2"
+FC="${MPI_ROOT}/bin/mpifort"
+FCFLAGS="-I${NETCDFF_ROOT}/include -g -O2 -Mrecursive -Mallocatable=03 -Mstack_arrays"
+ICON_LDFLAGS="-c++libs -nvmalloc" # kept away from the g++ link
+LDFLAGS="-L${HDF5_LIBDIR} -L/usr/lib/${multiarch} -L${NETCDFF_ROOT}/lib"
+LIBS='-Wl,--as-needed -lxml2 -lfyaml -llapack -lblas -lnetcdff -lnetcdf -lhdf5_hl -lhdf5 -lstdc++'
+# --disable-mpi-checks: the configure-time MPI probes launch jobs, which needs
+# a working launcher inside the container.
+EXTRA_CONFIG_ARGS='--disable-mpi-checks --enable-bundled-python=mtime'
+gpu_args=()
+
+case "${kind}" in
+  cpu)
+    FCFLAGS="${FCFLAGS} -Minfo=inline"
+    EXTRA_CONFIG_ARGS="${EXTRA_CONFIG_ARGS} --enable-openmp"
+    ;;
+  gpu)
+    # The SDK's cuda/ only symlinks bin, include, lib64 and nvvm; it has no
+    # targets/, from which CMake's FindCUDAToolkit derives CUDA::cudart's
+    # include path ("Imported target CUDA::cudart includes non-existent
+    # path"). Use the versioned directory.
+    CUDA_ROOT="${CUDA_HOME:-${NVHPC_ROOT}/cuda}"
+    if test ! -d "${CUDA_ROOT}/targets"; then
+      for d in "${CUDA_ROOT}"/[0-9]*.[0-9]*; do
+        test -d "${d}/targets" && CUDA_ROOT="${d}" && break
+      done
+    fi
+    test -d "${CUDA_ROOT}/targets" || {
+      echo "$0: no CUDA toolkit with a targets/ directory under ${CUDA_HOME:-${NVHPC_ROOT}/cuda}" >&2
+      exit 1
+    }
+    # `ccnative` -- not `native`, which nvfortran 25.9 rejects -- compiles for
+    # the GPU visible at build time (cc121 on GB10). GPU_TARGET=cc121 pins it
+    # when no GPU is attached to the container.
+    GPU_TARGET="${GPU_TARGET:-ccnative}"
+    case "${GPU_TARGET}" in
+      cc[0-9]*) CUDA_ARCH="sm_${GPU_TARGET#cc}" ;;
+      sm_*)     CUDA_ARCH="${GPU_TARGET}" ;;
+      *)        CUDA_ARCH='native' ;;
+    esac
+    # GB10 memory is unified and coherent. UNIFIED_MEM=1 adds mem:unified so
+    # the compiler stops emitting data movement; off by default because it
+    # hides where the traffic is.
+    GPU_OPTS="${GPU_TARGET}"
+    [ "${UNIFIED_MEM:-0}" = 1 ] && GPU_OPTS="${GPU_OPTS},mem:unified"
+    BUILD_ENV="${BUILD_ENV} export CUDAToolkit_ROOT='${CUDA_ROOT}';"
+    LIBRARY_PATH_ADD="${LIBRARY_PATH_ADD}:${CUDA_ROOT}/lib64/stubs"
+    FCFLAGS="${FCFLAGS} -Minfo=accel,inline -acc=gpu,verystrict -gpu=${GPU_OPTS}"
+    LDFLAGS="${LDFLAGS} -L${CUDA_ROOT}/lib64"
+    LIBS="${LIBS} -lcudart -lcuda"
+    EXTRA_CONFIG_ARGS="${EXTRA_CONFIG_ARGS} --enable-gpu --enable-mpi-gpu --enable-cuda-graphs --enable-realloc-buf --enable-pgi-inlib"
+    # -ccbin is left out: nvcc uses its default host compiler.
+    gpu_args=(CUDACXX="${CUDA_ROOT}/bin/nvcc" CUDAFLAGS="-arch=${CUDA_ARCH} -g -O3")
+    ;;
+  *) echo "$0: kind must be gpu or cpu, not ${kind}" >&2; exit 2 ;;
+esac
+BUILD_ENV="${BUILD_ENV} export LIBRARY_PATH=\"${LIBRARY_PATH_ADD}:\${LIBRARY_PATH:-}\";"
+
+# Per-build options from `icon build --fcflags/--cflags/--cxxflags`, appended
+# so they win (e.g. -Mnofma -Mnovect for a capture build).
+CFLAGS="${CFLAGS}${ICON_CFLAGS_EXTRA:+ ${ICON_CFLAGS_EXTRA}}"
+CXXFLAGS="${CXXFLAGS}${ICON_CXXFLAGS_EXTRA:+ ${ICON_CXXFLAGS_EXTRA}}"
+FCFLAGS="${FCFLAGS}${ICON_FCFLAGS_EXTRA:+ ${ICON_FCFLAGS_EXTRA}}"
+
+# shellcheck disable=SC2086 # EXTRA_CONFIG_ARGS is a word list
+exec "${icon_dir}/configure" \
+  BUILD_ENV="${BUILD_ENV}" CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" \
+  CXX="${CXX}" CXXFLAGS="${CXXFLAGS}" FC="${FC}" FCFLAGS="${FCFLAGS}" \
+  ICON_YAC_CFLAGS="${ICON_YAC_CFLAGS}" LDFLAGS="${LDFLAGS}" \
+  ICON_LDFLAGS="${ICON_LDFLAGS}" LIBS="${LIBS}" \
+  MPI_LAUNCH="${MPI_ROOT}/bin/mpiexec" \
+  ${gpu_args[@]+"${gpu_args[@]}"} ${EXTRA_CONFIG_ARGS} "$@"

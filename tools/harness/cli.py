@@ -50,43 +50,30 @@ def icon_build(argv):
     p.add_argument('--detach', dest='detach', action='store_true',
                    default=True,
                    help='return at once; poll with icon status (default)')
-    p.add_argument('--new', action='store_true',
-                   help='build into the next directory of the build series '
-                        '(baseline, increment_build1, ...)')
     p.add_argument('--env', default='',
-                   help='build into this series member instead of the '
-                        'current one')
-    p.add_argument('--member', default='',
-                   help='build into a named member of the series (created '
-                        'if absent; outside the baseline, increment_buildN '
-                        'sequence, so never the current one): a capture or '
+                   help='build environment to build into, created if absent '
+                        '(default solve.json icon.env): e.g. a capture or '
                         'debug build next to the reference')
     for name, what in (('fcflags', 'Fortran'), ('cflags', 'C'),
                        ('cxxflags', 'C++')):
         p.add_argument(f'--{name}', default='',
                        help=f'{what} flags appended to the configure '
-                            "wrapper's (fixed for the member at its first "
-                            'build)')
+                            "wrapper's (fixed for the environment at its "
+                            'first build)')
     p.add_argument('--configure-arg', dest='configure_args', action='append',
                    default=[], help='extra configure argument (repeatable; '
-                                    'fixed for the member at its first build)')
+                                    'fixed for the environment at its first '
+                                    'build)')
     a = p.parse_args(argv)
     solve = Solve.load()
-    if sum(map(bool, (a.new, a.env, a.member))) > 1:
-        raise HarnessError('give one of --new, --env, --member')
-    if a.member:
-        env_dir = solve.member_env_dir(a.member)
-    elif a.new:
-        env_dir = solve.next_env_dir()
-    else:
-        env_dir = icon.env_dir_for(solve, a.env)
+    env_dir = solve.env_dir(a.env)
     options = {'fcflags': a.fcflags, 'cflags': a.cflags,
                'cxxflags': a.cxxflags, 'configure_args': a.configure_args}
     job_dir, job = icon.prepare_build(solve, a.step, a.jobs, a.unified_mem,
                                       a.gpu_target, a.skip_hiopy,
                                       a.skip_source, env_dir, options)
     if job.get('options'):
-        print(f"[agenticon] member options: {job['options']}")
+        print(f"[agenticon] build options: {job['options']}")
     print(f"[agenticon] build {job['id']}: {' '.join(job['cmd'])}")
     if a.detach:
         pid, status, started = icon.spawn(job_dir)
@@ -108,10 +95,12 @@ def icon_experiment(argv):
     p.add_argument('config', nargs='?', help='config name or path; default '
                    'solve.json icon.experiment')
     p.add_argument('overrides', nargs='*', help='KEY=VALUE passed to mkexp')
-    p.add_argument('--build', default='gpu', choices=['gpu', 'cpu'],
-                   help="whose SETUP.config to use (default gpu)")
+    p.add_argument('--build', default='', choices=['gpu', 'cpu'],
+                   help="whose SETUP.config to use (default: the machine "
+                        "profile's first build kind)")
     p.add_argument('--env', default='',
-                   help='series member to generate against (default: current)')
+                   help='build environment to generate against (default '
+                        'solve.json icon.env)')
     a = p.parse_args(argv)
     solve = Solve.load()
     config, overrides = a.config, list(a.overrides)
@@ -143,7 +132,8 @@ def icon_run(argv):
                    help='block until the run ends instead of detaching')
     p.add_argument('--sample-interval', type=float, default=2.0)
     p.add_argument('--env', default='',
-                   help='series member whose scripts to run (default: current)')
+                   help='build environment whose scripts to run (default '
+                        'solve.json icon.env)')
     a = p.parse_args(argv)
     solve = Solve.load()
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,

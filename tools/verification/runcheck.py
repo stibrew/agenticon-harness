@@ -21,8 +21,8 @@ DEFAULT_MIN_GPU_BUSY = 0.5
 DEFAULT_MAX_SLOWDOWN_PCT = 3.0
 # solve.json verify block overrides, see Solve.verify:
 #   max-slowdown-pct   float, the D2 threshold
-#   reference-env      build series member the reference (Fortran) runs come
-#                      from; a baseline from another member is refused
+#   reference-env      build environment the reference (Fortran) runs come
+#                      from; a baseline from another one is refused
 #   namelist-allow     fnmatch patterns of namelist keys that may differ
 #   physics            a preset, rules, or {EXP_ID pattern: either}
 #                      (verification.physics); unset: the run's components'
@@ -160,7 +160,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
           + (f" (executable of {build.get('build_id')})" if build else
              ' (from the checkout at run time; no build stamp)'))
     busy = summary.get('gpu_busy_frac')
-    if build.get('kind') == 'cpu':
+    if (job.get('build_kind') or build.get('kind')) == 'cpu':
         check('gpu busy', None, 'CPU build: not applicable')
     else:
         check('gpu busy', busy is not None and busy >= min_busy,

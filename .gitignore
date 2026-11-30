@@ -23,7 +23,7 @@ workspace/output/*
 # An ICON checkout placed inside the harness (solve.json icon.source-dir)
 # has its own git history and is never part of this repository.
 workspace/repo/
-# Builds, venvs and experiment output of the series under icon.build-dir.
+# Build environments (builds, venvs, experiment output) under icon.build-dir.
 workspace/runtime/
 # Scratch.
 workspace/tmp/*

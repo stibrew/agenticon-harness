@@ -37,8 +37,9 @@ SOLVE_TEMPLATE = {
     },
     'output': {'target-repo': ''},
     'icon': {'source-dir': './workspace/repo/icon',
-             'build-dir': './workspace/runtime/build/{series}',
-             'branch': '', 'experiment': ''},
+             'build-dir': './workspace/runtime/build', 'env': 'baseline',
+             'branch': '', 'experiment': '', 'machine': 'gb10',
+             'component': ''},
     'git': {'user-name': '', 'user-email': ''},
     'tmp': {'path': './workspace/tmp', 'persist': 'no'},
     'run': {'path': './lab_record/'},
@@ -193,6 +194,8 @@ def migrate_solve(path):
     output.work-branches become {NAME: {issues, paths, branch, checkout}};
     definition-of-done-source.github moves to github. A milestone or
     project source cannot be migrated: the human lists its issues.
+    icon.build-dir becomes the parent of named build environments, with
+    icon.env the one in use (a series' newest member, or the old dir).
     """
     path = Path(path)
     if not path.is_file():
@@ -229,9 +232,32 @@ def migrate_solve(path):
         notes.append('solve.json: github milestone/project sources were '
                      'removed in 1.0.0; list the issues in github.issues '
                      '(not migrated)')
+    notes += _migrate_build_dir(data, path.parent)
     if notes:
         path.write_text(json.dumps(data, indent=4) + '\n')
     return notes
+
+
+def _migrate_build_dir(data, root):
+    icon = data.get('icon') if isinstance(data.get('icon'), dict) else {}
+    build_dir = (icon.get('build-dir') or '').rstrip('/')
+    if not build_dir or icon.get('env'):
+        return []
+    if build_dir.endswith('{series}'):
+        parent = build_dir[:-len('{series}')].rstrip('/')
+        found = Path(os.path.expandvars(os.path.expanduser(parent)))
+        found = found if found.is_absolute() else root / found
+        numbered = sorted(
+            (int(p.name[len('increment_build'):]), p.name)
+            for p in (found.iterdir() if found.is_dir() else ())
+            if re.fullmatch(r'increment_build\d+', p.name))
+        env = numbered[-1][1] if numbered else 'baseline'
+    else:
+        parent, _, env = build_dir.rpartition('/')
+        parent = parent or '.'
+    icon['build-dir'], icon['env'] = parent, env
+    return [f'solve.json: icon.build-dir {build_dir} -> {parent} with '
+            f'icon.env {env}']
 
 
 # --- init, run in a fresh clone --------------------------------------------

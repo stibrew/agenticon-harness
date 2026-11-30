@@ -222,7 +222,7 @@ count. An unrelated pass is refused.
 
 | Command | Purpose |
 |---|---|
-| `icon build [step]` | Build through `build-icon.sh` under the lock; records commit, dirty state, duration. `--member NAME` builds a named member next to the series (a capture or debug build); `--fcflags`/`--cflags`/`--cxxflags`/`--configure-arg` append to the wrapper's, fixed for the member at its first build. A job started while the lock is held queues for it (`run-gate.lock-wait-s`), then fails. |
+| `icon build [step]` | Build through `build-icon.sh` under the lock; records commit, dirty state, duration. `--env NAME` builds into another named environment (a capture or debug build); `--fcflags`/`--cflags`/`--cxxflags`/`--configure-arg` append to the machine wrapper's, fixed for the environment at its first build. A job started while the lock is held queues for it (`run-gate.lock-wait-s`), then fails. |
 | `icon experiment [config] [KEY=VALUE ...]` | Generate the mkexp run scripts for an experiment config against this build. |
 | `icon run EXP --change "..."` | Launch a run detached, sample the GPU, parse timers, register it in `runs.csv`. |
 | `icon status` | Lock, running jobs, last runs and builds. |

@@ -1,0 +1,7 @@
+{
+  "description": "NVIDIA GB10 (DGX Spark) container, NVHPC: atmosphere on the GPU, ocean on the CPU cores, coupled through YAC",
+  "environment": "gb10_hybrid",
+  "kinds": ["gpu", "cpu"],
+  "gpu": true,
+  "legacy": true
+}

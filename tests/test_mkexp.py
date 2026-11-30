@@ -28,7 +28,7 @@ INITIAL_DATE = 2014-01-20
       [[[[ocean]]]]
         command = $SRC_DIR/experiments/build_dir/icon_cpu_nvhpc-25.9/bin/icon
 """
-GB10 = support.REPO / 'tools' / 'build_and_run_icon' / 'gb10-hybrid'
+GB10 = support.REPO / 'tools' / 'build_and_run_icon' / 'machines' / 'gb10'
 
 
 class ValuesTest(unittest.TestCase):
@@ -56,11 +56,9 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(mkexp.simulated_seconds(values), 10800)
         self.assertIsNone(mkexp.simulated_seconds({}))
 
-    def test_overrides_and_exp_id(self):
+    def test_overrides(self):
         ov = mkexp.parse_overrides(['FINAL_DATE=2014-01-21', 'X=a=b'])
         self.assertEqual(ov['X'], 'a=b')
-        self.assertEqual(mkexp.exp_id(self.config, ov), 'cpl_test')
-        self.assertEqual(mkexp.exp_id(self.config, {'EXP_ID': 'z'}), 'z')
         with self.assertRaises(ValueError):
             mkexp.parse_overrides(['novalue'])
 
@@ -69,8 +67,13 @@ class ValuesTest(unittest.TestCase):
         for kind in ('gpu', 'cpu'):
             (env / 'build_dir' / f'icon_{kind}_nvhpc-26.1' / 'bin').mkdir(
                 parents=True)
-        out = mkexp.prepare_config(self.config, env, env / 'harness')
+        out = mkexp.prepare_config(self.config, env,
+                                   env / 'harness' / 'cpl_test_m.config', 'm_env')
+        self.assertEqual(out.name, 'cpl_test_m.config')
         text = out.read_text()
+        # The machine profile's environment, once, replaces the config's.
+        self.assertTrue(text.startswith('ENVIRONMENT = m_env\n'))
+        self.assertNotIn('gb10_hybrid', text)
         self.assertIn(f'exec = {env}/build_dir/icon_gpu_nvhpc-26.1/bin/icon',
                       text)
         self.assertIn(f'exec = {env}/build_dir/icon_cpu_nvhpc-26.1/bin/icon',
@@ -96,11 +99,12 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(mkexp.run_layout(self.root / 'icon'), 'processes')
         (tmpl / 'DEFAULT.run.tmpl').write_text('#% if JOB.hybrid:\n')
         self.assertEqual(mkexp.run_layout(self.root / 'icon'), 'hybrid')
-        self.assertEqual(mkexp.layout_dir(GB10, 'processes'), GB10)
-        self.assertEqual(mkexp.layout_dir(GB10, 'hybrid'), GB10 / 'legacy')
 
     def test_prepare_environment_processes_layout(self):
         env = self._builds()
+        stale = self.root / 'overlay' / 'mkexp' / 'environments'
+        stale.mkdir(parents=True)
+        (stale / 'run_gb10_hybrid.tmpl').write_text('legacy')
         out = mkexp.prepare_environment(GB10, self.root / 'overlay', env)
         text = (out / 'gb10_hybrid.config').read_text()
         self.assertIn(

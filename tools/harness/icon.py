@@ -17,7 +17,8 @@ from pathlib import Path
 
 from harness import (HarnessError, components, gitutil, machine, mkexp,
                      registry, timers, util)
-from harness.config import GB10_DIR, TOOLS_DIR, series_members, state_dir
+from harness.config import (BUILD_RUN_DIR, EXPERIMENTS_DIR, TOOLS_DIR,
+                            state_dir)
 from harness.gpu import GpuSampler
 from harness.lock import Lock
 from verification import integrity, logcheck, namelist
@@ -25,7 +26,6 @@ from verification import integrity, logcheck, namelist
 BUILD_COLUMNS = registry.BUILD_COLUMNS
 SPAWN_WAIT_S = 15
 # Build steps that (re)link the executable of a build kind.
-STEP_KINDS = {'all': ('cpu', 'gpu'), 'cpu': ('cpu',), 'gpu': ('gpu',)}
 OUTPUT_GLOBS = ('outdata/*.zarr', 'outdata/*.nc', 'outdata/**/*.nc',
                 'work/*.nc')
 # How often a running job proves it is alive by touching the machine lock.
@@ -258,7 +258,12 @@ def job_status(job_dir, lock_holder=None):
 # --- build -----------------------------------------------------------------
 
 def env_dir_for(solve, name=''):
-    return solve.env_dir_named(name) if name else solve.icon_env_dir
+    """An existing build environment: `name`, or the default one."""
+    path = solve.env_dir(name)
+    if name and not path.is_dir():
+        raise HarnessError(f'no build environment {name!r}; have: '
+                           f"{', '.join(solve.env_names()) or 'none'}")
+    return path
 
 
 BUILD_OPTION_KEYS = ('fcflags', 'cflags', 'cxxflags', 'configure_args')
@@ -271,14 +276,15 @@ def build_options_path(env_dir):
 
 
 def build_options(env_dir, given=None):
-    """The member's compiler and configure options, fixed at its first build.
+    """The environment's compiler and configure options, fixed at its first
+    build.
 
     given: {'fcflags', 'cflags', 'cxxflags': str, 'configure_args': [str]},
-    each appended to what the configure wrapper sets. A member keeps the
-    options of its first build: a later build without options reuses them
-    (a rebuild never silently drops -Mnofma), and one with different options
-    is refused, because the member's runs would then mix two builds. Other
-    options need another member (icon build --member NAME).
+    each appended to what the configure wrapper sets. An environment keeps
+    the options of its first build: a later build without options reuses
+    them (a rebuild never silently drops -Mnofma), and one with different
+    options is refused, because its runs would then mix two builds. Other
+    options need another environment (icon build --env NAME).
     """
     given = {k: v for k, v in (given or {}).items()
              if k in BUILD_OPTION_KEYS and v}
@@ -287,7 +293,7 @@ def build_options(env_dir, given=None):
         return given
     if given and given != stored:
         raise HarnessError(f'{env_dir} was built with {stored}, not {given}; '
-                           'build another member (--member NAME)')
+                           'build another environment (--env NAME)')
     return stored
 
 
@@ -320,7 +326,9 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
         env['ICON_CONFIGURE_EXTRA'] = shlex.join(options['configure_args'])
     job = {'kind': 'build', 'id': build_id, 'step': step, 'env': env,
            'cwd': str(src), 'env_dir': str(env_dir),
-           'cmd': [str(GB10_DIR / 'build-icon.sh'), '-d', str(env_dir), step],
+           'cmd': [str(BUILD_RUN_DIR / 'build-icon.sh'), '-m',
+                   str(solve.machine_dir), '-d', str(env_dir), step],
+           'kinds': solve.machine_profile['kinds'],
            'options': options, 'created': util.utc_now(),
            'platform': machine.platform(solve.icon_machine), **state}
     if state['source_dirty'] == 'yes':
@@ -384,12 +392,14 @@ def _stamp_builds(job_dir, job):
     """Records which source and flags each rebuilt executable comes from.
 
     Runs take their provenance from this stamp, not from the checkout: with
-    --env an older member's binary runs while another commit is checked out
+    --env an older environment's binary runs while another commit is checked out
     (icon-land-port: runs ...20261015T134156Z ff. recorded 12ff504, binary
     d9f6e26).
     """
     diff = job_dir / 'source.diff'
-    for kind in STEP_KINDS.get(job['step'], ()):
+    kinds = job.get('kinds') or ('cpu', 'gpu')
+    for kind in kinds if job['step'] == 'all' else \
+            [k for k in kinds if k == job['step']]:
         build = mkexp.find_build(job['env_dir'], kind)
         if build is None or not (build / 'bin' / 'icon').is_file():
             continue
@@ -410,9 +420,9 @@ def build_stamp(env_dir, kind):
 def resolve_config(solve, config=None, layout='processes'):
     """A config name or path -> the mkexp config file.
 
-    A name is looked up in the directory of the checkout's run layout first
-    (mkexp.layout_dir), so cpl_r2b4_gb10 means the legacy config for an ICON
-    older than cfff867f1d.
+    Names are looked up in tools/build_and_run_icon/experiments, under
+    legacy/ first for an ICON older than cfff867f1d. A trailing
+    _<machine> is dropped, so the experiment id names its config too.
     """
     name = config or solve.icon_experiment
     if not name:
@@ -421,23 +431,27 @@ def resolve_config(solve, config=None, layout='processes'):
     path = Path(name)
     if path.is_file():
         return path.resolve()
-    src = solve.icon_source_dir
-    candidates = [d / n for d in (mkexp.layout_dir(GB10_DIR, layout), GB10_DIR)
-                  for n in (f'{name}.config', name)]
-    if src:
-        candidates += [src / 'config' / 'docker' / 'gb10' / f'{name}.config']
-    for candidate in candidates:
+    name = name.removesuffix('.config').removesuffix(f'_{solve.icon_machine}')
+    dirs = [EXPERIMENTS_DIR / 'legacy'] if layout == 'hybrid' else []
+    for directory in dirs + [EXPERIMENTS_DIR]:
+        candidate = directory / f'{name}.config'
         if candidate.is_file():
             return candidate.resolve()
-    raise HarnessError(f'experiment config {name!r} not found; looked in '
-                       f'{GB10_DIR} and the ICON tree')
+    raise HarnessError(f'experiment config {name!r} not found in '
+                       f'{EXPERIMENTS_DIR}')
 
 
-def generate_experiment(solve, config=None, overrides=(), build='gpu',
+def generate_experiment(solve, config=None, overrides=(), build='',
                         env_dir=None):
-    """Runs mkexp for the config against this build; returns (exp_id, scripts)."""
+    """Runs mkexp for the config against this build; returns (exp_id, scripts).
+
+    The experiment id is <config>_<machine> unless EXP_ID is given, and the
+    machine profile's mkexp environment replaces the config's ENVIRONMENT.
+    """
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
+    profile = solve.machine_profile
+    build = build or profile['kinds'][0]
     build_dir = mkexp.find_build(env_dir, build)
     if build_dir is None:
         raise HarnessError(f'no {build} build under {env_dir}/build_dir; '
@@ -447,23 +461,32 @@ def generate_experiment(solve, config=None, overrides=(), build='gpu',
         raise HarnessError(f'{setup} missing; that build was never configured')
     setup_src = Path(mkexp.setup_value(setup, 'abs_top_srcdir') or src)
     layout = mkexp.run_layout(setup_src)
+    machine_env = solve.machine_dir
+    if layout == 'hybrid':
+        if not profile.get('legacy'):
+            raise HarnessError(f'{setup_src} uses the run layout before '
+                               f'cfff867f1d (icon-2026.10); machine '
+                               f'{solve.icon_machine} supports only the newer')
+        machine_env = machine_env / 'legacy'
     cfg_path = resolve_config(solve, config, layout)
     mkexp_bin = setup_src / 'utils' / 'mkexp' / 'mkexp'
     if not os.access(mkexp_bin, os.X_OK):
         raise HarnessError(f'{mkexp_bin} missing: the ICON tree needs '
                            '`git submodule update --init utils/mkexp`')
     overlay = env_dir / 'harness'
-    cfg = mkexp.prepare_config(cfg_path, env_dir, overlay)
-    mkexp.prepare_environment(mkexp.layout_dir(GB10_DIR, layout), overlay,
-                              env_dir)
     ov = mkexp.parse_overrides(overrides)
-    exp = mkexp.exp_id(cfg, ov)
+    suffix = f'_{solve.icon_machine}'
+    exp = ov.get('EXP_ID') or cfg_path.stem + (
+        '' if cfg_path.stem.endswith(suffix) else suffix)
+    cfg = mkexp.prepare_config(cfg_path, env_dir, overlay / f'{exp}.config',
+                               profile['environment'])
+    mkexp.prepare_environment(machine_env, overlay, env_dir)
     default_env = (src / 'experiments').resolve()
     if env_dir.resolve() != default_env and 'MODEL_ROOT' not in ov:
         ov['MODEL_ROOT'] = str(env_dir / exp)
     env = {**os.environ,
            'USER': os.environ.get('USER') or getpass.getuser(),
-           'MKEXP_PATH': f"{overlay}:{GB10_DIR}:{build_dir / 'run'}"}
+           'MKEXP_PATH': f"{overlay}:{EXPERIMENTS_DIR}:{build_dir / 'run'}"}
     cmd = [str(mkexp_bin), str(cfg)] + [f'{k}={v}' for k, v in ov.items()]
     print('+ ' + ' '.join(cmd))
     result = subprocess.run(cmd, cwd=build_dir / 'run', env=env,
@@ -535,7 +558,8 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
            'sim_start': values.get('INITIAL_DATE', ''),
            'time_step_s': time_step, 'simulated_s': simulated,
            'dataset': _dataset(values), 'sample_interval': sample_interval,
-           'build': build, 'created': util.utc_now(),
+           'build': build, 'build_kind': values.get('build_kind', ''),
+           'created': util.utc_now(),
            'platform': machine.platform(solve.icon_machine)}
     if build.get('source_diff') and Path(build['source_diff']).is_file():
         (run_dir / 'source.diff').write_text(
@@ -602,7 +626,7 @@ def execute_run(solve, run_dir):
             'notes': 'did not start: machine lock wait timed out'})
         return 1
     sampler = GpuSampler(job.get('sample_interval', 2.0),
-                         run_dir / 'gpu_samples.csv')
+                         run_dir / 'gpu_samples.csv') if uses_gpu(job) else None
     load_sampler = machine.LoadSampler(job.get('sample_interval', 2.0))
     heartbeat = Heartbeat(lk)
     holder = {}
@@ -617,7 +641,8 @@ def execute_run(solve, run_dir):
         gate = _gate(solve, job)
         set_status(run_dir, 'running', **gate)
         t0 = time.time()
-        sampler.start()
+        if sampler:
+            sampler.start()
         load_sampler.start()
         timeout_s = _job_timeout(solve, 'run')
         with open(log, 'w') as f:
@@ -638,7 +663,7 @@ def execute_run(solve, run_dir):
         rc = 1
     finally:
         heartbeat.stop()
-        gpu = sampler.stop()
+        gpu = sampler.stop() if sampler else {'gpu_samples': 0}
         load = load_sampler.stop() if load_sampler.started else {}
         _restore_signal_handlers(previous)
         lk.release(owner)
@@ -731,13 +756,19 @@ def _capture_coupling_yaml(exp_root, run_dir):
     return hashlib.sha256(dest.read_bytes()).hexdigest()
 
 
+def uses_gpu(job):
+    """Whether a run's executable is a GPU build: the build kind its
+    experiment was generated against, else its build stamp's."""
+    kind = job.get('build_kind') or (job.get('build') or {}).get('kind')
+    return kind != 'cpu'
+
+
 def _gate(solve, job):
     """The machine state at start. Nothing waits for an idle machine; the
     'skipped' gate value keeps old and new records comparable."""
-    check_gpu = (job.get('build') or {}).get('kind') != 'cpu'
     return {'gate': 'skipped', 'gate_wait_s': 0,
             'load_start': machine.loadavg(),
-            'gpu_start_pct': machine.gpu_util() if check_gpu else None}
+            'gpu_start_pct': machine.gpu_util() if uses_gpu(job) else None}
 
 
 def _sdpd(simulated_s, seconds):
@@ -868,14 +899,13 @@ def status_text(solve, runs=5):
         lines.append(f'icon: source-dir {src or "(not set)"} is not a '
                      'checkout')
     env_dir = solve.icon_env_dir
-    series_root = solve.build_series_root
-    if series_root is not None:
-        names = ', '.join(m.name for m in series_members(series_root))
-        lines.append(f'build series: {series_root} [{names or "none"}]; '
-                     f'current {env_dir.name}; next '
-                     f'{solve.next_env_dir().name}')
+    if solve.build_root is not None:
+        lines.append(f'build environments: {solve.build_root} '
+                     f"[{', '.join(solve.env_names()) or 'none'}]; "
+                     f'default {solve.icon_env}')
     elif env_dir:
         lines.append(f'build dir: {env_dir}')
+    lines.append(f'machine: {solve.icon_machine}')
     for kind in ('gpu', 'cpu') if env_dir else ():
         build = mkexp.find_build(env_dir, kind)
         binary = build / 'bin' / 'icon' if build else None

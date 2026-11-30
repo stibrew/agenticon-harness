@@ -54,7 +54,7 @@
 - Incorrect deployment order
 - Documentation gaps
 
-## ICON on the GB10 container (from tools/build_and_run_icon/gb10-hybrid/README.md)
+## ICON on the GB10 container (from tools/build_and_run_icon/machines/gb10/README.md)
 - **Segfault inside MPI_Init at 17 ranks**: `/dev/shm` is 64 MB; UCX POSIX shared memory runs out. Generated runs use `UCX_TLS=self,sysv,...`; hand-run jobs need `--shm-size`.
 - **Abort in `atm_crosscheck` before the first step**: `INTERVAL` below 2.5 h with `divdamp_order = 24`.
 - **Abort in output setup, one variable per attempt**: an output list names a variable the configuration does not register (`no source variable`, YAC `collection sizes do not match`). Dump the registry with `msg_level = 13`.

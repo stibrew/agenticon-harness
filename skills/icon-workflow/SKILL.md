@@ -6,16 +6,21 @@ description: The build, experiment, run, verify sequence for ICON on this machin
 # icon-workflow
 
 All paths come from `solve.json` `icon`: `source-dir` (an existing checkout,
-never cloned), `branch`, `build-dir`, `experiment` (a config name such as
-`cpl_r2b4_gb10` or a path to a mkexp config).
+never cloned), `branch`, `build-dir`, `env`, `machine`, `experiment` (a
+config name under `tools/build_and_run_icon/experiments`, such as `cpl_r2b4`,
+or a path to a mkexp config).
 
-`build-dir` ending in `{series}` is a build series: `baseline` first, then
-`increment_build1`, `increment_build2`, ... Each member holds its own builds,
-venv and experiments, so the baseline binaries survive every later change.
-`icon build --new` allocates the next member; `icon build`, `icon experiment`
-and `icon run` use the newest member unless `--env NAME` says otherwise.
-`icon status` lists the members. Rule: a source change gets a new member;
-a rebuild of the same source reuses the current one.
+`icon.machine` names a profile in `tools/build_and_run_icon/machines/`
+(`gb10`, `gcc-cpu`): its configure wrapper, build kinds and mkexp
+environment. Experiment ids are `<config>_<machine>`, so results and
+baselines stay per machine.
+
+`build-dir` holds named build environments, each with its own builds, venv
+and experiments; `icon.env` (default `baseline`) is the one in use.
+`icon build --env NAME` builds into another (created if absent);
+`icon experiment` and `icon run` take `--env NAME` too. `icon status` lists
+them. Rule: a source change you want to compare gets its own environment,
+so the reference binaries survive; a rebuild of the same source reuses it.
 
 ## Sequence
 
@@ -92,7 +97,7 @@ the ledger id of a canonical pass (no `--rtol/--atol/--vars/
 --no-strict-timing`) in the `[run]` entry; a non-canonical pass is not a
 result.
 
-## Traps (from tools/build_and_run_icon/gb10-hybrid/README.md)
+## Traps (from tools/build_and_run_icon/machines/*/README.md)
 
 - One GPU: one job at a time. Builds and runs share the lock.
 - A lock held by a process that is alive but hung (a stalled runner) is

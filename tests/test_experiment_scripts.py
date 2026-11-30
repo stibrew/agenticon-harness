@@ -57,14 +57,26 @@ class ModelRootScriptsTest(unittest.TestCase):
 
     def test_default_root_is_registered(self):
         exp, scripts = self.generate()
-        self.assertEqual(exp, 'oce_exp')
-        self.assertEqual(scripts, self.env / 'oce_exp' / 'oce_exp' / 'scripts')
+        # The id names the machine, so baselines stay per machine.
+        self.assertEqual(exp, 'oce_exp_gb10')
+        self.assertEqual(scripts,
+                         self.env / 'oce_exp_gb10' / 'oce_exp_gb10' / 'scripts')
+        config = self.env / 'harness' / 'oce_exp_gb10.config'
+        self.assertTrue(config.read_text().startswith(
+            'ENVIRONMENT = gb10_hybrid\n'))
+
+    def test_machine_suffix_is_not_doubled(self):
+        named = self.root / 'oce_exp_gb10.config'
+        named.write_text(self.config.read_text())
+        exp, _ = icon.generate_experiment(self.solve, str(named), (),
+                                          build='cpu', env_dir=self.env)
+        self.assertEqual(exp, 'oce_exp_gb10')
 
     def test_model_root_override_is_registered_over_older_default(self):
         self.generate()  # an earlier run in the default root
         member = self.root / 'build' / 'baseline' / 'oce_exp_m1'
         exp, scripts = self.generate(f'MODEL_ROOT={member}')
-        self.assertEqual(scripts, member / 'oce_exp' / 'scripts')
+        self.assertEqual(scripts, member / 'oce_exp_gb10' / 'scripts')
         values = icon.experiment_values(self.solve, exp, self.env)
         self.assertEqual(values['scripts_dir'], str(scripts))
 
