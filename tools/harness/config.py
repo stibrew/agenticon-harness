@@ -198,6 +198,24 @@ class Solve:
         return self.get('icon', 'experiment')
 
     @property
+    def icon_machine(self):
+        """The machine profile under tools/build_and_run_icon/machines/."""
+        return self.get('icon', 'machine') or 'gb10'
+
+    @property
+    def icon_component(self):
+        """The component being worked on (harness.components); its loop
+        timer is the run's timer_loop_s. Empty: the atmosphere if present."""
+        return self.get('icon', 'component') or ''
+
+    @property
+    def replaces_fortran(self):
+        """Build-record flag keys of a sub-build that replaces part of
+        ICON's Fortran, e.g. "C++ externals/ocean_cpp" (solve.json
+        port.replaces-fortran)."""
+        return tuple(self.get('port', 'replaces-fortran', default=[]) or [])
+
+    @property
     def tmp_dir(self):
         return self.path('tmp', 'path') or self.root / TMP_DIR
 

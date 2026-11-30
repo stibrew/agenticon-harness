@@ -3,7 +3,7 @@
 A comparison against a reference proves the port does what the reference
 does; it cannot catch a reference and a port that are both wrong, and it is
 silent where the tolerance is loose. These checks state what any correct
-ocean run must satisfy: fields within physical bounds, conserved quantities
+run of a component must satisfy: fields within physical bounds, conserved quantities
 conserved, and (against a reference) drifts no larger than the reference's.
 
 A spec is a list of rules, from solve.json `verify.physics`:
@@ -17,7 +17,9 @@ Optional keys: "atol" (a bound is violated only beyond it: a thickness of
 output path: the rule reads only those files, so a drift is not taken over
 monthly means and snapshots concatenated).
 
-or the string "ocean" for OCEAN_DEFAULT. Either applies to every experiment.
+or a preset name ("ocean", "atmosphere"). Either applies to every
+experiment. Without verify.physics, the presets of the components the run
+wrote namelists for apply (harness.components).
 A mapping {EXP_ID fnmatch pattern: preset or list} chooses per experiment
 (first matching pattern wins): a divergence testbed has no tracers and a
 shallow-water run no salinity, so the ocean preset cannot hold for them.
@@ -45,7 +47,32 @@ OCEAN_DEFAULT = (
     {'var': 'total_salt', 'match-ref-drift': 1e-12, 'optional': True},
     {'var': 'volume', 'match-ref-drift': 1e-12, 'optional': True},
 )
-PRESETS = {'ocean': OCEAN_DEFAULT}
+# AES output names (src/atm_phy_aes, ICON's CMIP-like names). Bounds catch
+# blow-ups and sign errors; every rule is optional because output sets
+# differ, and check() fails when none of a preset's variables is written.
+ATMOSPHERE_DEFAULT = (
+    {'var': 'ta', 'min': 150.0, 'max': 350.0, 'optional': True},
+    {'var': 'tas', 'min': 170.0, 'max': 340.0, 'optional': True},
+    {'var': 'ts', 'min': 150.0, 'max': 360.0, 'optional': True},
+    {'var': 'pres_sfc', 'min': 4.0e4, 'max': 1.2e5, 'optional': True},
+    {'var': 'hus', 'min': 0.0, 'atol': 1e-12, 'optional': True},
+    {'var': 'clw', 'min': 0.0, 'atol': 1e-12, 'optional': True},
+    {'var': 'cli', 'min': 0.0, 'atol': 1e-12, 'optional': True},
+    {'var': 'clt', 'min': 0.0, 'max': 1.0, 'atol': 1e-9, 'optional': True},
+    {'var': 'prw', 'min': 0.0, 'atol': 1e-9, 'optional': True},
+)
+PRESETS = {'ocean': OCEAN_DEFAULT, 'atmosphere': ATMOSPHERE_DEFAULT}
+
+
+def default_spec(components):
+    """The presets of the given components (harness.components names)."""
+    from harness.components import COMPONENTS
+    rules = []
+    for name in components:
+        preset = COMPONENTS.get(name, {}).get('physics')
+        if preset:
+            rules += [dict(r) for r in PRESETS[preset]]
+    return rules
 
 
 def spec_from(value, exp_id=''):
@@ -174,4 +201,7 @@ def check(files, spec, ref_files=None):
             results.append((f'{label} drift vs ref', ok,
                             f'run {a:.3g} vs ref {b:.3g} (limit '
                             f"{rule['match-ref-drift']})"))
+    if spec and not results:
+        results.append(('physics', False, 'none of the '
+                        f'{len(spec)} rule variables is in any output file'))
     return results

@@ -75,21 +75,3 @@ def parse_reports(text):
             continue
         current.setdefault(' '.join(tokens[:calls]), total)
     return [r for r in reports if r]
-
-
-def atmosphere_metrics(text):
-    """total and integrate_nh from the report that has integrate_nh.
-
-    A hybrid run prints one report per component; the ocean has no
-    integrate_nh timer, so that key identifies the atmosphere's.
-    """
-    reports = parse_reports(text)
-    for report in reports:
-        if 'integrate_nh' in report:
-            return {'timer_total_s': report.get('total'),
-                    'timer_integrate_nh_s': report['integrate_nh']}
-    for report in reports:
-        if 'total' in report:
-            return {'timer_total_s': report['total'],
-                    'timer_integrate_nh_s': None}
-    return {'timer_total_s': None, 'timer_integrate_nh_s': None}

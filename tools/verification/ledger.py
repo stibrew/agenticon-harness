@@ -19,7 +19,7 @@ one.
 import json
 from pathlib import Path
 
-from harness import config, gitutil, util
+from harness import config, gitutil, machine, util
 
 LEDGER = Path('verify') / 'ledger.jsonl'
 
@@ -41,7 +41,9 @@ def append(solve, kind, subject, passed, canonical, overrides, failures,
               'canonical': bool(canonical) and not harness['dirty'],
               'overrides': overrides, 'failures': failures[:20],
               'detail': detail or {}, 'harness_version': _version(solve),
-              'harness': harness, 'at': util.utc_now()}
+              'harness': harness,
+              'platform': machine.platform(solve.icon_machine),
+              'at': util.utc_now()}
     target = path(solve)
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, 'a') as f:

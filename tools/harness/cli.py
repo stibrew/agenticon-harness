@@ -337,7 +337,8 @@ def icon_portmap(argv):
                    'workspace/output/port/portmap.json)')
     p.add_argument('--fortran-dir', action='append', default=[],
                    help='with init: directory under icon.source-dir, '
-                        'repeatable (default src/ocean)')
+                        'repeatable (default: the source directory of '
+                        'solve.json icon.component)')
     p.add_argument('--executable', default='',
                    help='with check: candidate executable for the link check')
     a = p.parse_args(argv)
@@ -349,7 +350,16 @@ def icon_portmap(argv):
     if a.action == 'init':
         if path.exists():
             raise HarnessError(f'{path} exists; init writes a new map only')
-        data = portmap.skeleton(src, a.fortran_dir or ['src/ocean'])
+        dirs = a.fortran_dir
+        if not dirs:
+            from harness.components import COMPONENTS
+            entry = COMPONENTS.get(solve.icon_component)
+            if entry is None:
+                raise HarnessError('name the Fortran to port: --fortran-dir '
+                                   'DIR, or solve.json icon.component (atmo, '
+                                   'ocean, land)')
+            dirs = [entry['source']]
+        data = portmap.skeleton(src, dirs)
         util.write_json(path, data)
         print(f"[agenticon] {len(data['entries'])} procedures in {path}")
         return 0
