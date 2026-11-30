@@ -3,7 +3,6 @@ main('<group>'), which dispatches on the first argument."""
 import argparse
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -676,36 +675,6 @@ def harness_guard(argv):
     return 0
 
 
-def harness_prompt(argv):
-    p = _parser('harness prompt', 'Print the agent instructions and the '
-                'skill index (or full skills) for API-based agents.')
-    p.add_argument('--full', action='store_true', help='include skill bodies')
-    p.add_argument('--skill', default='', help='print one skill only')
-    a = p.parse_args(argv)
-    skills_dir = ROOT / 'skills'
-    if a.skill:
-        print((skills_dir / a.skill / 'SKILL.md').read_text())
-        return 0
-    print((ROOT / 'AGENTS.md').read_text())
-    print('\n# Skills\n')
-    for path in sorted(skills_dir.glob('*/SKILL.md')):
-        name, description = _frontmatter(path)
-        if a.full:
-            print(f'\n---\n\n# skill: {name}\n')
-            print(path.read_text())
-        else:
-            print(f'- {name}: {description}')
-    return 0
-
-
-def _frontmatter(path):
-    text = path.read_text()
-    name = re.search(r'^name:\s*(.+)$', text, re.M)
-    description = re.search(r'^description:\s*(.+)$', text, re.M)
-    return (name.group(1).strip() if name else path.parent.name,
-            description.group(1).strip() if description else '')
-
-
 # --- boilerplate loop ------------------------------------------------------
 
 def harness_sync(argv):
@@ -818,7 +787,7 @@ COMMANDS = {
              'compare': icon_compare, 'quality': icon_quality,
              'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
-                'guard': harness_guard, 'prompt': harness_prompt,
+                'guard': harness_guard,
                 'feedback': harness_feedback, 'hook': harness_hook,
                 'sync': harness_sync, 'harvest': harness_harvest,
                 'upgrade': harness_upgrade, 'init': harness_init,
