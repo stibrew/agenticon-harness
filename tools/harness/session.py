@@ -100,10 +100,7 @@ def context(root, session=None):
     """What a fresh agent needs first: task, state, log tail, git, jobs."""
     root = Path(root)
     session = session or current(root)
-    try:
-        harness_version = (root / 'VERSION').read_text().strip()
-    except FileNotFoundError:
-        harness_version = '?'
+    harness_version = util.harness_version(root) or '?'
     lines = [f"[agenticon] session {session.get('id', '?')} started "
              f"{session.get('started', '?')}; harness {harness_version}"]
     try:

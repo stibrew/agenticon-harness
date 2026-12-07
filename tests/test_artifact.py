@@ -13,7 +13,8 @@ class ArtifactTest(unittest.TestCase):
         self.root = support.make_root(solve={
             'name': 'demo', 'icon': {}, 'git': {},
             'output': {'target-repo': ''}})
-        (self.root / 'VERSION').write_text('9.9.9\n')
+        (self.root / 'pixi.toml').write_text(
+            '[workspace]\nname = "x"\nversion = "9.9.9"\n')
         registry.append(self.root / 'lab_record' / 'runs.csv', {
             'run_id': 'demo-1', 'exp_id': 'e', 'status': 'finished',
             'sdpd_total': 1.0})
