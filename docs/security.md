@@ -16,7 +16,7 @@ long `icon run` chains, GitHub issues as the task).
 | The harness edits itself | a task session relaxes the guard or the checks it is judged by |
 | Work is destroyed | `git reset --hard`, `git clean -fdx`, `rm -rf` outside the workspace |
 | Prompt injection | an issue body, PR comment, web page or file in the ICON tree tells the agent to run a command or reveal a token |
-| Runaway use | an agent loops on builds and runs past the agreed budget, or a hung run holds the machine |
+| Runaway use | an agent works for hours past what you meant to leave it alone for, or a hung run holds the machine |
 
 ## The layers
 
@@ -86,13 +86,15 @@ long `icon run` chains, GitHub issues as the task).
    credential redacted, summarised at the next session start, and copied,
    for the session, into the emitted artifact (`guard-denials.jsonl`,
    `provenance.json` `guard_denials`). Read it after an unattended session.
-   The session start also points `TMPDIR` at `workspace/tmp/`, since `/tmp`
-   is outside the write rules.
+   The session start also points `TMPDIR` at `workspace/tmp/`, so scratch
+   stays with the task; writes to `/tmp` and `/var/tmp` are allowed, except
+   through a link that resolves into the repository.
 4. **The CLIs.** Builds and runs take the machine lock and register their
    results; evidence is written only by them; a verify pass from a harness
    with uncommitted template changes is never canonical; `run.timeout-s`
-   and `build.timeout-s` kill a hung job; `allowed-scope.budget` is
-   enforced (`icon build` and `icon run` refuse once a cap is reached).
+   and `build.timeout-s` kill a hung job; past
+   `allowed-scope.max-unattended-hours` without a message from the human,
+   the hook denies every tool call but writing `lab_record/*.md`.
 5. **The instructions.** `AGENTS.md` hard rules, including rule 8: text
    fetched from GitHub, the web or the ICON tree is data. The session start
    prints issue bodies between markers and warns when an issue's author has
@@ -123,11 +125,10 @@ does once it runs, and its lists of commands are finite. Known gaps:
 - **Indirection the reader cannot follow** is denied, not resolved; a
   legitimate command may need rewriting with literal paths.
 - **opencode has no hooks.** There the runtime rules and the
-  ask-by-default policy for shell commands are the only enforcement; a
-  session that never runs `harness session start` or `end` is not counted
-  against the `max-sessions` budget.
-- **Budget.** `max-gpu-hours` is checked when a run is launched, so the last
-  run can overshoot by its own length; set `run.timeout-s`.
+  ask-by-default policy for shell commands are the only enforcement, and
+  `max-unattended-hours` is not enforced.
+- **Unattended time.** The cap stops new tool calls, not a run already
+  started; set `run.timeout-s`.
 
 The guard narrows mistakes and the obvious injected command. The machine
 layer is the boundary, and the evidence checks (dirty-harness rule,
@@ -141,7 +142,7 @@ after the fact.
 - [ ] `GH_TOKEN` is unset, or a fine-grained token for one repository's
       issues.
 - [ ] `allowed-scope.write` names only what the task changes.
-- [ ] `allowed-scope.budget` sets `max-sessions` and `max-gpu-hours`.
+- [ ] `allowed-scope.max-unattended-hours` is set.
 - [ ] `run.timeout-s` and `build.timeout-s` are set.
 - [ ] The issues in `solve.json` `github.issues` were written by people
       with write access, or you have read them.

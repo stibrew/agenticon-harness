@@ -99,6 +99,7 @@
       "Read(~/.claude.json)",
       "Read(~/.config/git/credentials)",
       "Read(~/.local/share/opencode/auth.json)",
+      "Read(~/.local/share/opencode/opencode.db)",
       "Read(~/.bash_history)",
       "Read(~/.zsh_history)",
       "Read(**/.env)",

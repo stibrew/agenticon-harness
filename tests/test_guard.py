@@ -1,5 +1,6 @@
 import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from harness import guard, hooks
@@ -197,7 +198,7 @@ class ShellPathsTest(unittest.TestCase):
                 self.assertIsNone(self.check(command))
 
     def test_writes_outside_scope_denied(self):
-        for command in ('echo x > /tmp/out.txt',
+        for command in ('echo x > /etc/out.txt',
                         'echo x >> ~/.bashrc',
                         'cp x notes.md',
                         'sed -i s/a/b/ tools/harness/guard.py',
@@ -209,6 +210,20 @@ class ShellPathsTest(unittest.TestCase):
                         'echo x > "quoted dir/file"'):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.check(command))
+
+    def test_system_tmp_allowed_unless_it_leads_into_the_repo(self):
+        import tempfile
+        self.assertIsNone(self.check('echo x > /tmp/agenticon-x.txt'))
+        self.assertIsNone(self.check('mkdir -p /var/tmp/agenticon-x'))
+        link = Path(tempfile.mkdtemp()) / 'tools'
+        try:
+            link.symlink_to(self.root / 'tools')
+            self.assertIsNotNone(self.check(f'rm -rf {link}/harness'))
+            self.assertIsNotNone(guard.check_write(
+                self.root, str(link / 'harness' / 'x.py'), self.scope))
+        finally:
+            link.unlink()
+            link.parent.rmdir()
 
     def test_relative_paths_start_at_the_cwd(self):
         cwd = str(self.root / 'workspace' / 'tmp')

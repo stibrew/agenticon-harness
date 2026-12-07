@@ -72,8 +72,8 @@ def start(root, session_id='', transcript=''):
             'started_ts': now, 'heartbeat': util.utc_now(),
             'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
-    from harness import budget  # lazy: budget reads the registries
-    budget.record_start(root, session_id)
+    from harness import unattended
+    unattended.human_seen(root)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
     _ensure_dod(root)
@@ -163,8 +163,8 @@ def context(root, session=None):
         lines.append(f'[agenticon] {dod.summary(root)}')
         from verification import ledger  # lazy, as above
         lines.append(f'[agenticon] {ledger.summary(solve)}')
-        from harness import budget
-        lines.append(f'[agenticon] {budget.summary(solve)}')
+        from harness import unattended
+        lines.append(f'[agenticon] {unattended.summary(root)}')
     lines.extend(_denial_lines(root, session.get('id')))
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()

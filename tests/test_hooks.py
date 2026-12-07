@@ -119,7 +119,7 @@ class HookTest(unittest.TestCase):
         code, _, err = hooks.handle(
             {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
              'cwd': str(self.root),
-             'tool_input': {'command': 'echo x > /tmp/harness-test-x'}},
+             'tool_input': {'command': 'echo x > ~/harness-test-x'}},
             self.root)
         self.assertEqual(code, 2)
         self.assertIn('allowed-scope.write', err)

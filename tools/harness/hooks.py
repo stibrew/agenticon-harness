@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, config, gitutil, guard, labrecord, session
+from harness import unattended
 from harness import util
 from harness.config import ROOT, Solve, state_dir
 
@@ -40,22 +41,29 @@ def handle(payload, root=ROOT):
         return 0, '', ''
 
 
+def _lab_note(payload, root):
+    """Whether the call writes a non-evidence lab_record/*.md file (STATE.md,
+    log.md): what an agent that is denied everything else still may do.
+    Uses no guard code: the guard may be what is broken."""
+    tool_input = payload.get('tool_input') or {}
+    if payload.get('tool_name') not in WRITE_TOOLS:
+        return False
+    target = (tool_input.get('file_path') or tool_input.get('path')
+              or tool_input.get('notebook_path') or '')
+    lab = (root / config.LAB_RECORD_DIR).resolve()
+    try:
+        rel = (root / target).resolve().relative_to(lab).as_posix()
+    except (ValueError, OSError):
+        return False
+    return rel.endswith('.md') and not rel.startswith(
+        ('runs/', 'builds/', 'verify/', 'quality/'))
+
+
 def _fail_closed(payload, root, error):
     """Deny the call, except a write to the non-evidence lab record, so the
-    agent can still record the failure in STATE.md and log.md. Uses no
-    guard code: the guard may be what is broken."""
-    tool_input = payload.get('tool_input') or {}
-    if payload.get('tool_name') in WRITE_TOOLS:
-        target = (tool_input.get('file_path') or tool_input.get('path')
-                  or tool_input.get('notebook_path') or '')
-        lab = (root / config.LAB_RECORD_DIR).resolve()
-        try:
-            rel = (root / target).resolve().relative_to(lab).as_posix()
-        except (ValueError, OSError):
-            rel = None
-        if rel is not None and rel.endswith('.md') and not rel.startswith(
-                ('runs/', 'builds/', 'verify/', 'quality/')):
-            return 0, '', ''
+    agent can still record the failure in STATE.md and log.md."""
+    if _lab_note(payload, root):
+        return 0, '', ''
     return 2, '', (
         f'[agenticon] The harness hook failed ({error!r}), so this call is '
         'denied: the guard could not check it. Writes to lab_record/*.md '
@@ -129,6 +137,7 @@ def _export_tmpdir(root):
 
 def prompt(payload, root):
     session.heartbeat(root)
+    unattended.human_seen(root)
     text = ''
     errors = _new_hook_errors(root)
     if errors:
@@ -151,6 +160,9 @@ def _pre_tool_use_reason(payload, root):
     tool = payload.get('tool_name')
     tool_input = payload.get('tool_input') or {}
     cwd = payload.get('cwd') or str(root)
+    over = unattended.reached(root)
+    if over and not _lab_note(payload, root):
+        return over
     if tool in WRITE_TOOLS:
         path = (tool_input.get('file_path') or tool_input.get('path')
                 or tool_input.get('notebook_path'))

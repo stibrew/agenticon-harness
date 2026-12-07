@@ -9,7 +9,7 @@ description: Planning and carrying out work - writing plan.md tasks, charting an
 
 ## Plan a task (`lab_record/plan.md`)
 
-1. Read `solve.json` (goal, definition of done, scope, budget), `STATE.md`
+1. Read `solve.json` (goal, definition of done, scope), `STATE.md`
    and the backlog. With `solve.json` `github.issues`, the issues are the
    task and their checklists are the definition of done.
 2. Write tasks as `### Task N: <specific name>` with `- [ ]` items. Every

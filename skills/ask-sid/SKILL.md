@@ -83,7 +83,7 @@ The first yes wins:
    (`verifier`, `plan-review`, a review or research question; under
    opencode also `critic` and `explore`). Brief it fully; it knows only the
    prompt.
-3. **Is the session's useful life over** (budget, a long run started,
+3. **Is the session's useful life over** (unattended time up, a long run started,
    context degrading, task done)? Write `log.md` and `STATE.md` with run
    ids, ledger ids and the exact next command, then end the session.
 4. **Otherwise** write `STATE.md` and the `log.md` entries first, then let

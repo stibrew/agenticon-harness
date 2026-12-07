@@ -32,7 +32,7 @@ SOLVE_TEMPLATE = {
     'definition-of-done': [],
     'allowed-scope': {
         'write': [],
-        'budget': {'max-sessions': None, 'max-gpu-hours': None},
+        'max-unattended-hours': None,
     },
     'icon': {'source-dir': './workspace/repo/icon',
              'build-dir': './workspace/runtime/build',
@@ -354,7 +354,8 @@ def blank_solve(path):
     if retired:
         print('[agenticon] solve.json: removed retired keys '
               + ', '.join(retired))
-    scope['budget'] = {'max-sessions': None, 'max-gpu-hours': None}
+    scope.pop('budget', None)  # retired: max-unattended-hours is the cap
+    scope['max-unattended-hours'] = None
     if isinstance(data.get('github'), dict):
         # The repository outlives the task; issues, packets and PR rules
         # were the last task's.
