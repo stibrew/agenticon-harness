@@ -206,7 +206,7 @@ merges, edits, labels or state changes.
 | `harness dod show\|init\|sync` | The definition-of-done checklist. |
 | `harness drift status\|show\|review\|resolve` | Loops the harness detected; the brief and prompt for the `dead-end-review` agent; running the reviewer in a separate process; filing a subagent's answer from the transcript. |
 | `harness pr prepare\|status [--issue N \| --packet NAME]` | The PR that closes the issues. Code in it needs the `security-reviewer` report (`security-review.md` in the report folder). |
-| `harness security scan [RANGE]` | Secret shapes in the lines a diff adds; `harness commit` and `harness issue` run it and refuse on a hit. |
+| `harness security scan [RANGE]` | Secret and injection shapes in the lines a diff adds. `harness commit`, `harness issue` and the Claude Code hook run the same scan: an injection shape is refused; a secret is a security stop that ends the session until the human runs `harness security clear`. |
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |
 | `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). Human only, like `harness init --force`: it refuses inside an agent session and asks for a typed confirmation at a terminal. |

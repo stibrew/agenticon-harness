@@ -22,8 +22,24 @@ def main(group, argv=None):
               f'Each command has --help.',
               file=sys.stdout if asked else sys.stderr)
         sys.exit(0 if asked else 2)
+    stop = security.halted(ROOT)
+    if stop and not (group == 'harness' and (
+            argv[0] == 'hook' or argv[:2] == ['security', 'clear'])):
+        print(security.halt_message(stop), file=sys.stderr)
+        sys.exit(1)
     try:
         sys.exit(commands[argv[0]](argv[1:]) or 0)
+    except security.SecurityStop as e:
+        security.halt(ROOT, e.what, e.places)
+        try:
+            labrecord.add_needs_human(
+                ROOT, 'tools/bin/harness security clear',
+                f'security stop: {e.what} looked like a secret at '
+                f'{e.places}; check it and rotate the secret if it was real')
+        except (HarnessError, OSError):
+            pass  # the halt file is the record that counts
+        print(f'[agenticon] {e}', file=sys.stderr)
+        sys.exit(1)
     except HarnessError as e:
         print(f'[agenticon] {e}', file=sys.stderr)
         sys.exit(1)
@@ -353,10 +369,14 @@ def harness_commit(argv):
 
 def harness_security(argv):
     p = _parser('harness security', 'The enforced part of the security '
-                'review. `scan` looks for secret shapes in the lines a diff '
-                'adds; `harness commit` and `harness issue` run the same '
-                'scan and refuse on a hit.')
+                'review. `scan` looks for secret and injection shapes in '
+                'the lines a diff adds; `harness commit` and `harness '
+                'issue` run the same scan. A secret there is a security '
+                'stop: the session ends and every command refuses until '
+                'the human runs `clear`.')
     sub = p.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('clear', help='human only: lift a security stop after '
+                   'checking what happened')
     s = sub.add_parser('scan', help='scan the added lines of `git diff '
                        'REVISION` (default HEAD: uncommitted changes to '
                        'tracked files; a new file is scanned when committed)')
@@ -365,6 +385,16 @@ def harness_security(argv):
     s.add_argument('--repo', default='harness',
                    choices=['harness', 'icon', 'target'])
     a = p.parse_args(argv)
+    if a.cmd == 'clear':
+        stop = security.halted(ROOT)
+        if not stop:
+            print('[agenticon] no security stop is pending')
+            return 0
+        print(security.halt_message(stop))
+        _require_human('This lifts the security stop', 'clear')
+        security.clear(ROOT)
+        print('[agenticon] security stop cleared')
+        return 0
     allow = ()
     if a.repo == 'harness':
         repo = ROOT  # the template needs no solve.json to be scanned
@@ -379,7 +409,8 @@ def harness_security(argv):
     found = gitutil.added_secrets(repo, a.revision, allow)
     for path, line, name in found:
         print(f'{path}:{line}: {name}')
-    print(f'[agenticon] {len(found)} secret-shaped line(s) added in '
+    print(f'[agenticon] {len(found)} secret- or injection-shaped line(s) '
+          'added in '
           f'{repo} ({a.revision})')
     return 1 if found else 0
 

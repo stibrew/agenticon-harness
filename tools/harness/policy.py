@@ -68,9 +68,11 @@ DENIED_COMMANDS += ('git reset --hard', 'git clean', 'git stash drop',
                     'tools/bin/harness init --force',
                     './tools/bin/harness init --force')
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
-               ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
+               ('PreToolUse', 10), ('PostToolUse', 10), ('Stop', 20),
+               ('SessionEnd', 60))
 TOOL_MATCHERS = {'PreToolUse': ('Bash|Edit|Write|MultiEdit|NotebookEdit|'
-                                  'Read|Grep|Glob')}
+                                  'Read|Grep|Glob'),
+                 'PostToolUse': 'WebFetch|WebSearch'}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
