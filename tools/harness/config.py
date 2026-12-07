@@ -155,7 +155,7 @@ class Solve:
     @property
     def icon_machine(self):
         """The machine profile under tools/build_and_run_icon/machines/."""
-        return self.get('icon', 'machine') or 'generic'
+        return self.get('icon', 'machine') or 'gcc'
 
     @property
     def machine_dir(self):

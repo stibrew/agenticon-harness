@@ -8,7 +8,7 @@ opencode load this file on their own.
 A scaffold for long agentic work on ICON (atmosphere, ocean, land or
 coupled) on one machine without a scheduler. The machine is a profile in
 `tools/build_and_run_icon/machines/` (`gb10`: GPU atmosphere and CPU ocean
-with NVHPC; `generic`: Ubuntu, GCC, CPU only), chosen by `solve.json`
+with NVHPC; `gcc`: Ubuntu, GCC, CPU only), chosen by `solve.json`
 `icon.machine`. It is a **template**: clone it, run `tools/bin/harness init`
 to turn the clone into an instance, put the task in `solve.json`, run
 sessions. Every session starts with an empty context, so everything that

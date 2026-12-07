@@ -90,11 +90,11 @@ class PathsTest(unittest.TestCase):
         self.assertEqual(solve.machine_profile['kinds'], ['gpu', 'cpu'])
         self.assertTrue(solve.machine_profile['legacy'])
         solve = self.load({})
-        self.assertEqual(solve.icon_machine, 'generic')
+        self.assertEqual(solve.icon_machine, 'gcc')
         self.assertEqual(solve.machine_profile['kinds'], ['cpu'])
         self.assertFalse(solve.machine_profile['gpu'])
         solve = self.load({'machine': 'nowhere'})
-        with self.assertRaisesRegex(HarnessError, 'have gb10, generic'):
+        with self.assertRaisesRegex(HarnessError, 'have gb10, gcc'):
             solve.machine_dir
 
     def test_member_options_are_fixed_at_the_first_build(self):
