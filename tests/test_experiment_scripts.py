@@ -47,7 +47,7 @@ class ModelRootScriptsTest(unittest.TestCase):
         self.config = self.root / 'oce_exp.config'
         self.config.write_text('INITIAL_DATE = 2010-01-01T00:00:00Z\n')
         solve = json.loads((self.root / 'solve.json').read_text())
-        solve['icon'] = {'source-dir': str(self.src)}
+        solve['icon'] = {'source-dir': str(self.src), 'machine': 'gb10'}
         (self.root / 'solve.json').write_text(json.dumps(solve))
         self.solve = Solve.load(self.root)
 
