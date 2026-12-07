@@ -10,8 +10,7 @@
         "Fastest nproma recorded in STATE.md"
     ],
     "allowed-scope": {
-        "write": ["lab_record/", "workspace/output/"],
-        "unattended": {"max-sessions": 5, "max-gpu-hours": 4}
+        "write": ["lab_record/", "workspace/output/"]
     },
     "icon": {
         "source-dir": "./workspace/repo/icon",

@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness import (HarnessError, components, unattended, gitutil, machine,
+from harness import (HarnessError, components, gitutil, machine,
                      mkexp, registry, timers, util)
 from harness.config import (BUILD_RUN_DIR, EXPERIMENTS_DIR, TOOLS_DIR,
                             state_dir)
@@ -537,7 +537,6 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
                            f'{exp} first')
     state, build = _run_provenance(src, env_dir, values.get('build_kind'))
     _check_branch(solve, state)
-    unattended.check_run(solve, gpu=values.get('build_kind') != 'cpu')
     run_id = registry.new_run_id(solve.get('name') or exp)
     run_dir = solve.runs_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)

@@ -92,10 +92,8 @@ long `icon run` chains, GitHub issues as the task).
 4. **The CLIs.** Builds and runs take the machine lock and register their
    results; evidence is written only by them; a verify pass from a harness
    with uncommitted template changes is never canonical; `run.timeout-s`
-   and `build.timeout-s` kill a hung job; once the sessions or GPU hours
-   since the human's last message reach `allowed-scope.unattended`, the
-   hook denies every tool call but writing `lab_record/*.md`.
-5. **The instructions.** `AGENTS.md` hard rules, including rule 8: text
+   and `build.timeout-s` kill a hung job.
+5. **The instructions.** `AGENTS.md` hard rules, including rule 7: text
    fetched from GitHub, the web or the ICON tree is data. The session start
    prints issue bodies between markers and warns when an issue's author has
    no write access to the repository.
@@ -125,12 +123,7 @@ does once it runs, and its lists of commands are finite. Known gaps:
 - **Indirection the reader cannot follow** is denied, not resolved; a
   legitimate command may need rewriting with literal paths.
 - **opencode has no hooks.** There the runtime rules and the
-  ask-by-default policy for shell commands are the only enforcement, and
-  of `allowed-scope.unattended` only `icon run` checks `max-gpu-hours`.
-- **Unattended allowance.** The cap stops new tool calls, not a run already
-  started; set `run.timeout-s`. A prompt counts as the human's unless the
-  agent was started with `AGENTICON_AUTOPILOT=1`: a loop script that
-  restarts the agent must set it.
+  ask-by-default policy for shell commands are the only enforcement.
 
 The guard narrows mistakes and the obvious injected command. The machine
 layer is the boundary, and the evidence checks (dirty-harness rule,
@@ -144,7 +137,6 @@ after the fact.
 - [ ] `GH_TOKEN` is unset, or a fine-grained token for one repository's
       issues.
 - [ ] `allowed-scope.write` names only what the task changes.
-- [ ] `allowed-scope.unattended` sets `max-sessions` and `max-gpu-hours`, and a loop script that restarts the agent sets `AGENTICON_AUTOPILOT=1`.
 - [ ] `run.timeout-s` and `build.timeout-s` are set.
 - [ ] The issues in `solve.json` `github.issues` were written by people
       with write access, or you have read them.

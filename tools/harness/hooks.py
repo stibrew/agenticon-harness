@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, config, gitutil, guard, labrecord, session
-from harness import unattended
 from harness import util
 from harness.config import ROOT, Solve, state_dir
 
@@ -138,7 +137,6 @@ def _export_tmpdir(root):
 
 def prompt(payload, root):
     session.heartbeat(root)
-    unattended.human_seen(root)
     text = ''
     errors = _new_hook_errors(root)
     if errors:
@@ -161,9 +159,6 @@ def _pre_tool_use_reason(payload, root):
     tool = payload.get('tool_name')
     tool_input = payload.get('tool_input') or {}
     cwd = payload.get('cwd') or str(root)
-    over = unattended.reached(root)
-    if over and not _lab_note(payload, root):
-        return over
     if tool in WRITE_TOOLS:
         path = (tool_input.get('file_path') or tool_input.get('path')
                 or tool_input.get('notebook_path'))

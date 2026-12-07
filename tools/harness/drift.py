@@ -413,7 +413,7 @@ def guard(solve, action, exp=None):
     first = blocking[0]
     raise HarnessError(
         f'icon {action} refused by the loop check (harness drift), not by '
-        'the unattended allowance or the lock.\n- '
+        'the lock.\n- '
         + '\n- '.join(describe(l) for l in blocking)
         + '\nRepeating the same course of action will not help; a review '
           'from a fresh context comes first:\n  '
