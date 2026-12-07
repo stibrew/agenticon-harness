@@ -144,7 +144,7 @@ may work.
     "description": "",
     "hints": "",
     "definition-of-done": [],
-    "allowed-scope": {"write": [], "unattended": {"max-sessions": null, "max-gpu-hours": null}},
+    "allowed-scope": {"write": []},
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
@@ -171,15 +171,14 @@ instead.
 {
     "name": "",
     "github": {"repo": "owner/name", "issues": [12]},
-    "allowed-scope": {"write": [], "unattended": {"max-sessions": null, "max-gpu-hours": null}},
+    "allowed-scope": {"write": []},
     "icon": {"...": "as above"},
     "git": {"user-name": "", "user-email": ""}
 }
 ```
 
 Every other field below is optional and has the default the table names;
-add one only when the task needs it. Set `unattended` before you leave the
-agent working on its own.
+add one only when the task needs it.
 
 | Field | Meaning |
 |---|---|
@@ -192,7 +191,6 @@ agent working on its own.
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, or a kind an extension records), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
 | `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else in the repository is read-only; the system `/tmp` and `/var/tmp` are writable. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes (redirection, `cp`, `mv`, `rm`, `sed -i`, ...) — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
-| `allowed-scope.unattended` | The one cap: how much the agent may do between two messages from you, counted in work, not in hours you are away. `max-sessions`: agent sessions started since your last message (a Claude Code session starts when `claude` starts or resumes and ends when it exits; a compaction is not a new one). `max-gpu-hours`: wall-clock hours of GPU runs since your last message. Once either is reached, the Claude Code hook denies every tool call except writing `lab_record/*.md`, so the agent saves its state and stops; your next message restarts the count. A script that restarts the agent in a loop (`claude -p`) sets `AGENTICON_AUTOPILOT=1`, so its prompts do not count as yours. `null` or 0 is no cap. opencode has no hooks: there only `icon run` checks `max-gpu-hours`, over the whole task. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
