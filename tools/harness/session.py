@@ -74,7 +74,20 @@ def start(root, session_id='', transcript=''):
     util.write_json(session_file(root), data)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
+    _ensure_dod(root)
     return context(root, data)
+
+
+def _ensure_dod(root):
+    """Creates lab_record/dod.md at the first session of a task, so the
+    human does not run `harness dod init` between editing solve.json and
+    starting the agent. An existing checklist is left alone."""
+    from harness import dod  # lazy: avoids a config import cycle
+    try:
+        if not (Path(root) / dod.DOD).is_file() and dod.item_specs(root):
+            dod.write(root)
+    except HarnessError:
+        pass  # context() reports what is wrong with the definition of done
 
 
 def outcome_file(root, session_id):

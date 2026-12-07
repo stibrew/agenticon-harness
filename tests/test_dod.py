@@ -143,6 +143,31 @@ QUALITY_ITEM = {'item': 'The port passes the quality gate',
                               'min': 2}]}
 
 
+class SessionStartDodTest(unittest.TestCase):
+
+    def setUp(self):
+        self.root = support.make_root(
+            solve=_solve(['first item', 'second item']))
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def test_first_session_writes_the_checklist(self):
+        path = self.root / dod.DOD
+        self.assertFalse(path.exists())
+        context = session.start(self.root, 's1')
+        self.assertIn('- [ ] first item', path.read_text())
+        self.assertIn('0/2 ticked', context)
+
+    def test_later_session_leaves_the_checklist_alone(self):
+        session.start(self.root, 's1')
+        path = self.root / dod.DOD
+        ticked = path.read_text().replace('- [ ] first', '- [x] first')
+        path.write_text(ticked)
+        session.start(self.root, 's2')
+        self.assertEqual(path.read_text(), ticked)
+
+
 class StructuredDodTest(unittest.TestCase):
     """A structured item accepts only evidence about that item."""
 
