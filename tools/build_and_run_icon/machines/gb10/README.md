@@ -82,7 +82,7 @@ Each one costs an hour to rediscover.
 
 ## Last known-good state
 
-These runs predate harness 1.0.0: they used the inlined coupled config
+These runs predate harness 0.12.0: they used the inlined coupled config
 and two separate wrappers. The config on `EXP_TYPE = AES/coupled-R02B04L90`
 and the merged `configure` have not run on the machine yet.
 

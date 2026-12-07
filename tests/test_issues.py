@@ -115,7 +115,7 @@ class IssueTaskTest(unittest.TestCase):
         data = json.loads((self.root / 'solve.json').read_text())
         data['github']['milestone'] = 'Ocean v1'
         (self.root / 'solve.json').write_text(json.dumps(data))
-        with self.assertRaisesRegex(HarnessError, 'removed in 1.0.0'):
+        with self.assertRaisesRegex(HarnessError, 'removed in 0.12.0'):
             issues.sync(self.root, transport=self.fake)
 
     def test_snapshot_records_provenance_and_is_evidence(self):

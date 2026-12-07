@@ -54,7 +54,7 @@ def source(solve):
         raise HarnessError('solve.json github needs "repo": "owner/name"')
     if github.get('milestone') or github.get('project'):
         raise HarnessError('solve.json github: milestone and project sources '
-                           'were removed in 1.0.0; list the issues in '
+                           'were removed in 0.12.0; list the issues in '
                            '"issues"')
     named = github.get('issues')
     numbers = named if isinstance(named, list) else [named]

@@ -357,14 +357,14 @@ def _platform(job, summary):
 
 def loop_component(record):
     """The component whose loop timer a summary or baseline metrics hold;
-    records before 1.0 timed the atmosphere's integrate_nh."""
+    records before 0.12 timed the atmosphere's integrate_nh."""
     if 'loop_component' in record:
         return record['loop_component']
     return 'atmo' if record.get('sdpd_integrate') is not None else ''
 
 
 def loop_value(record, kind):
-    """sdpd_loop or timer_loop_s, read from a pre-1.0 record too."""
+    """sdpd_loop or timer_loop_s, read from a pre-0.12 record too."""
     if kind == 'sdpd':
         value = record.get('sdpd_loop')
         return value if value is not None else record.get('sdpd_integrate')

@@ -188,7 +188,7 @@ def upgrade(root, remote='upstream', branch='main', url=''):
 
 
 def migrate_solve(path):
-    """Rewrites a pre-1.0 solve.json in place; returns what changed.
+    """Rewrites a pre-0.12 solve.json in place; returns what changed.
 
     github.packets {NAME: [N]} with packet-paths, packet-source and
     output.work-branches become {NAME: {issues, paths, branch, checkout}};
@@ -230,7 +230,7 @@ def migrate_solve(path):
                      'branch and checkout')
     if github.get('milestone') or github.get('project'):
         notes.append('solve.json: github milestone/project sources were '
-                     'removed in 1.0.0; list the issues in github.issues '
+                     'removed in 0.12.0; list the issues in github.issues '
                      '(not migrated)')
     notes += _migrate_build_dir(data, path.parent)
     if notes:
