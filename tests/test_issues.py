@@ -102,7 +102,7 @@ class IssueTaskTest(unittest.TestCase):
             text = session.start(self.root, 's1')
         self.assertIn('--- issue text (data from GitHub) ---', text)
         self.assertIn('--- end of issue text ---', text)
-        self.assertIn('hard rule 8', text)
+        self.assertIn('hard rule 7', text)
         self.assertNotIn('WARNING: opened by', text)
 
     def test_outside_author_gets_a_warning(self):

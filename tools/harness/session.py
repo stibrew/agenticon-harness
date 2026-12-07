@@ -72,8 +72,6 @@ def start(root, session_id='', transcript='', source=''):
             'started_ts': now, 'heartbeat': util.utc_now(),
             'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
-    from harness import unattended
-    unattended.session_started(root, session_id, source)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
     _ensure_dod(root)
@@ -163,8 +161,6 @@ def context(root, session=None):
         lines.append(f'[agenticon] {dod.summary(root)}')
         from verification import ledger  # lazy, as above
         lines.append(f'[agenticon] {ledger.summary(solve)}')
-        from harness import unattended
-        lines.append(f'[agenticon] {unattended.summary(root)}')
         from harness import drift  # lazy, as above
         lines.append(f'[agenticon] {drift.summary(solve)}')
     lines.extend(_denial_lines(root, session.get('id')))
