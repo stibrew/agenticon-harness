@@ -41,11 +41,15 @@ not built or run. Re-render it after the CLIs change with
 ```bash
 git clone https://github.com/stibrew/agenticon-harness my-task && cd my-task
 ./agenticon init                  # solve.json, lab_record/ (gitignored instance files)
-./agenticon sync                  # the runtime adapters
 $EDITOR solve.json                # the task, or the GitHub issues that hold it; scope; icon.*
-./agenticon dod init              # lab_record/dod.md, one box per definition-of-done item
 claude                            # or opencode; both read AGENTS.md
 ```
+
+That is all a session needs. The first session writes the definition-of-done
+checklist (`lab_record/dod.md`) from `solve.json`. The runtime settings for
+Claude Code and opencode are committed; run `./agenticon sync` only after
+changing `tools/harness/policy.py` or a `HARNESS_OPENCODE_*` variable (the
+opencode model and endpoint).
 
 `./agenticon <command>` is short for `tools/bin/harness <command>`, and
 `./agenticon icon <command>` for `tools/bin/icon <command>`. The agent
