@@ -30,7 +30,7 @@ matters is in files and in git, never only in the conversation.
 |---|---|
 | `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `README.md` explains each field. |
 | `skills/` | Procedures, for Claude Code (`.claude/skills`) and opencode (`.agents/skills`). |
-| `agents/` | Subagents: `verifier`, `plan-review`, `dead-end-review`. |
+| `agents/` | Subagents: `verifier`, `plan-review`, `dead-end-review`, `security-reviewer`. |
 | `extensions/` | Optional parts a task turns on in `solve.json` `extensions`. The session start names the enabled ones; read each one's `README.md`. |
 | `tools/bin/` | The two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
@@ -205,7 +205,8 @@ merges, edits, labels or state changes.
 | `harness session start\|end\|needs-human\|reconcile\|status` | Session ritual; the Claude Code hooks call them. |
 | `harness dod show\|init\|sync` | The definition-of-done checklist. |
 | `harness drift status\|show\|review\|resolve` | Loops the harness detected; the brief and prompt for the `dead-end-review` agent; running the reviewer in a separate process; filing a subagent's answer from the transcript. |
-| `harness pr prepare\|status [--issue N \| --packet NAME]` | The PR that closes the issues. |
+| `harness pr prepare\|status [--issue N \| --packet NAME]` | The PR that closes the issues. Code in it needs the `security-reviewer` report (`security-review.md` in the report folder). |
+| `harness security scan [RANGE]` | Secret shapes in the lines a diff adds; `harness commit` and `harness issue` run it and refuse on a hit. |
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |
 | `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). Human only, like `harness init --force`: it refuses inside an agent session and asks for a typed confirmation at a terminal. |

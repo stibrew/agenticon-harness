@@ -27,6 +27,19 @@ class CommitTest(unittest.TestCase):
         self.assertNotIn('b.txt', shown)
         self.assertTrue(gitutil.is_dirty(self.root))
 
+    def test_commit_refuses_a_staged_secret_without_printing_it(self):
+        key = 'sk-' + 'ant-api03-' + 'A1b2C3d4' * 5
+        (self.root / 'conf.py').write_text(f'x = 1\nKEY = "{key}"\n')
+        with self.assertRaises(HarnessError) as caught:
+            gitutil.commit(self.root, 'Add conf', [], ['conf.py'], 'A', 'a@b')
+        self.assertIn('conf.py:2 (API key (sk-))', str(caught.exception))
+        self.assertNotIn(key, str(caught.exception))
+        self.assertEqual(gitutil.git(self.root, 'log', '--oneline', '--',
+                                     'conf.py'), '')
+        (self.root / 'conf.py').write_text(
+            "x = 1\nKEY = os.environ['MODEL_KEY']\n")
+        gitutil.commit(self.root, 'Add conf', [], ['conf.py'], 'A', 'a@b')
+
     def test_message_rules(self):
         (self.root / 'a.txt').write_text('a\n')
         for subject, lines in (('x' * 73, []), ('Ends with period.', []),

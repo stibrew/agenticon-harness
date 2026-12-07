@@ -41,6 +41,8 @@ TAIL_LINES = 40
 
 def _run(cmd, cwd, timeout_s, log):
     """(rc, tail of output); rc 124 on timeout, 127 if the shell fails."""
+    # shell=True on purpose: cmd is a command line the human wrote in
+    # solve.json `quality` (pipes, `&&`), never text from an issue or a log.
     try:
         proc = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True,
                               text=True, timeout=timeout_s)
