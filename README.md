@@ -109,7 +109,7 @@ container, or apt on Ubuntu); each machine's README lists them.
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
-        "machine": "gb10",
+        "machine": "gcc",
         "experiment": ""
     },
     "git": {"user-name": "", "user-email": ""}
@@ -133,7 +133,7 @@ sessions or GPU hours; set both before an unattended run.
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
 | `icon.env` | The build environment in use, default `baseline`; `--env NAME` on `icon build/experiment/run` picks another. |
-| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/` (`gb10`, `gcc`), default `gb10`. |
+| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/` (`gb10`, `gcc`). `harness init` writes `gcc`; a file without the key uses `gb10`. |
 | `icon.component` | `atmo`, `ocean` or `land`: whose time loop is the run's `timer_loop_s`. Empty: the atmosphere if it ran. |
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
