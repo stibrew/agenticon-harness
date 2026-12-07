@@ -33,7 +33,7 @@ SOLVE_TEMPLATE = {
     },
     'icon': {'source-dir': './workspace/repo/icon',
              'build-dir': './workspace/runtime/build',
-             'machine': 'gb10', 'experiment': ''},
+             'machine': 'gcc', 'experiment': ''},
     'git': {'user-name': '', 'user-email': ''},
 }
 # Keys no code ever read; `init --force` drops them from an older solve.json.
