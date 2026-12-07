@@ -64,7 +64,7 @@ def session_age_s(root, data=None):
     return max(0.0, time.time() - ts)
 
 
-def start(root, session_id='', transcript=''):
+def start(root, session_id='', transcript='', source=''):
     """Marks a session start and returns the context text for the agent."""
     session_id = session_id or f'local-{util.stamp()}'
     now = time.time()
@@ -73,7 +73,7 @@ def start(root, session_id='', transcript=''):
             'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
     from harness import unattended
-    unattended.human_seen(root)
+    unattended.session_started(root, session_id, source)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
     _ensure_dod(root)

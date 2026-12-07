@@ -103,7 +103,8 @@ def session_start(payload, root):
     # stale lock and an unrecorded session are not inherited silently.
     session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
-                         payload.get('transcript_path', ''))
+                         payload.get('transcript_path', ''),
+                         payload.get('source', ''))
     _export_tmpdir(root)
     errors = _new_hook_errors(root)
     if errors:
