@@ -13,6 +13,9 @@ One clone of the harness holds one task. Three steps start it.
 
 - An ICON checkout (icon-2026.10 or later) and the toolchain of your machine
   profile. The harness never clones ICON.
+  [esm-agents-containers](https://github.com/stibrew/esm-agents-containers)
+  has an image per machine profile and starts the agent inside it, without
+  sudo or your keys: `bin/sandbox run gb10 --task my-task --icon ~/src/icon`.
 - [Claude Code](https://code.claude.com/docs) or
   [opencode](https://opencode.ai), logged in. See
   [where to keep its keys](least-privilege.md#where-to-keep-the-agents-own-keys).

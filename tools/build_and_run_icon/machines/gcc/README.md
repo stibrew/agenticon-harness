@@ -1,20 +1,11 @@
 # gcc: Ubuntu 24.04, GCC and OpenMPI, CPU only
 
 `icon.machine: gcc`. Every component on the CPU cores, one OpenMPI job
-coupled through YAC, with the compilers and libraries from apt. Fits a
-container like:
-
-```
-FROM ubuntu:24.04
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential gfortran git python3 python3-venv python3-dev \
-      libopenmpi-dev openmpi-bin libnetcdf-dev libnetcdff-dev libhdf5-dev \
-      libeccodes-dev libfyaml-dev libxml2-dev libblas-dev liblapack-dev \
-      pkg-config ca-certificates
-ENV OMPI_MCA_rmaps_base_oversubscribe=1
-```
-
-with a non-root user (OpenMPI refuses to run as root without
+coupled through YAC, with the compilers and libraries from apt. The
+container is `agenticon-sandbox:gcc` from
+[esm-agents-containers](https://github.com/stibrew/esm-agents-containers)
+(`bin/sandbox build gcc`, `bin/sandbox run gcc --task <this clone> ...`),
+Ubuntu 24.04 with a non-root user (OpenMPI refuses to run as root without
 `--allow-run-as-root`). Never call these scripts yourself; `icon build`,
 `icon experiment` and `icon run` wrap them (hard rule 2 in `AGENTS.md`).
 
