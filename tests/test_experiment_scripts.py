@@ -84,7 +84,7 @@ class ModelRootScriptsTest(unittest.TestCase):
     def test_machine_without_legacy_refuses_the_old_layout(self):
         # The fake tree has no new-layout DEFAULT.run.tmpl: icon-2026.04.
         data = json.loads((self.root / 'solve.json').read_text())
-        data['icon']['machine'] = 'generic'
+        data['icon']['machine'] = 'gcc'
         (self.root / 'solve.json').write_text(json.dumps(data))
         solve = Solve.load(self.root)
         with self.assertRaisesRegex(HarnessError, 'supports only the newer'):

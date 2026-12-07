@@ -51,9 +51,8 @@ Claude Code and opencode are committed; run `./agenticon sync` only after
 changing `tools/harness/policy.py` or a `HARNESS_OPENCODE_*` variable (the
 opencode model and endpoint).
 
-`./agenticon <command>` is short for `tools/bin/harness <command>`, and
-`./agenticon icon <command>` for `tools/bin/icon <command>`. The agent
-works through the two CLIs, which also work with no agent:
+`./agenticon <command>` is short for `tools/bin/harness <command>`. The
+agent works through the two CLIs, which also work with no agent:
 
 ```bash
 tools/bin/icon build              # detached; --wait to block
@@ -122,7 +121,7 @@ may work.
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
-        "machine": "generic",
+        "machine": "gcc",
         "experiment": ""
     },
     "git": {"user-name": "", "user-email": ""}
@@ -171,7 +170,7 @@ sessions or GPU hours; set both before an unattended run.
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
 | `icon.env` | The build environment in use, default `baseline`; `--env NAME` on `icon build/experiment/run` picks another. |
-| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/`: `generic` (Ubuntu, GCC and OpenMPI, CPU only; the default) or `gb10` (DGX Spark, NVHPC, GPU atmosphere). |
+| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/`: `gcc` (the generic profile: Ubuntu, GCC and OpenMPI, CPU only; the default) or `gb10` (DGX Spark, NVHPC, GPU atmosphere). |
 | `icon.component` | `atmo`, `ocean` or `land`: whose time loop is the run's `timer_loop_s`. Empty: the atmosphere if it ran. |
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
