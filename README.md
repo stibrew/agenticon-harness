@@ -93,9 +93,9 @@ container, or apt on Ubuntu); each machine's README lists them.
 | `references` | Papers, issues, docs, paths. One entry per item. |
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
-| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
+| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes (redirection, `cp`, `mv`, `rm`, `sed -i`, ...) — outside it, `/tmp` included; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
 | `allowed-scope.read-only` | Paths that need an explicit warning. |
-| `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
+| `allowed-scope.budget` | Caps on `sessions` (ended sessions in `session_stats.csv`) and `gpu-hours` (wall-clock hours of runs of GPU builds). Enforced: once a cap is reached, `icon build` and `icon run` refuse (a CPU run still starts when only `gpu-hours` is reached) and the session start says to stop. Absent or 0 is no cap. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
@@ -122,7 +122,8 @@ container, or apt on Ubuntu); each machine's README lists them.
 | `port.excluded-approved` | Fortran procedures (`module::procedure`) the human has approved leaving out of the port. Any other `excluded` port-map entry fails. |
 
 `AGENTS.md` is the full reference: hard rules, session protocol, the
-commands and the skills.
+commands and the skills. `docs/security.md` describes the guardrails for
+unattended sessions and what they do not cover.
 
 ## Third-party content
 

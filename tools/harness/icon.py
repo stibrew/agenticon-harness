@@ -15,8 +15,8 @@ import threading
 import time
 from pathlib import Path
 
-from harness import (HarnessError, components, gitutil, machine, mkexp,
-                     registry, timers, util)
+from harness import (HarnessError, budget, components, gitutil, machine,
+                     mkexp, registry, timers, util)
 from harness.config import (BUILD_RUN_DIR, EXPERIMENTS_DIR, TOOLS_DIR,
                             state_dir)
 from harness.gpu import GpuSampler
@@ -301,6 +301,7 @@ def prepare_build(solve, step='all', jobs=None, unified_mem=False,
                   gpu_target='', skip_hiopy=False, skip_source=False,
                   env_dir=None, options=None):
     src = solve.require_icon()
+    budget.check(solve, gpu=False, what='a build')
     env_dir = env_dir or solve.icon_env_dir
     options = build_options(env_dir, options)
     state = source_state(src)
@@ -536,6 +537,8 @@ def prepare_run(solve, exp, change, previous='', notes='', pre=False,
     src = solve.require_icon()
     env_dir = env_dir or solve.icon_env_dir
     values = experiment_values(solve, exp, env_dir)
+    budget.check(solve, gpu=values.get('build_kind') != 'cpu',
+                 what=f'a run of {exp}')
     scripts = Path(values.get('scripts_dir') or env_dir / exp / 'scripts')
     run_start = scripts / f'{exp}.run_start'
     if not run_start.is_file():

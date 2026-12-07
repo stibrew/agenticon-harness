@@ -16,6 +16,8 @@ from harness.config import ROOT, Solve, state_dir
 HOOK_ERRORS = 'hook-errors.log'
 HOOK_ERRORS_SEEN = 'hook-errors.seen'
 WRITE_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
+READ_TOOLS = ('Read', 'Grep', 'Glob', 'NotebookRead')
+DENIAL_INPUT_CHARS = 500
 
 
 def handle(payload, root=ROOT):
@@ -114,25 +116,59 @@ def prompt(payload, root):
 
 def pre_tool_use(payload, root):
     session.heartbeat(root)
-    tool = payload.get('tool_name')
-    tool_input = payload.get('tool_input') or {}
-    if tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
-        path = (tool_input.get('file_path') or tool_input.get('path')
-                or tool_input.get('notebook_path'))
-        reason = guard.check_write(root, path, _write_scope(root))
-        if reason:
-            return 2, '', reason
-        return 0, '', ''
-    command = tool_input.get('command')
-    if not isinstance(command, str):
-        return 0, '', ''
-    reason = guard.check_command(command)
+    reason = _pre_tool_use_reason(payload, root)
     if reason:
-        return 2, '', reason
-    reason = guard.check_command_write(root, command)
-    if reason:
+        _log_denial(root, payload, reason)
         return 2, '', reason
     return 0, '', ''
+
+
+def _pre_tool_use_reason(payload, root):
+    tool = payload.get('tool_name')
+    tool_input = payload.get('tool_input') or {}
+    cwd = payload.get('cwd') or str(root)
+    if tool in WRITE_TOOLS:
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        return (guard.check_read(_absolute(path, cwd))
+                or guard.check_write(root, path, _write_scope(root)))
+    if tool in READ_TOOLS:
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        return guard.check_read(_absolute(path, cwd)) if path else None
+    command = tool_input.get('command')
+    if not isinstance(command, str):
+        return None
+    return (guard.check_command(command)
+            or guard.check_command_write(root, command)
+            or guard.check_shell_paths(root, command, _write_scope(root),
+                                       cwd))
+
+
+def _absolute(path, cwd):
+    if not path:
+        return path
+    path = Path(os.path.expanduser(str(path)))
+    return path if path.is_absolute() else Path(cwd) / path
+
+
+def _log_denial(root, payload, reason):
+    """One JSON line per denied call (guard.DENIALS_FILE), so the human
+    can see what an unattended session tried; the session artifact carries
+    the session's lines."""
+    tool_input = payload.get('tool_input') or {}
+    what = (tool_input.get('command') or tool_input.get('file_path')
+            or tool_input.get('path') or tool_input.get('notebook_path')
+            or '')
+    record = {'utc': util.utc_now(), 'session': payload.get('session_id', ''),
+              'tool': payload.get('tool_name', ''),
+              'input': str(what)[:DENIAL_INPUT_CHARS],
+              'reason': reason.split('. ')[0][:200]}
+    try:
+        with open(state_dir(root) / guard.DENIALS_FILE, 'a') as f:
+            f.write(json.dumps(record) + '\n')
+    except OSError:
+        pass
 
 
 def _write_scope(root):
