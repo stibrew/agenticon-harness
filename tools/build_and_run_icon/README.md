@@ -14,7 +14,7 @@ machines/<name>/     one directory per machine: profile.json, configure,
                      env.sh, mkexp/environments/, optional legacy/, README.md
 ```
 
-`solve.json` `icon.machine` picks the profile (default `gb10`). An
+`solve.json` `icon.machine` picks the profile (default `generic`). An
 experiment is generated as `<config>_<machine>` with the profile's mkexp
 `ENVIRONMENT`, so the same config runs on every machine and results and
 baselines stay apart per machine.
