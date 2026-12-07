@@ -1,0 +1,56 @@
+#!/bin/bash
+# ICON configure wrapper for Ubuntu 24.04 with the compilers and libraries
+# from apt (the Dockerfile in README.md):
+#
+#   configure cpu [configure arguments]
+#
+#   gcc, g++, gfortran via OpenMPI's mpicc/mpicxx/mpif90 (libopenmpi-dev)
+#   NetCDF-C/-Fortran, HDF5 (serial), libfyaml, libxml2, BLAS/LAPACK: /usr
+#
+# Flags follow ICON's config/generic/gcc, without -march=native, so a binary
+# built on one x86_64 or aarch64 host gives the same results on another.
+# build-icon.sh calls this from the build directory with ICON_DIR set.
+
+set -eu
+unset CDPATH
+ulimit -c 0
+
+kind="${1:?usage: $0 cpu [configure arguments]}"
+shift
+[ "${kind}" = cpu ] || { echo "$0: this machine builds cpu only, not ${kind}" >&2; exit 2; }
+icon_dir="${ICON_DIR:?ICON_DIR must name the ICON source tree}"
+
+for tool in mpicc mpicxx mpif90 nc-config nf-config; do
+  command -v "${tool}" >/dev/null || { echo "$0: missing ${tool}" >&2; exit 1; }
+done
+
+multiarch="$(gcc -print-multiarch)"
+HDF5_INCLUDE="/usr/include/hdf5/serial"
+HDF5_LIBDIR="/usr/lib/${multiarch}/hdf5/serial"
+
+CC='mpicc'
+CFLAGS='-g -O2'
+CXX='mpicxx'
+CXXFLAGS='-g -O2'
+FC='mpif90'
+FCFLAGS="$(nf-config --fflags) -g -O2 -fmodule-private -fimplicit-none -fmax-identifier-length=63 -fall-intrinsics -fbacktrace"
+# The ocean's Fortran only, as config/dkrz/levante.gcc sets it.
+ICON_OCEAN_FCFLAGS='-O3 -fno-tree-loop-vectorize'
+CPPFLAGS="-I${HDF5_INCLUDE} $(nc-config --cflags) -I/usr/include/libxml2"
+LDFLAGS="-L${HDF5_LIBDIR}"
+LIBS="-Wl,--as-needed -lxml2 -lfyaml -llapack -lblas $(nf-config --flibs) $(nc-config --libs) -lhdf5_hl -lhdf5"
+# --disable-mpi-checks: the configure-time probes launch MPI jobs.
+EXTRA_CONFIG_ARGS='--disable-mpi-checks --enable-openmp --enable-bundled-python=mtime'
+
+CFLAGS="${CFLAGS}${ICON_CFLAGS_EXTRA:+ ${ICON_CFLAGS_EXTRA}}"
+CXXFLAGS="${CXXFLAGS}${ICON_CXXFLAGS_EXTRA:+ ${ICON_CXXFLAGS_EXTRA}}"
+FCFLAGS="${FCFLAGS}${ICON_FCFLAGS_EXTRA:+ ${ICON_FCFLAGS_EXTRA}}"
+
+# shellcheck disable=SC2086 # EXTRA_CONFIG_ARGS is a word list
+exec "${icon_dir}/configure" \
+  BUILD_ENV="export LD_LIBRARY_PATH=\"${HDF5_LIBDIR}:\${LD_LIBRARY_PATH:-}\";" \
+  CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" \
+  CXX="${CXX}" CXXFLAGS="${CXXFLAGS}" FC="${FC}" FCFLAGS="${FCFLAGS}" \
+  ICON_OCEAN_FCFLAGS="${ICON_OCEAN_FCFLAGS}" \
+  LDFLAGS="${LDFLAGS}" LIBS="${LIBS}" MPI_LAUNCH="$(command -v mpiexec)" \
+  ${EXTRA_CONFIG_ARGS} "$@"

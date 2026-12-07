@@ -8,7 +8,9 @@ from harness import HarnessError, machine
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS_DIR = ROOT / 'tools'
-GB10_DIR = TOOLS_DIR / 'build_and_run_icon' / 'gb10-hybrid'
+BUILD_RUN_DIR = TOOLS_DIR / 'build_and_run_icon'
+EXPERIMENTS_DIR = BUILD_RUN_DIR / 'experiments'
+MACHINES_DIR = BUILD_RUN_DIR / 'machines'
 SOLVE_FILE = 'solve.json'
 # Paths the template owns: versioned in the boilerplate, replaced wholesale by
 # `harness upgrade`, and off-limits to a task session (a template fix goes
@@ -27,32 +29,13 @@ LAB_RECORD_DIR = 'lab_record'
 OUTPUT_DIR = 'workspace/output'
 TMP_DIR = 'workspace/tmp'
 BASELINE_DIR = 'tests/baseline'
-# icon.build-dir may end in this token: one build directory per iteration,
-# named baseline, increment_build1, increment_build2, ...
-SERIES_TOKEN = '{series}'
-SERIES_FIRST = 'baseline'
-SERIES_PREFIX = 'increment_build'
-
-
-def series_members(parent):
-    """Existing build directories of a series, baseline first, then by N."""
-    parent = Path(parent)
-    if not parent.is_dir():
-        return []
-    members = [parent / SERIES_FIRST] if (parent / SERIES_FIRST).is_dir() \
-        else []
-    numbered = []
-    for child in parent.iterdir():
-        if child.is_dir() and child.name.startswith(SERIES_PREFIX):
-            try:
-                numbered.append((int(child.name[len(SERIES_PREFIX):]), child))
-            except ValueError:
-                continue
-    return members + [child for _, child in sorted(numbered)]
+# Build environments are named directories under icon.build-dir.
+ENV_NAME = re.compile(r'[A-Za-z][\w.-]*')
+DEFAULT_ENV = 'baseline'
 
 
 def state_dir(root=None):
-    """Runtime state (locks, session markers, strikes); gitignored."""
+    """Runtime state (locks, session markers); gitignored."""
     path = Path(root or ROOT) / '.harness'
     path.mkdir(exist_ok=True)
     return path
@@ -100,53 +83,36 @@ class Solve:
         return path if path.is_absolute() else (self.root / path).resolve()
 
     @property
-    def build_series_root(self):
-        """Parent of the build series, or None for a single build-dir."""
-        value = self.get('icon', 'build-dir')
-        if SERIES_TOKEN not in value:
-            return None
-        if not value.rstrip('/').endswith(SERIES_TOKEN):
-            raise HarnessError(f'solve.json icon.build-dir: {SERIES_TOKEN} '
-                               'must be the last path component')
-        return self._resolve(value.replace(SERIES_TOKEN, '').rstrip('/'))
+    def build_root(self):
+        """icon.build-dir: the parent of the named build environments, or
+        None, when ICON's own <source>/experiments is the only one."""
+        return self.path('icon', 'build-dir')
 
-    def next_env_dir(self):
-        """The directory a new build of the series goes to."""
-        root = self.build_series_root
-        if root is None:
-            return self.icon_env_dir
-        members = series_members(root)
-        if not members:
-            return root / SERIES_FIRST
-        numbered = [m for m in members if m.name != SERIES_FIRST]
-        return root / f'{SERIES_PREFIX}{len(numbered) + 1}'
+    @property
+    def icon_env(self):
+        """The default build environment: icon.env, else baseline."""
+        return self.get('icon', 'env') or DEFAULT_ENV
 
-    def member_env_dir(self, name):
-        """A named build of the series (created if absent): next to the
-        baseline, never the current build (series_members skips it)."""
-        root = self.build_series_root
+    def env_dir(self, name=''):
+        """The directory of build environment `name` (default icon.env).
+        Each holds its own builds, venv and experiments; `icon build --env
+        NAME` creates one."""
+        root = self.build_root
         if root is None:
-            raise HarnessError('--member needs a build series: put '
-                               f'{SERIES_TOKEN} at the end of icon.build-dir')
-        if not re.fullmatch(r'[A-Za-z][\w.-]*', name) or name == SERIES_FIRST \
-                or name.startswith(SERIES_PREFIX):
-            raise HarnessError(f'--member {name!r}: a plain name, not '
-                               f'{SERIES_FIRST} or {SERIES_PREFIX}N')
-        path = root / name
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+            if name:
+                raise HarnessError('--env needs solve.json icon.build-dir')
+            src = self.icon_source_dir
+            return src / 'experiments' if src else None
+        name = name or self.icon_env
+        if not ENV_NAME.fullmatch(name):
+            raise HarnessError(f'build environment {name!r}: a plain name '
+                               '(letters, digits, ".", "-", "_")')
+        return root / name
 
-    def env_dir_named(self, name):
-        root = self.build_series_root
-        if root is None:
-            raise HarnessError('--env needs a build series: put '
-                               f'{SERIES_TOKEN} at the end of icon.build-dir')
-        path = root / name
-        if not path.is_dir():
-            names = ', '.join(m.name for m in series_members(root)) or 'none'
-            raise HarnessError(f'no build {name!r} under {root}; have: '
-                               f'{names}')
-        return path
+    def env_names(self):
+        root = self.build_root
+        return sorted(p.name for p in root.iterdir() if p.is_dir()) \
+            if root and root.is_dir() else []
 
     @property
     def name(self):
@@ -181,21 +147,53 @@ class Solve:
 
     @property
     def icon_env_dir(self):
-        """The current build directory: newest series member, the configured
-        build-dir, or ICON's own <source>/experiments."""
-        root = self.build_series_root
-        if root is not None:
-            members = series_members(root)
-            return members[-1] if members else root / SERIES_FIRST
-        build_dir = self.path('icon', 'build-dir')
-        if build_dir:
-            return build_dir
-        src = self.icon_source_dir
-        return src / 'experiments' if src else None
+        return self.env_dir()
 
     @property
     def icon_experiment(self):
         return self.get('icon', 'experiment')
+
+    @property
+    def icon_machine(self):
+        """The machine profile under tools/build_and_run_icon/machines/."""
+        return self.get('icon', 'machine') or 'gb10'
+
+    @property
+    def machine_dir(self):
+        path = MACHINES_DIR / self.icon_machine
+        if not (path / 'profile.json').is_file():
+            have = ', '.join(sorted(p.name for p in MACHINES_DIR.iterdir()))
+            raise HarnessError(f'solve.json icon.machine '
+                               f'{self.icon_machine!r}: no profile; have {have}')
+        return path
+
+    @property
+    def machine_profile(self):
+        """machines/<icon.machine>/profile.json: environment (the mkexp
+        ENVIRONMENT), kinds (the builds, first is the default), gpu, legacy
+        (whether it has a legacy/ run layout)."""
+        with open(self.machine_dir / 'profile.json') as f:
+            return json.load(f)
+
+    @property
+    def icon_input_root(self):
+        """Root of ICON's input pool (grids, forcing, restarts): icon.input-root,
+        else $ICON_INPUT_ROOT, else DKRZ's /pool/data."""
+        return (self.get('icon', 'input-root')
+                or os.environ.get('ICON_INPUT_ROOT') or '/pool/data')
+
+    @property
+    def icon_component(self):
+        """The component being worked on (harness.components); its loop
+        timer is the run's timer_loop_s. Empty: the atmosphere if present."""
+        return self.get('icon', 'component') or ''
+
+    @property
+    def replaces_fortran(self):
+        """Build-record flag keys of a sub-build that replaces part of
+        ICON's Fortran, e.g. "C++ externals/ocean_cpp" (solve.json
+        port.replaces-fortran)."""
+        return tuple(self.get('port', 'replaces-fortran', default=[]) or [])
 
     @property
     def tmp_dir(self):
@@ -266,22 +264,21 @@ class Solve:
     def work_checkout(self, branch=''):
         """(branch, checkout) for `harness commit --repo target`.
 
-        The default is output.work-branch in output.target-repo. Further
-        work branches (one per checkpoint, so a later checkpoint's code does
-        not reach an earlier checkpoint's PRs) are listed in
-        output.work-branches as {branch: checkout path}; each checkout is a
-        git worktree of the target repo, created by the human like the work
-        branch itself.
+        The default is output.work-branch in output.target-repo. A packet
+        (solve.json github.packets) may name its own branch and checkout,
+        a git worktree of the target repo the human created, so a later
+        checkpoint's code does not reach an earlier checkpoint's PR.
         """
         default = self.output_work_branch
         if not branch or branch == default:
             return default, self.output_target_repo
-        extra = self.get('output', 'work-branches', default={}) or {}
-        if branch not in extra:
-            known = ', '.join([default] + sorted(extra)) or 'none'
-            raise HarnessError(f'{branch!r} is not a work branch of solve.json '
-                               f'output (have: {known})')
-        return branch, self._resolve(extra[branch])
+        packets = (self.get('github', default={}) or {}).get('packets') or {}
+        for packet in packets.values():
+            if isinstance(packet, dict) and packet.get('branch') == branch \
+                    and packet.get('checkout'):
+                return branch, self._resolve(packet['checkout'])
+        raise HarnessError(f'{branch!r} is not output.work-branch nor the '
+                           'branch of a github.packets entry with a checkout')
 
     @property
     def output_target_repo(self):

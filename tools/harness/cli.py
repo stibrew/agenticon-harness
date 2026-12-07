@@ -3,11 +3,10 @@ main('<group>'), which dispatches on the first argument."""
 import argparse
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
-from harness import HarnessError, artifact, dod, gitutil, guard, icon, labrecord
+from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
 from harness import hooks, issues, maintenance, policy, pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
@@ -51,43 +50,30 @@ def icon_build(argv):
     p.add_argument('--detach', dest='detach', action='store_true',
                    default=True,
                    help='return at once; poll with icon status (default)')
-    p.add_argument('--new', action='store_true',
-                   help='build into the next directory of the build series '
-                        '(baseline, increment_build1, ...)')
     p.add_argument('--env', default='',
-                   help='build into this series member instead of the '
-                        'current one')
-    p.add_argument('--member', default='',
-                   help='build into a named member of the series (created '
-                        'if absent; outside the baseline, increment_buildN '
-                        'sequence, so never the current one): a capture or '
+                   help='build environment to build into, created if absent '
+                        '(default solve.json icon.env): e.g. a capture or '
                         'debug build next to the reference')
     for name, what in (('fcflags', 'Fortran'), ('cflags', 'C'),
                        ('cxxflags', 'C++')):
         p.add_argument(f'--{name}', default='',
                        help=f'{what} flags appended to the configure '
-                            "wrapper's (fixed for the member at its first "
-                            'build)')
+                            "wrapper's (fixed for the environment at its "
+                            'first build)')
     p.add_argument('--configure-arg', dest='configure_args', action='append',
                    default=[], help='extra configure argument (repeatable; '
-                                    'fixed for the member at its first build)')
+                                    'fixed for the environment at its first '
+                                    'build)')
     a = p.parse_args(argv)
     solve = Solve.load()
-    if sum(map(bool, (a.new, a.env, a.member))) > 1:
-        raise HarnessError('give one of --new, --env, --member')
-    if a.member:
-        env_dir = solve.member_env_dir(a.member)
-    elif a.new:
-        env_dir = solve.next_env_dir()
-    else:
-        env_dir = icon.env_dir_for(solve, a.env)
+    env_dir = solve.env_dir(a.env)
     options = {'fcflags': a.fcflags, 'cflags': a.cflags,
                'cxxflags': a.cxxflags, 'configure_args': a.configure_args}
     job_dir, job = icon.prepare_build(solve, a.step, a.jobs, a.unified_mem,
                                       a.gpu_target, a.skip_hiopy,
                                       a.skip_source, env_dir, options)
     if job.get('options'):
-        print(f"[agenticon] member options: {job['options']}")
+        print(f"[agenticon] build options: {job['options']}")
     print(f"[agenticon] build {job['id']}: {' '.join(job['cmd'])}")
     if a.detach:
         pid, status, started = icon.spawn(job_dir)
@@ -109,10 +95,12 @@ def icon_experiment(argv):
     p.add_argument('config', nargs='?', help='config name or path; default '
                    'solve.json icon.experiment')
     p.add_argument('overrides', nargs='*', help='KEY=VALUE passed to mkexp')
-    p.add_argument('--build', default='gpu', choices=['gpu', 'cpu'],
-                   help="whose SETUP.config to use (default gpu)")
+    p.add_argument('--build', default='', choices=['gpu', 'cpu'],
+                   help="whose SETUP.config to use (default: the machine "
+                        "profile's first build kind)")
     p.add_argument('--env', default='',
-                   help='series member to generate against (default: current)')
+                   help='build environment to generate against (default '
+                        'solve.json icon.env)')
     a = p.parse_args(argv)
     solve = Solve.load()
     config, overrides = a.config, list(a.overrides)
@@ -144,22 +132,16 @@ def icon_run(argv):
                    help='block until the run ends instead of detaching')
     p.add_argument('--sample-interval', type=float, default=2.0)
     p.add_argument('--env', default='',
-                   help='series member whose scripts to run (default: current)')
-    gate = p.add_mutually_exclusive_group()
-    gate.add_argument('--gate', dest='gate', action='store_true', default=None,
-                      help='wait for an idle machine before starting (default '
-                           'only when solve.json run-gate.enabled is true)')
-    gate.add_argument('--no-gate', dest='gate', action='store_false',
-                      help='start at once; the run still records other load')
+                   help='build environment whose scripts to run (default '
+                        'solve.json icon.env)')
     a = p.parse_args(argv)
     solve = Solve.load()
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,
                                     a.notes, a.pre, a.sample_interval,
-                                    icon.env_dir_for(solve, a.env), a.gate)
+                                    icon.env_dir_for(solve, a.env))
     print(f"[agenticon] run {job['run_id']} (exp {a.exp_id}, commit "
           f"{job['git_commit']}, dirty={job['source_dirty']}, previous "
-          f"{job['previous_run'] or '-'}, gate "
-          f"{'on' if job['gate'] else 'off'})")
+          f"{job['previous_run'] or '-'})")
     if a.wait:
         rc = icon.execute_run(solve, run_dir)
         if icon.job_status(run_dir).get('state') == 'failed' and \
@@ -345,7 +327,8 @@ def icon_portmap(argv):
                    'workspace/output/port/portmap.json)')
     p.add_argument('--fortran-dir', action='append', default=[],
                    help='with init: directory under icon.source-dir, '
-                        'repeatable (default src/ocean)')
+                        'repeatable (default: the source directory of '
+                        'solve.json icon.component)')
     p.add_argument('--executable', default='',
                    help='with check: candidate executable for the link check')
     a = p.parse_args(argv)
@@ -357,7 +340,16 @@ def icon_portmap(argv):
     if a.action == 'init':
         if path.exists():
             raise HarnessError(f'{path} exists; init writes a new map only')
-        data = portmap.skeleton(src, a.fortran_dir or ['src/ocean'])
+        dirs = a.fortran_dir
+        if not dirs:
+            from harness.components import COMPONENTS
+            entry = COMPONENTS.get(solve.icon_component)
+            if entry is None:
+                raise HarnessError('name the Fortran to port: --fortran-dir '
+                                   'DIR, or solve.json icon.component (atmo, '
+                                   'ocean, land)')
+            dirs = [entry['source']]
+        data = portmap.skeleton(src, dirs)
         util.write_json(path, data)
         print(f"[agenticon] {len(data['entries'])} procedures in {path}")
         return 0
@@ -383,19 +375,17 @@ def icon_portmap(argv):
 # --- harness <command> ---------------------------------------------------
 
 def harness_commit(argv):
-    p = _parser('harness commit', 'Checkpoint commit for the harness repo, '
-                'or a path-scoped ICON commit. One checkpoint commit per '
-                'session; ICON commits are free (pre-run provenance).')
+    p = _parser('harness commit', 'Path-scoped commit with the solve.json '
+                'identity: the harness repo (default), the ICON tree before a '
+                'run, or the target repo on its work branch.')
     p.add_argument('-m', '--subject', required=True)
     p.add_argument('-l', '--line', action='append', default=[],
                    help='detail line (at most two)')
     p.add_argument('--repo', default='harness',
                    choices=['harness', 'icon', 'target'])
-    p.add_argument('--force', action='store_true',
-                   help='allow a second checkpoint commit in one session')
     p.add_argument('--branch', default='',
-                   help='with --repo target: a work branch of solve.json '
-                        'output.work-branches (default output.work-branch)')
+                   help='with --repo target: the branch of a solve.json '
+                        'github.packets entry (default output.work-branch)')
     p.add_argument('paths', nargs='+')
     a = p.parse_args(argv)
     solve = Solve.load()
@@ -426,18 +416,8 @@ def harness_commit(argv):
         commit = gitutil.commit(repo, a.subject, a.line, a.paths, name, email)
         print(f'[agenticon] committed {commit} on {branch} in {repo}')
         return 0
-    # Harness repo: the commit unit is the session checkpoint. Refuse a second
-    # one unless asked for, so history is one commit per session, not per
-    # arbitrary change.
-    session_id = session.current(ROOT).get('id', '')
-    if session_id and session.checkpoint_committed(ROOT) and not a.force:
-        raise HarnessError(
-            'this session already has a checkpoint commit; the commit unit is '
-            'the session. Pass --force only to split one deliberately, or '
-            'make the change part of the next session.')
     commit = gitutil.commit(solve.root, a.subject, a.line, a.paths, name,
                             email)
-    session.mark_checkpoint(ROOT, commit)
     print(f'[agenticon] committed {commit} in {solve.root}')
     return 0
 
@@ -483,13 +463,6 @@ def harness_session(argv):
                                       a.runtime, a.tokens_in, a.tokens_out)
         print(f'[agenticon] session {session_id} outcome recorded'
               + ('' if row is None else '; stats row appended'))
-        checkpoint = session.checkpoint_committed(ROOT)
-        if checkpoint:
-            print(f'[agenticon] checkpoint commit {checkpoint}')
-        else:
-            print('[agenticon] no checkpoint commit this session; when the '
-                  'work is done, `tools/bin/harness commit -m "<subject>" '
-                  '<paths>` makes the one commit for this session')
         if a.emit_artifact:
             try:
                 out, info = artifact.emit(Solve.load(ROOT), session_id)
@@ -518,8 +491,7 @@ def harness_dod(argv):
                        'from solve.json, preserving existing ticks')
     w.add_argument('--force', action='store_true',
                    help='reset every box, discarding ticks')
-    sub.add_parser('sync', help='read the GitHub milestone/project named by '
-                   'solve.json definition-of-done-source into '
+    sub.add_parser('sync', help='read the issues of solve.json github into '
                    'lab_record/dod-source.json and refresh dod.md')
     a = p.parse_args(argv)
     if a.cmd == 'sync':
@@ -553,20 +525,26 @@ def harness_dod(argv):
 
 
 def harness_issue(argv):
-    p = _parser('harness issue', 'Comment on an issue of solve.json github: '
-                'one comment per event (a ruling request, a proposal for the '
-                'human, a result with its ledger ids). Log the printed URL in '
-                'log.md.')
+    p = _parser('harness issue', 'Write to GitHub: comment on an issue of '
+                'solve.json github.issues (a ruling request, a proposal, a '
+                'result with its ledger ids), or open a new issue in the '
+                'same repository for follow-up work. Log the URL in log.md.')
     sub = p.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('comment', help='post a comment on issue N')
     c.add_argument('number', type=int)
-    body = c.add_mutually_exclusive_group(required=True)
-    body.add_argument('--body', help='the comment text (Markdown)')
-    body.add_argument('--body-file', type=Path,
-                      help='a file with the comment text (Markdown)')
+    n = sub.add_parser('create', help='open a new issue')
+    n.add_argument('--title', required=True)
+    for sp in (c, n):
+        body = sp.add_mutually_exclusive_group(required=True)
+        body.add_argument('--body', help='the text (Markdown)')
+        body.add_argument('--body-file', type=Path,
+                          help='a file with the text (Markdown)')
     a = p.parse_args(argv)
     text = a.body if a.body is not None else a.body_file.read_text()
-    print(f'[agenticon] commented: {issues.comment(ROOT, a.number, text)}')
+    if a.cmd == 'create':
+        print(f'[agenticon] opened: {issues.create(ROOT, a.title, text)}')
+    else:
+        print(f'[agenticon] commented: {issues.comment(ROOT, a.number, text)}')
     return 0
 
 
@@ -623,8 +601,8 @@ def harness_artifact(argv):
                         'output.target-repo, else workspace/output)')
     e.add_argument('--no-runs', action='store_true',
                    help='omit the run and build registries')
-    s = sub.add_parser('show', help='print the current artifact target and '
-                       'session')
+    sub.add_parser('show', help='print the current artifact target and '
+                   'session')
     a = p.parse_args(argv)
     solve = Solve.load()
     if a.cmd == 'show':
@@ -640,73 +618,6 @@ def harness_artifact(argv):
     print(f'[agenticon] provenance: {out / "provenance.json"}')
     return 0
 
-
-def harness_guard(argv):
-    p = _parser('harness guard', 'sudo/push policy: record a refused '
-                'request (three shut the harness down), check a command, '
-                'show or reset the state.')
-    sub = p.add_subparsers(dest='cmd', required=True)
-    s = sub.add_parser('strike', help='record a refused request')
-    s.add_argument('--what', required=True, choices=['sudo', 'push'])
-    s.add_argument('--reason', required=True, help='quote the request')
-    s.add_argument('--command', default='',
-                   help='the exact command, filed under Needs human')
-    c = sub.add_parser('check', help='would this command be denied?')
-    c.add_argument('command', nargs=argparse.REMAINDER)
-    sub.add_parser('status')
-    sub.add_parser('reset', help='human only: clear strikes and shutdown')
-    a = p.parse_args(argv)
-    if a.cmd == 'strike':
-        count, down, text = guard.strike(ROOT, a.what, a.reason,
-                                         command=a.command)
-        print(text)
-        return 3 if down else 0
-    if a.cmd == 'check':
-        words = a.command[1:] if a.command[:1] == ['--'] else a.command
-        reason = guard.check_command(' '.join(words))
-        print(reason or 'allowed')
-        return 2 if reason else 0
-    if a.cmd == 'reset':
-        guard.reset(ROOT)
-        print('[agenticon] strikes and shutdown flag cleared')
-        return 0
-    print(json.dumps({'shutdown': guard.is_shutdown(ROOT),
-                      'strikes': guard.strike_count(ROOT),
-                      'session': guard.current_session_id(ROOT)}, indent=2))
-    return 0
-
-
-def harness_prompt(argv):
-    p = _parser('harness prompt', 'Print the agent instructions and the '
-                'skill index (or full skills) for API-based agents.')
-    p.add_argument('--full', action='store_true', help='include skill bodies')
-    p.add_argument('--skill', default='', help='print one skill only')
-    a = p.parse_args(argv)
-    skills_dir = ROOT / 'skills'
-    if a.skill:
-        print((skills_dir / a.skill / 'SKILL.md').read_text())
-        return 0
-    print((ROOT / 'AGENTS.md').read_text())
-    print('\n# Skills\n')
-    for path in sorted(skills_dir.glob('*/SKILL.md')):
-        name, description = _frontmatter(path)
-        if a.full:
-            print(f'\n---\n\n# skill: {name}\n')
-            print(path.read_text())
-        else:
-            print(f'- {name}: {description}')
-    return 0
-
-
-def _frontmatter(path):
-    text = path.read_text()
-    name = re.search(r'^name:\s*(.+)$', text, re.M)
-    description = re.search(r'^description:\s*(.+)$', text, re.M)
-    return (name.group(1).strip() if name else path.parent.name,
-            description.group(1).strip() if description else '')
-
-
-# --- boilerplate loop ------------------------------------------------------
 
 def harness_sync(argv):
     p = _parser('harness sync', 'Render the runtime adapters (.claude, '
@@ -736,7 +647,7 @@ def harness_sync(argv):
 
 def harness_feedback(argv):
     p = _parser('harness feedback', 'Feedback about the harness itself, '
-                'written in an instance for the boilerplate to harvest.')
+                'written in an instance for the boilerplate.')
     sub = p.add_subparsers(dest='cmd', required=True)
     add = sub.add_parser('add')
     add.add_argument('--target', required=True,
@@ -746,35 +657,10 @@ def harness_feedback(argv):
     add.add_argument('--title', required=True)
     add.add_argument('--body', default='', help='what and why, with numbers')
     add.add_argument('--evidence', default='', help='run and session ids')
-    sub.add_parser('list')
     a = p.parse_args(argv)
-    if a.cmd == 'add':
-        path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
-                                        a.body, a.evidence)
-        print(f'[agenticon] wrote {path.relative_to(ROOT)}')
-        return 0
-    for path in maintenance.feedback_list(ROOT):
-        meta, _ = maintenance.parse_frontmatter(path.read_text())
-        print(f"{path.name}: {meta.get('target', '?')} ({meta.get('kind')})")
-    return 0
-
-
-def harness_harvest(argv):
-    p = _parser('harness harvest', 'Collect harness feedback, changed and '
-                'new skills and hook errors from instances into plan.md '
-                'tasks of this boilerplate.')
-    p.add_argument('sources', nargs='+',
-                   help='instance checkout paths or git URLs')
-    a = p.parse_args(argv)
-    items, record = maintenance.harvest(ROOT, a.sources)
-    if not items:
-        print('[agenticon] nothing to harvest')
-        return 0
-    for item in items:
-        print(f"[agenticon] {item['target']}: {item['title']} "
-              f"({item['kind']}, from {item['source']})")
-    print(f'[agenticon] {len(items)} task(s) appended to lab_record/plan.md; '
-          f'record in {record.relative_to(ROOT)}')
+    path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
+                                    a.body, a.evidence)
+    print(f'[agenticon] wrote {path.relative_to(ROOT)}')
     return 0
 
 
@@ -818,9 +704,8 @@ COMMANDS = {
              'compare': icon_compare, 'quality': icon_quality,
              'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
-                'guard': harness_guard, 'prompt': harness_prompt,
-                'feedback': harness_feedback, 'hook': harness_hook,
-                'sync': harness_sync, 'harvest': harness_harvest,
+                                'feedback': harness_feedback, 'hook': harness_hook,
+                'sync': harness_sync,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,
                 'pr': harness_pr, 'issue': harness_issue}}

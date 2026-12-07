@@ -6,8 +6,8 @@
 # Needs vhs (github.com/charmbracelet/vhs), ttyd, ffmpeg and jq on PATH.
 #
 # Every command shown runs for real against a throwaway clone in
-# /tmp/my-task. ICON itself is not built or run: that needs the GB10
-# machine, so the demo stops at `icon status` for that part.
+# /tmp/my-task. ICON itself is not built or run: that needs a machine
+# profile's toolchain, so the demo stops at `icon status` for that part.
 
 Output docs/demo/harness-demo.gif
 
@@ -58,7 +58,7 @@ Sleep 5s
 Type "clear"
 Enter
 
-Type "# 4. The agent works through the icon CLI (build, run, verify on GB10)"
+Type "# 4. The agent works through the icon CLI (build, run, verify)"
 Enter
 Sleep 500ms
 Type "tools/bin/icon status"
@@ -68,7 +68,7 @@ Sleep 3s
 Type "# Hard rules are enforced, not just written down"
 Enter
 Sleep 500ms
-Type `tools/bin/harness guard check "git push origin main"`
+Type `echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | tools/bin/harness hook`
 Enter
 Sleep 3s
 Type "clear"

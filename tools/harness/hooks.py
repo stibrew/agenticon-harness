@@ -10,10 +10,9 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, config, gitutil, guard, labrecord, session
-from harness import skillroute, stats, util
+from harness import util
 from harness.config import ROOT, Solve, state_dir
 
-STOP_BLOCK_LIMIT = 3
 HOOK_ERRORS = 'hook-errors.log'
 HOOK_ERRORS_SEEN = 'hook-errors.seen'
 WRITE_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
@@ -103,10 +102,8 @@ def session_start(payload, root):
 
 
 def prompt(payload, root):
-    if guard.is_shutdown(root):
-        return 2, '', guard.shutdown_message()
     session.heartbeat(root)
-    text = skillroute.prompt_reminder(root, payload.get('prompt', ''))
+    text = ''
     errors = _new_hook_errors(root)
     if errors:
         text += ('\n[agenticon] hook error(s) since the last prompt (the '
@@ -125,56 +122,17 @@ def pre_tool_use(payload, root):
         reason = guard.check_write(root, path, _write_scope(root))
         if reason:
             return 2, '', reason
-        needed = skillroute.for_write(root, path, _new_text(tool_input))
-        return _skill_gate(payload, root, needed, f'Writing {path}')
+        return 0, '', ''
     command = tool_input.get('command')
     if not isinstance(command, str):
         return 0, '', ''
     reason = guard.check_command(command)
     if reason:
         return 2, '', reason
-    reason = guard.check_command_write(root, command, _write_scope(root))
+    reason = guard.check_command_write(root, command)
     if reason:
         return 2, '', reason
-    needed = skillroute.for_command(root, command)
-    return _skill_gate(payload, root, needed, 'This command')
-
-
-def _new_text(tool_input):
-    edits = tool_input.get('edits') or []
-    return '\n'.join([tool_input.get('content') or '',
-                      tool_input.get('new_string') or '',
-                      tool_input.get('new_source') or '']
-                     + [e.get('new_string') or '' for e in edits
-                        if isinstance(e, dict)])
-
-
-def _skill_gate(payload, root, needed, what):
-    """Deny (or remind) when work needs a skill the session has not
-    activated. Unknown transcript: no gate, since nothing can be checked."""
-    if not needed:
-        return 0, '', ''
-    try:
-        solve = Solve.load(root)
-    except HarnessError:
-        solve = None
-    mode = skillroute.gate_mode(solve)
-    if mode == 'off':
-        return 0, '', ''
-    have = skillroute.loaded(root, payload.get('session_id', ''),
-                             payload.get('transcript_path', ''),
-                             str(payload.get('agent_id') or ''))
-    if have is None:
-        return 0, '', ''
-    missing = [s for s in needed if s not in have]
-    if not missing:
-        return 0, '', ''
-    message = skillroute.missing_message(missing, what)
-    if mode == 'remind':
-        return 0, json.dumps({'hookSpecificOutput': {
-            'hookEventName': 'PreToolUse',
-            'additionalContext': message}}), ''
-    return 2, '', message
+    return 0, '', ''
 
 
 def _write_scope(root):
@@ -185,8 +143,6 @@ def _write_scope(root):
 
 
 def stop(payload, root):
-    if guard.is_shutdown(root):
-        return 0, '', ''
     current = session.current(root)
     if not current.get('id'):  # a session the harness never saw start
         return 0, '', ''
@@ -212,10 +168,9 @@ def stop(payload, root):
         problems.append('tools/bin/harness session end was not run')
     if not problems:
         return 0, '', ''
-    blocks = current.get('stop_blocks', 0) + 1
-    current['stop_blocks'] = blocks
-    util.write_json(session.session_file(root), current)
-    if payload.get('stop_hook_active') and blocks > STOP_BLOCK_LIMIT:
+    # Block once; when the agent stops again without the ritual, let it go
+    # and say so in the log rather than loop.
+    if payload.get('stop_hook_active'):
         labrecord.append_log(root, 'session', 'ended without the end ritual',
                              '; '.join(problems))
         return 0, '', ''
@@ -234,11 +189,11 @@ def session_end(payload, root):
     if not current.get('id'):
         return 0, '', ''
     session_id = payload.get('session_id') or current.get('id', '')
-    usage = stats.transcript_usage(payload.get('transcript_path')
+    usage = session.transcript_usage(payload.get('transcript_path')
                                    or current.get('transcript', ''))
     row = session.finish_row(
         root, session_id, current.get('started', ''),
-        stats.runtime_label(usage['model']),
+        session.runtime_label(usage['model']),
         usage['tokens_in'], usage['tokens_out'],
         max(0, usage['human_messages'] - 1))
     _commit_stats(root)
@@ -257,14 +212,14 @@ def _commit_stats(root):
         name, email = solve.git_identity
         if not name or not email:
             return
-        path = root / stats.STATS
+        path = root / session.STATS
         if not path.is_file():
             return
-        ignored = gitutil.git(root, 'check-ignore', stats.STATS, check=False)
+        ignored = gitutil.git(root, 'check-ignore', session.STATS, check=False)
         if ignored.strip():
             return
         gitutil.commit(root, 'Record session stats', [],
-                       [stats.STATS], name, email)
+                       [session.STATS], name, email)
     except HarnessError:
         pass
 

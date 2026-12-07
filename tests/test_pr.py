@@ -291,8 +291,10 @@ class PullRequestTest(unittest.TestCase):
 
     def configure_packets(self):
         self.configure(issues=[12, 13], output={'work-branch': 'ocean-port'},
-                       packets={'p1': [12, 13], 'solo': [12], 'halo': [13]},
-                       **{'packet-paths': {'p1': ['target_ocean_model']}})
+                       packets={'p1': {'issues': [12, 13],
+                                       'paths': ['target_ocean_model']},
+                                'solo': {'issues': [12]},
+                                'halo': {'issues': [13]}})
         self.work_branch()
         issues.sync(self.root)
 
@@ -328,13 +330,13 @@ class PullRequestTest(unittest.TestCase):
     def test_packets_take_code_from_their_own_work_branch(self):
         # Checkpoint 2 code lives on its own work branch so it never reaches
         # a checkpoint 1 packet built from ocean-port.
-        self.configure(issues=[12, 13], output={
-            'work-branch': 'ocean-port',
-            'work-branches': {'ocean-port-cp2': str(self.root / 'cp2')}},
-            packets={'p1': [12], 'cp2': [13]},
-            **{'packet-paths': {'p1': ['target_ocean_model'],
-                                'cp2': ['target_ocean_model']},
-               'packet-source': {'cp2': 'ocean-port-cp2'}})
+        self.configure(issues=[12, 13], output={'work-branch': 'ocean-port'},
+                       packets={'p1': {'issues': [12],
+                                       'paths': ['target_ocean_model']},
+                                'cp2': {'issues': [13],
+                                        'paths': ['target_ocean_model'],
+                                        'branch': 'ocean-port-cp2',
+                                        'checkout': str(self.root / 'cp2')}})
         self.work_branch()
         git(self.target, 'worktree', 'add', '-q', '-b', 'ocean-port-cp2',
             str(self.root / 'cp2'), 'ocean-port')
@@ -355,7 +357,7 @@ class PullRequestTest(unittest.TestCase):
         solve = Solve.load(self.root)
         self.assertEqual(solve.work_checkout('ocean-port-cp2'),
                          ('ocean-port-cp2', self.root / 'cp2'))
-        with self.assertRaisesRegex(HarnessError, 'not a work branch'):
+        with self.assertRaisesRegex(HarnessError, 'not output.work-branch'):
             solve.work_checkout('elsewhere')
 
     def test_packet_must_be_declared(self):
@@ -365,7 +367,7 @@ class PullRequestTest(unittest.TestCase):
             pr.prepare(self.root, packet='nope')
         with self.assertRaisesRegex(HarnessError, 'exclusive'):
             pr.prepare(self.root, issue=12, packet='solo')
-        self.configure(issues=[12], packets={'odd': [12, 99]})
+        self.configure(issues=[12], packets={'odd': {'issues': [12, 99]}})
         with self.assertRaisesRegex(HarnessError, '#99 not in solve.json'):
             pr.prepare(self.root, packet='odd')
 

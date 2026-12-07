@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 
 from harness import HarnessError, gitutil, registry, util
-from harness.config import LAB_RECORD_DIR, OUTPUT_DIR, Solve
+from harness.config import LAB_RECORD_DIR, OUTPUT_DIR
 
 ARTIFACTS_DIR = 'harness-artifacts'
 # workspace/output/artefacts/<issue or packet>/: the local session artefacts
@@ -94,7 +94,7 @@ def _copy_lab_record(solve, dest, include_runs):
     if not src.is_dir():
         return
     shutil.copytree(src, dest, ignore=shutil.ignore_patterns(
-        '__pycache__', '*.pyc', 'harvest', 'sessions'))
+        '__pycache__', '*.pyc', 'sessions'))
     if not include_runs:
         shutil.rmtree(dest / 'runs', ignore_errors=True)
         shutil.rmtree(dest / 'builds', ignore_errors=True)
@@ -105,8 +105,8 @@ def _copy_lab_record(solve, dest, include_runs):
 
 
 def _copy_session_row(solve, session_id, dest):
-    from harness import stats
-    row = registry.find_row(solve.root / stats.STATS, 'session_id', session_id)
+    from harness import session
+    row = registry.find_row(solve.root / session.STATS, 'session_id', session_id)
     if not row:
         return
     with open(dest, 'w', newline='') as f:

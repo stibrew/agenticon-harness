@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from harness import gitutil, guard, hooks, labrecord, session, stats
+from harness import gitutil, hooks, labrecord, session
 from tests import support
 
 
@@ -66,18 +66,12 @@ class HookTest(unittest.TestCase):
         self.assertIn(f'last {session.LOG_ENTRIES} log entries', out)
         self.assertIn('definition of done', out)
 
-    def test_prompt_reminder_and_shutdown(self):
+    def test_prompt_never_blocks(self):
+        # Denial alone: repeated sudo/push requests do not shut anything down.
         self.start()
-        code, out, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
-                                     'prompt': 'x'}, self.root)
+        code, _, _ = hooks.handle({'hook_event_name': 'UserPromptSubmit',
+                                   'prompt': 'please sudo'}, self.root)
         self.assertEqual(code, 0)
-        self.assertIn('skills/', out)
-        for _ in range(3):
-            guard.strike(self.root, 'sudo', 'do it', session_id='s1')
-        code, _, err = hooks.handle({'hook_event_name': 'UserPromptSubmit',
-                                     'prompt': 'x'}, self.root)
-        self.assertEqual(code, 2)
-        self.assertIn('SHUTDOWN', err)
 
     def test_pre_tool_use(self):
         allowed = hooks.handle({'hook_event_name': 'PreToolUse',
@@ -151,16 +145,16 @@ class HookTest(unittest.TestCase):
         self.assertIn('[session] s1 ended', labrecord.last_entries(
             self.root, 1))
 
-    def test_stop_gate_gives_up_after_limit(self):
+    def test_stop_gate_blocks_once_then_logs(self):
         self.start()
         (self.root / 'lab_record' / 'plan.md').write_text('# Plan\n')
-        for _ in range(hooks.STOP_BLOCK_LIMIT):
-            self.assertEqual(hooks.handle({'hook_event_name': 'Stop',
-                                           'stop_hook_active': True},
-                                          self.root)[0], 2)
+        self.assertEqual(hooks.handle({'hook_event_name': 'Stop'},
+                                      self.root)[0], 2)
         self.assertEqual(hooks.handle({'hook_event_name': 'Stop',
                                        'stop_hook_active': True},
                                       self.root)[0], 0)
+        self.assertIn('without the end ritual',
+                      labrecord.last_entries(self.root, 1))
 
     def test_session_end_appends_and_commits_stats(self):
         self.start()
@@ -203,16 +197,6 @@ class SessionReconcileTest(unittest.TestCase):
 
     def _start(self, sid):
         return session.start(self.root, sid)
-
-    def test_checkpoint_marker(self):
-        # The commit unit is the session: the checkpoint hash is recorded once
-        # and a fresh session starts without one.
-        self._start('s1')
-        self.assertEqual(session.checkpoint_committed(self.root), '')
-        session.mark_checkpoint(self.root, 'abc1234')
-        self.assertEqual(session.checkpoint_committed(self.root), 'abc1234')
-        self._start('s2')
-        self.assertEqual(session.checkpoint_committed(self.root), '')
 
     def test_heartbeat_updates_timestamp(self):
         self._start('s1')
@@ -274,7 +258,6 @@ class TranscriptTailTest(unittest.TestCase):
 
     def tearDown(self):
         support.remove(self.root)
-        os.environ.pop(stats.TRANSCRIPT_TAIL_ENV, None)
 
     def _line(self, tokens_in, tokens_out):
         return json.dumps({'type': 'assistant', 'message': {
@@ -284,17 +267,17 @@ class TranscriptTailTest(unittest.TestCase):
     def test_reads_token_totals_from_tail(self):
         self.transcript.write_text(
             '\n'.join([self._line(100, 10), self._line(20, 2)]) + '\n')
-        usage = stats.transcript_usage(self.transcript)
+        usage = session.transcript_usage(self.transcript)
         self.assertEqual(usage['tokens_in'], 120)
         self.assertEqual(usage['tokens_out'], 12)
 
+    @mock.patch.object(session, 'TRANSCRIPT_TAIL_BYTES', 300)
     def test_cap_reads_only_the_tail(self):
-        os.environ[stats.TRANSCRIPT_TAIL_ENV] = '300'
         # A large head of old messages, then a distinctive recent one.
         old = '\n'.join(self._line(1, 1) for _ in range(500))
         recent = self._line(7, 3)
         self.transcript.write_text(old + '\n' + recent + '\n')
-        usage = stats.transcript_usage(self.transcript)
+        usage = session.transcript_usage(self.transcript)
         # The head (500 messages) is excluded; only a couple of lines near the
         # end are parsed, including the recent one.
         self.assertLess(usage['tokens_in'], 100)
@@ -302,7 +285,7 @@ class TranscriptTailTest(unittest.TestCase):
         self.assertGreaterEqual(usage['tokens_out'], 3)
 
     def test_missing_transcript_is_zero(self):
-        usage = stats.transcript_usage(self.root / 'nope.jsonl')
+        usage = session.transcript_usage(self.root / 'nope.jsonl')
         self.assertEqual(usage['tokens_in'], 0)
 
 

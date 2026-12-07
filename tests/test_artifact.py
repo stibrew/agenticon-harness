@@ -1,9 +1,8 @@
 """Artifact emission: a session's state as one persistable directory."""
 import json
 import unittest
-from pathlib import Path
 
-from harness import artifact, registry, util
+from harness import artifact, registry
 from harness.config import Solve
 from tests import support
 

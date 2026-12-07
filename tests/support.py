@@ -5,12 +5,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from harness import registry, stats
+from harness import registry, session
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 
-STATS_HEADER = stats.HEADER
+STATS_HEADER = session.HEADER
 
 
 def make_root(solve=None, git=False):

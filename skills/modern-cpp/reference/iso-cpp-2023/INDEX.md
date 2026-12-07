@@ -53,7 +53,7 @@ deducing this (`this Self&& self`) · `if consteval` · `[[assume(e)]]` · multi
 | [ch06](chapters/ch06-overloading-and-operators.md) | Overload Resolution & Operators | ICS ranking, ADL, multidim `[]`, concepts vs SFINAE |
 | [ch07](chapters/ch07-templates-and-concepts.md) | Templates & Concepts | concepts, `if constexpr`, fold, CTAD, subsumption |
 | [ch08](chapters/ch08-exception-handling.md) | Exception Handling | unwinding, `noexcept`, guarantee levels, terminate |
-| [ch09](chapters/ch09-modules.md) | Modules | `export`/`import`, partitions, `import std;` |
+| ch09 (not kept in this harness; see the standard) | Modules | `export`/`import`, partitions, `import std;` |
 | [ch10](chapters/ch10-preprocessor-and-cpp23-deltas.md) | Preprocessor & C++23 Deltas | `__cpp_*`/`__has_*`, feature index |
 | [ch11](chapters/ch11-library-intro-support-diagnostics.md) | Library Intro, Support & Diagnostics | `<compare>`, `source_location`, `<stacktrace>` |
 | [ch12](chapters/ch12-general-utilities.md) | General Utilities | `optional`/`variant`/`expected`/`tuple`/`format`, smart pointers |

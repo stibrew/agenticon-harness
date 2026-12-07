@@ -39,7 +39,7 @@ harness = "tools/bin/harness"
 [feature.build.dependencies]
 # Generic tooling build-icon.sh shells out to. The NVHPC SDK (nvfortran, nvc,
 # MPI) is a container/system install, not something pixi provides; see
-# tools/build_and_run_icon/gb10-hybrid/README.md.
+# tools/build_and_run_icon/machines/<name>/README.md.
 bash = "*"
 coreutils = "*"
 git = "*"

@@ -1,6 +1,6 @@
 import unittest
 
-from harness import timers
+from harness import components, timers
 
 SAMPLE = """
  some output
@@ -59,9 +59,11 @@ class ReportTest(unittest.TestCase):
         reports = timers.parse_reports(SAMPLE)
         self.assertEqual(len(reports), 2)
         self.assertEqual(reports[1]['nh_solve'], 27.1)
-        metrics = timers.atmosphere_metrics(SAMPLE)
-        self.assertEqual(metrics['timer_total_s'], 70)
-        self.assertEqual(metrics['timer_integrate_nh_s'], 48.5)
+        metrics = components.timer_metrics(reports)
+        # The run's total is the coupled wall time, the longest report.
+        self.assertEqual(metrics['timer_total_s'], 130)
+        self.assertEqual(metrics['timer_loop_s'], 48.5)
+        self.assertEqual(metrics['loop_component'], 'atmo')
 
     def test_timestamped_multi_rank_reports(self):
         reports = timers.parse_reports(STAMPED)
@@ -70,9 +72,14 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(reports[0]['solve_ab'], 0.504)
         self.assertEqual(reports[0]['triv-t init'], 0.0)
         self.assertEqual(reports[1]['nh_solve'], 18.394)
-        metrics = timers.atmosphere_metrics(STAMPED)
+        metrics = components.timer_metrics(reports)
         self.assertEqual(metrics['timer_total_s'], 87.857)
-        self.assertEqual(metrics['timer_integrate_nh_s'], 85.006)
+        self.assertEqual(metrics['timer_loop_s'], 85.006)
+        self.assertEqual(metrics['timers']['ocean'],
+                         {'total': 87.476, 'loop': 87.476})
+        ocean = components.timer_metrics(reports, 'ocean')
+        self.assertEqual((ocean['loop_component'], ocean['timer_loop_s']),
+                         ('ocean', 87.476))
 
     def test_per_pe_reports_use_pe0(self):
         # run_nml profiling_output = 2 (the Williamson shallow-water type):
@@ -94,12 +101,27 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(len(reports), 1)
         self.assertEqual(reports[0]['total'], 0.11575)
         self.assertEqual(reports[0]['write_restart_io'], 0.0)
-        self.assertEqual(timers.atmosphere_metrics(per_pe)['timer_total_s'],
-                         0.11575)
+        metrics = components.timer_metrics(reports)
+        self.assertEqual(metrics['timer_total_s'], 0.11575)
+        # One unmarked report is the run's only component.
+        self.assertEqual(metrics['timer_loop_s'], 0.11575)
 
     def test_no_report(self):
-        metrics = timers.atmosphere_metrics('nothing here')
+        metrics = components.timer_metrics(timers.parse_reports('nothing'))
         self.assertIsNone(metrics['timer_total_s'])
+        self.assertEqual(metrics['loop_component'], '')
+
+
+class ComponentsTest(unittest.TestCase):
+
+    def test_components_from_namelist_files(self):
+        self.assertEqual(components.from_namelists(
+            ['icon_master.namelist', 'NAMELIST_oce']), ['ocean'])
+        self.assertEqual(components.from_namelists(
+            ['NAMELIST_cpl_lnd', 'NAMELIST_cpl_atm', 'NAMELIST_cpl_oce']),
+            ['atmo', 'ocean', 'land'])
+        self.assertEqual(components.from_namelists(['NAMELIST_atmosphere']),
+                         [])
 
 
 if __name__ == '__main__':

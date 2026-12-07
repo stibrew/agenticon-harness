@@ -8,9 +8,10 @@ https://creativecommons.org/licenses/by/4.0/ .
 Changes made: each upstream SKILL.md is kept as INDEX.md without its YAML
 frontmatter (so it is reference material of the harness skill that contains
 it, not a separate skill); references to the author's private CLAUDE-gpu.md
-are replaced by the `hpc` skill; cross-references to sibling skills are
+are replaced by the `performance` skill (formerly `hpc`); cross-references to sibling skills are
 renamed to the harness skill names. Chapters, patterns, cheatsheets,
 glossaries and NOTICE files are otherwise unchanged. Each NOTICE names the
 specification the material was synthesised from; directive, clause and API
 names and code remain subject to their owners' terms (see the upstream
-LICENSE). Not endorsed by the author.
+LICENSE). Chapters that ICON work does not use were removed in harness 1.0.0
+(the INDEX marks them "not kept"). Not endorsed by the author.

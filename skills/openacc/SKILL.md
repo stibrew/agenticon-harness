@@ -64,14 +64,14 @@ END DO
 
 - The reference build uses `-acc=gpu,verystrict -gpu=ccnative` (resolves to
   `cc121`; `native` is rejected by nvfortran 25.9) and `-Minfo=accel,inline`
-  (`tools/build_and_run_icon/gb10-hybrid/gb10.gpu.nvhpc`). The C++ build
+  (`tools/build_and_run_icon/machines/gb10/configure`). The C++ build
   uses the same target. `icon build --unified-mem` adds `mem:unified` (all
   host memory device-accessible); the default keeps explicit data movement. Verify the port
   with the same memory mode as the reference build, and test
   `mem:separate` at least once so missing data clauses are caught.
 - `-Minfo=accel` at build time, `NVCOMPILER_ACC_NOTIFY=3` (launches and
   transfers) or `NV_ACC_TIME=1` at run time, `nsys profile --trace=openacc`
-  for the timeline (`node-performance`).
+  for the timeline (`performance`).
 
 ## Mapping to the C++ port
 
