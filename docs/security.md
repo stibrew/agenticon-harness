@@ -60,16 +60,18 @@ long `icon run` chains, GitHub issues as the task).
      `xargs rm`, awk redirections, `git checkout|restore <paths>`,
      `git rm`, `git mv`, `git apply`. Evidence paths in every session, also
      through a parent directory (`rm -rf lab_record`, `rsync x/
-     lab_record/`); template paths unless `HARNESS_MAINTENANCE=1`, which a
-     session cannot set for itself;
+     lab_record/`); template paths unless `allowed-scope.write` names
+     them;
    - `git reset --hard`, `git clean` (but `-n`), `git checkout .`/`-f`/`-B`,
      `git switch -f`, `git restore .`, `git stash drop|clear`,
      `git branch -D|-f`, `git update-ref`, `filter-branch`; any `git -c`
      key outside a short allow-list (identity, colour, `core.pager=cat`),
      `git config` writes, `git remote add|set-url|rename|remove`, and
      `GIT_SSH_COMMAND`-style variables;
-   - `harness upgrade` and `harness init --force` outside a maintenance
-     session (the CLI refuses them too);
+   - `harness upgrade` and `harness init --force`, always: they replace
+     the harness or delete the record. The CLI itself runs them only for a
+     human at a terminal who types a confirmation, and refuses inside an
+     agent runtime, so this holds under opencode too;
    - the obvious credential reads: `~/.ssh`, `~/.aws`, `~/.config/gh`,
      `~/.git-credentials`, `~/.netrc`, `.env` files, private keys, shell
      history, `/proc/*/environ`, a glob or a recursive read rooted at the

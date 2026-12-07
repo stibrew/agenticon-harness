@@ -17,8 +17,8 @@ matters is in files and in git, never only in the conversation.
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
-  edit these; a fix goes through `harness feedback add`, or a maintenance
-  session (`HARNESS_MAINTENANCE=1`).
+  edit these; a fix goes through `harness feedback add`, unless the human
+  named the path in `allowed-scope.write`.
 - **Instance** (gitignored, created by `harness init`): `solve.json`,
   `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`.
   `harness artifact emit` writes them, with provenance, next to the
@@ -183,7 +183,7 @@ merges, edits, labels or state changes.
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |
 | `harness feedback add` | Feedback about the harness, for the boilerplate. |
-| `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). Human only: needs `HARNESS_MAINTENANCE=1`, as does `harness init --force`. |
+| `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). Human only, like `harness init --force`: it refuses inside an agent session and asks for a typed confirmation at a terminal. |
 | `harness sync [--check]` | Regenerate the adapters from `tools/harness/policy.py`. |
 | `harness init` | Turn a fresh clone into an instance. |
 

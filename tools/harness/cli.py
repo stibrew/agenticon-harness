@@ -8,7 +8,7 @@ from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
 from harness import hooks, issues, maintenance, policy, pr, session
-from harness.config import MAINTENANCE_ENV, ROOT, Solve
+from harness.config import ROOT, Solve
 from verification import runcheck
 
 
@@ -664,16 +664,29 @@ def harness_feedback(argv):
     return 0
 
 
-def _require_maintenance(what):
+# Environment variables an agent runtime sets for the commands it runs.
+AGENT_ENV = ('HARNESS_RUNTIME', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+             'OPENCODE', 'AGENT')
+
+
+def _require_human(what, word):
     """Commands that replace the harness or delete the record are the
-    human's: they run only with HARNESS_MAINTENANCE=1 in the environment,
-    which a session cannot set for itself (the guard denies it)."""
-    if os.environ.get(MAINTENANCE_ENV, '').lower() not in ('1', 'yes',
-                                                           'true'):
+    human's. They refuse inside an agent runtime and without a terminal,
+    and they ask for `word` to be typed. The guard denies them as well;
+    this holds where there is no hook (opencode)."""
+    inside = [name for name in AGENT_ENV if os.environ.get(name)]
+    if inside:
         raise HarnessError(
-            f'{what}, so it runs only in maintenance mode: '
-            f'{MAINTENANCE_ENV}=1 tools/bin/harness ... from your own shell. '
-            'An agent session records the need under "Needs human".')
+            f'{what}, so it is run by the human from their own terminal, '
+            f'not from an agent session ({inside[0]} is set). An agent '
+            'records the need under "Needs human" in lab_record/STATE.md.')
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise HarnessError(
+            f'{what}, so it needs a terminal to confirm at: run it '
+            'yourself, interactively.')
+    answer = input(f'[agenticon] {what}. Type "{word}" to continue: ')
+    if answer.strip() != word:
+        raise HarnessError('not confirmed; nothing was changed')
 
 
 def harness_upgrade(argv):
@@ -684,8 +697,8 @@ def harness_upgrade(argv):
     p.add_argument('--url', default='',
                    help='boilerplate repository, to add the remote once')
     a = p.parse_args(argv)
-    _require_maintenance('harness upgrade replaces the template, the guard '
-                         'included')
+    _require_human('harness upgrade replaces the template, the guard '
+                   'included', 'upgrade')
     result = maintenance.upgrade(ROOT, a.remote, a.branch, a.url)
     if not result['updated']:
         print(f"[agenticon] up to date (version {result['version'] or '?'})")
@@ -703,7 +716,8 @@ def harness_init(argv):
                    help='reset even though runs or sessions are recorded')
     a = p.parse_args(argv)
     if a.force:
-        _require_maintenance('harness init --force deletes the lab record')
+        _require_human('harness init --force deletes the lab record',
+                       'reset')
     maintenance.init(ROOT, a.force)
     print('[agenticon] instance initialised; fill solve.json and start a '
           'session')

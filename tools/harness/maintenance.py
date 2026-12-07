@@ -18,40 +18,37 @@ from harness import config
 from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
 
 FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
-# A blank task definition `harness init` writes when a fresh template clone has
-# no solve.json (the file is gitignored in the template).
+# The task definition `harness init` writes when a fresh template clone has
+# no solve.json (the file is gitignored in the template): only what the human
+# has to fill in. The task fields are what a good issue holds (what, why,
+# how, done when); a task that comes from GitHub issues replaces them with a
+# `github` block. Every other key has a default and is optional; README.md
+# lists them.
 SOLVE_TEMPLATE = {
-    'entry-point': 'manual',
-    'entry-url': '',
     'name': '',
     'goal': '',
     'background': '',
     'description': '',
-    'hints': '',
-    'references': [],
     'definition-of-done': [],
     'allowed-scope': {
         'write': [],
-        'read-only': [],
         'budget': {'sessions': None, 'gpu-hours': None},
     },
-    'output': {'target-repo': ''},
     'icon': {'source-dir': './workspace/repo/icon',
-             'build-dir': './workspace/runtime/build', 'env': 'baseline',
-             'branch': '', 'experiment': '', 'machine': 'gb10',
-             'component': ''},
+             'build-dir': './workspace/runtime/build',
+             'machine': 'gcc', 'experiment': ''},
     'git': {'user-name': '', 'user-email': ''},
-    'tmp': {'path': './workspace/tmp', 'persist': 'no'},
-    'run': {'path': './lab_record/'},
 }
+# Keys no code ever read; `init --force` drops them from an older solve.json.
+RETIRED_FIELDS = ('entry-point', 'entry-url')
 VERSION_FILE = 'VERSION'
 KINDS = ('fix', 'addition', 'removal')
 # solve.json fields that describe the task; paths and defaults are kept.
 # Lab-record entries of the last task that init --force removes besides the
 # registries and directories it recreates.
 ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality')
-TASK_FIELDS = ('entry-url', 'name', 'goal', 'background', 'description',
-               'hints', 'references', 'definition-of-done')
+TASK_FIELDS = ('name', 'goal', 'background', 'description', 'hints',
+               'references', 'definition-of-done')
 
 
 def version(root):
@@ -374,13 +371,19 @@ def blank_solve(path):
     if not path.is_file():
         return
     data = json.loads(path.read_text())
+    retired = [key for key in RETIRED_FIELDS if data.pop(key, None) is not None]
     for key in TASK_FIELDS:
         if isinstance(data.get(key), list):
             data[key] = []
         elif key in data:
             data[key] = ''
     scope = data.setdefault('allowed-scope', {})
-    scope['write'], scope['read-only'] = [], []
+    scope['write'] = []
+    if scope.pop('read-only', None) is not None:  # nothing ever enforced it
+        retired.append('allowed-scope.read-only')
+    if retired:
+        print('[agenticon] solve.json: removed retired keys '
+              + ', '.join(retired))
     scope['budget'] = {k: None for k in scope.get('budget', {})} or {
         'sessions': None, 'gpu-hours': None}
     if isinstance(data.get('github'), dict):
@@ -388,11 +391,10 @@ def blank_solve(path):
         # were the last task's.
         data['github'] = {k: v for k, v in data['github'].items()
                           if k == 'repo'}
-    output = data.setdefault('output', {})
-    if isinstance(output, dict):
-        output.setdefault('target-repo', '')
     for key in ('user-name', 'user-email'):
         data.setdefault('git', {})[key] = ''
-    for key in ('branch', 'experiment'):
-        data.setdefault('icon', {})[key] = ''
+    icon = data.setdefault('icon', {})
+    icon['experiment'] = ''
+    if 'branch' in icon:
+        icon['branch'] = ''
     path.write_text(json.dumps(data, indent=4) + '\n')
