@@ -198,7 +198,8 @@ class PolicyTest(unittest.TestCase):
                 self.skipTest('PyYAML not installed')
             with self.subTest(agent=agent.stem):
                 self.assertEqual(frontmatter['mode'], 'subagent')
-                self.assertIn('model', frontmatter)
+                # The calling session's model, never a pinned one.
+                self.assertNotIn('model', frontmatter)
                 self.assertIn('temperature', frontmatter)
                 self.assertIn('tools', frontmatter)
                 self.assertIn('permission', frontmatter)
@@ -247,7 +248,7 @@ class SkillsAndAgentsTest(unittest.TestCase):
                 self.assertTrue(stub.is_file())
                 self.assertIn(f'agents/{agent.stem}.md', text)
                 self.assertIn('mode: subagent', text)
-                self.assertIn('model:', text)
+                self.assertNotIn('model:', text)
                 self.assertIn('temperature:', text)
                 self.assertIn('tools:', text)
                 self.assertIn('permission:', text)
