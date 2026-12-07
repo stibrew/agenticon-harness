@@ -256,10 +256,9 @@ harness is not affiliated with or endorsed by the ICON partners.
 ## Author
 
 Siddhant Tibrewal (<siddhant.tibrewal@mpimet.mpg.de>), Max Planck Institute
-for Meteorology. Cite the author and this repository when you use or build
-on the harness.
+for Meteorology.
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE), copyright Siddhant Tibrewal, except
-for the third-party content listed above.
+BSD 3-Clause, see [LICENSE](LICENSE), except for the third-party content
+listed above.
