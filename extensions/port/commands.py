@@ -9,6 +9,11 @@ from harness.cli import _parser
 from harness.config import Solve
 
 
+# The Fortran a port of each component starts from (icon portmap init).
+FORTRAN_DIRS = {'atmo': 'src/atm_dyn_iconam', 'ocean': 'src/ocean',
+                'land': 'externals/jsbach'}
+
+
 def icon_quality(argv):
     p = _parser('icon quality', 'Run the software-engineering gate in '
                 'solve.json quality (build with warnings as errors, static '
@@ -62,13 +67,12 @@ def icon_portmap(argv):
             raise HarnessError(f'{path} exists; init writes a new map only')
         dirs = a.fortran_dir
         if not dirs:
-            from harness.components import COMPONENTS
-            entry = COMPONENTS.get(solve.icon_component)
+            entry = FORTRAN_DIRS.get(solve.icon_component)
             if entry is None:
                 raise HarnessError('name the Fortran to port: --fortran-dir '
                                    'DIR, or solve.json icon.component (atmo, '
                                    'ocean, land)')
-            dirs = [entry['source']]
+            dirs = [entry]
         data = portmap.skeleton(src, dirs)
         util.write_json(path, data)
         print(f"[agenticon] {len(data['entries'])} procedures in {path}")

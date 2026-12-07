@@ -31,7 +31,7 @@ matters is in files and in git, never only in the conversation.
 | `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `README.md` explains each field. |
 | `skills/` | Procedures, for Claude Code (`.claude/skills`) and opencode (`.agents/skills`). |
 | `agents/` | Subagents: `verifier`, `plan-review`. |
-| `extensions/` | Optional parts a task turns on in `solve.json` `extensions` (`port`: Fortran-to-C++ port verification). The session start names the enabled ones; read each one's `README.md`. |
+| `extensions/` | Optional parts a task turns on in `solve.json` `extensions`. The session start names the enabled ones; read each one's `README.md`. |
 | `tools/bin/` | The two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
 | `tools/verification/` | The checks behind `icon verify` and `compare`. |
@@ -139,7 +139,7 @@ the reference beyond `verify.max-slowdown-pct` (default 3) in the time loop
 of `icon.component` fails, and so do timing warnings unless
 `--no-strict-timing` says otherwise.
 
-Every `icon verify` and `compare` (and `icon quality` of the `port` extension) lands in the ledger
+Every `icon verify` and `compare` lands in the ledger
 (`lab_record/verify/ledger.jsonl`). Only a **canonical** pass is evidence:
 against a reference, no override (`--rtol`, `--atol`, `--vars`,
 `--no-strict-timing`), from a harness with no uncommitted template change.
@@ -147,8 +147,7 @@ A baseline is set once, from the reference build environment
 (`verify.reference-env`), with tolerances from an ensemble
 (`--tolerance-from`); replacing it is a human action.
 
-A port of ICON code (any component to C++) needs the `port` extension; its
-`port-verification` skill is then mandatory. Use the `verifier` agent for a fresh-context check before calling a
+Use the `verifier` agent for a fresh-context check before calling a
 milestone done.
 
 The definition of done (`lab_record/dod.md`, `harness dod init|sync`) comes

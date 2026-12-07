@@ -123,7 +123,7 @@ class InitTest(unittest.TestCase):
         lab = self.root / 'lab_record'
         registry.append(lab / 'runs.csv', {'run_id': 'r1'})
         for rel in ('dod.md', 'dod-source.json', 'pr/pr.json',
-                    'verify/ledger.jsonl', 'quality/q1.json'):
+                    'verify/ledger.jsonl', 'verify/quality/q1.json'):
             (lab / rel).parent.mkdir(parents=True, exist_ok=True)
             (lab / rel).write_text('old\n')
         for rel in ('workspace/output/report.md', 'workspace/tmp/x/y.txt'):
@@ -135,7 +135,7 @@ class InitTest(unittest.TestCase):
         solve['output'] = {'target-repo': './workspace/repo/r'}
         (self.root / 'solve.json').write_text(json.dumps(solve))
         instance.init(self.root, force=True)
-        for rel in ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality'):
+        for rel in ('dod.md', 'dod-source.json', 'pr', 'verify'):
             self.assertFalse((lab / rel).exists(), rel)
         for rel in ('workspace/output', 'workspace/tmp'):
             self.assertEqual([p.name for p in (self.root / rel).iterdir()],

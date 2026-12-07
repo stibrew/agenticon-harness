@@ -81,20 +81,20 @@ SYSTEM_TMP = ('/tmp', '/var/tmp')
 
 
 # Evidence: written only by the CLIs (icon run, icon build, icon verify,
-# icon quality), never by an agent's file tools or shell redirections, in any
+# an extension's checks), never by an agent's file tools or shell redirections, in any
 # session. Verification reads these files; if the agent
 # could edit summary.json, a baseline or a ledger record, every check behind
 # them would be advisory. The CLIs write them from Python, which the hooks do
 # not see. Relative to the repo root; a trailing '/' marks a directory.
 EVIDENCE_PATHS = (LAB_RECORD_DIR + '/runs/', LAB_RECORD_DIR + '/builds/',
-                  LAB_RECORD_DIR + '/verify/', LAB_RECORD_DIR + '/quality/',
+                  LAB_RECORD_DIR + '/verify/',
                   BASELINE_DIR + '/', LAB_RECORD_DIR + '/runs.csv',
                   LAB_RECORD_DIR + '/builds.csv',
                   LAB_RECORD_DIR + '/dod-source.json',
                   LAB_RECORD_DIR + '/pr/')
 DENIED_EVIDENCE = (
     '[agenticon] Denied: {path} is verification evidence (run records, '
-    'build records, the verify ledger, quality records, baselines). Only the '
+    'build records, the verify ledger, baselines). Only the '
     'CLIs write it: icon run/build register runs, icon verify records checks, '
     'icon verify --set-baseline sets a baseline once. Replacing a baseline or '
     'correcting a record is a human action; file it under ## Needs human in '

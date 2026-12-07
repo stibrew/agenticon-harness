@@ -44,7 +44,7 @@ RETIRED_FIELDS = ('entry-point', 'entry-url')
 # solve.json fields that describe the task; paths and defaults are kept.
 # Lab-record entries of the last task that init --force removes besides the
 # registries and directories it recreates.
-ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality')
+ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify')
 TASK_FIELDS = ('name', 'goal', 'background', 'description', 'hints',
                'references', 'definition-of-done')
 

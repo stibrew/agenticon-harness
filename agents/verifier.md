@@ -35,9 +35,7 @@ Procedure:
    `verify.reference-env` and `tolerance_source` `ensemble` (or `default`),
    not `manual` without `verify.manual-tolerance-ok`; the verify result has
    `namelists vs ...`, `reference intact`, `physics` and `output vs ...`
-   checks, all ok (a WARN on any of them is a gap). For a port claim with
-   the `port` extension enabled, add the checks its `port-verification`
-   skill lists under "Verifier checks". Spot-check one comparison yourself: `tools/bin/icon compare <ref file>
+   checks, all ok (a WARN on any of them is a gap). Spot-check one comparison yourself: `tools/bin/icon compare <ref file>
    <run file>` on one output pair, and confirm the numbers agree with what
    verify reported.
 

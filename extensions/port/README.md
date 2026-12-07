@@ -21,5 +21,5 @@ It adds:
 | `quality` | The `icon quality` gate: `commands` (name, cmd), `coverage` (cmd, `min-line-pct`, `regex`), `portmap` (path), `executable` (for the link check), `cwd`, `timeout-s`, `required` (default all three parts). See `quality.py`. |
 | `port.excluded-approved` | Fortran procedures (`module::procedure`) the human has approved leaving out of the port. Any other `excluded` port-map entry fails. |
 
-`port.replaces-fortran` (build flags a C++ sub-build may differ in) is read
-by `icon verify` in the core harness, with or without this extension.
+`verify.replaces-fortran` (build flags a C++ sub-build may differ in) is a
+core `icon verify` key and works with or without this extension.
