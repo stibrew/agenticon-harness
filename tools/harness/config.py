@@ -190,8 +190,8 @@ class Solve:
     def replaces_fortran(self):
         """Build-record flag keys of a sub-build that replaces part of
         ICON's Fortran, e.g. "C++ externals/ocean_cpp" (solve.json
-        port.replaces-fortran)."""
-        return tuple(self.get('port', 'replaces-fortran', default=[]) or [])
+        verify.replaces-fortran)."""
+        return tuple(self.get('verify', 'replaces-fortran', default=[]) or [])
 
     @property
     def tmp_dir(self):

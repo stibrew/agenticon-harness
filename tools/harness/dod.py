@@ -27,7 +27,8 @@ UNCHECKED = '[ ]'
 # A definition-of-done item is prose (a string) or structured:
 #   {"item": "<text>", "evidence": <requirement> | [<requirement>, ...]}
 # A requirement names what a cited ledger record must be about:
-#   kind     run | compare | quality (the ledger record's kind)
+#   kind     the ledger record's kind: run, compare, or one an extension
+#            records
 #   exp      run: the experiment id the run verified
 #   against  run: "baseline" or "ref" (what it was compared with)
 #   env      run: the build environment of the run
@@ -37,7 +38,6 @@ UNCHECKED = '[ ]'
 # requirement, and every id it cites must match one of them: an unrelated
 # canonical pass (a bit-identical savepoint compare) is not evidence for a
 # run-level claim.
-KINDS = ('run', 'compare', 'quality')
 REQUIREMENT_KEYS = {'kind', 'exp', 'against', 'env', 'subject', 'min'}
 RUN_ONLY = {'exp', 'against', 'env'}
 
@@ -54,9 +54,11 @@ def _requirements(item):
     reqs = evidence if isinstance(evidence, list) else [evidence]
     for req in reqs:
         where = f'definition-of-done item {text!r}'
-        if not isinstance(req, dict) or req.get('kind') not in KINDS:
+        if not isinstance(req, dict) or not isinstance(req.get('kind'), str) \
+                or not req['kind'].strip():
             raise HarnessError(f'{where}: evidence {req!r} needs "kind" '
-                               f'({"|".join(KINDS)})')
+                               '(run, compare, or a kind an extension '
+                               'records)')
         unknown = set(req) - REQUIREMENT_KEYS
         if unknown:
             raise HarnessError(f'{where}: unknown evidence key(s) '

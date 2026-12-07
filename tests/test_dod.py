@@ -267,7 +267,7 @@ class StructuredDodTest(unittest.TestCase):
     def test_malformed_item_is_an_error(self):
         import json
         for bad in ({'evidence': {'kind': 'run'}},
-                    {'item': 'x', 'evidence': {'kind': 'nonsense'}},
+                    {'item': 'x', 'evidence': {'kind': ''}},
                     {'item': 'x', 'evidence': {'kind': 'run', 'colour': 1}}):
             with self.subTest(bad=bad):
                 (self.root / 'solve.json').write_text(json.dumps(

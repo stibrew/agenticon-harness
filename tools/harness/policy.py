@@ -37,7 +37,6 @@ READONLY_ALLOWED_COMMANDS = (
     'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
     'tools/bin/icon status *', 'tools/bin/icon verify *',
     './tools/bin/icon status *', './tools/bin/icon verify *',
-    'tools/bin/icon portmap check *', './tools/bin/icon portmap check *',
     'tools/bin/icon compare *', './tools/bin/icon compare *',
     'tools/bin/harness session status',
     './tools/bin/harness session status')

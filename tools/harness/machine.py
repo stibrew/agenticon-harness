@@ -101,7 +101,7 @@ def flag_differences(a, b, replaces=()):
     """Optimisation levels that differ between two flag records.
 
     `replaces` names build-record keys of a sub-build that replaces part of
-    ICON's Fortran (solve.json port.replaces-fortran): a record without such
+    ICON's Fortran (solve.json verify.replaces-fortran): a record without such
     a key built that part in Fortran, so its Fortran flags stand in.
     """
     out = []

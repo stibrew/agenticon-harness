@@ -11,21 +11,19 @@ Keys:
               of its own (JSBACH runs inside the atmosphere process)
   loop        the time-loop timer; None means the report's total
   physics     verification.physics preset, or None
-  source      default Fortran directory of a port (icon portmap init)
 
 The land entries for marker, loop and physics are unset until a land run's
-log shows which timers JSBACH prints; a land port names --fortran-dir.
+log shows which timers JSBACH prints.
 """
 import re
 
 COMPONENTS = {
     'atmo': {'suffix': 'atm', 'marker': 'integrate_nh',
-             'loop': 'integrate_nh', 'physics': 'atmosphere',
-             'source': 'src/atm_dyn_iconam'},
+             'loop': 'integrate_nh', 'physics': 'atmosphere'},
     'ocean': {'suffix': 'oce', 'marker': 'solve_ab', 'loop': None,
-              'physics': 'ocean', 'source': 'src/ocean'},
+              'physics': 'ocean'},
     'land': {'suffix': 'lnd', 'marker': None, 'loop': None,
-             'physics': None, 'source': 'externals/jsbach'},
+             'physics': None},
 }
 
 

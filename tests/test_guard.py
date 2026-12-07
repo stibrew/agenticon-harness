@@ -66,7 +66,7 @@ class WriteScopeTest(unittest.TestCase):
         for path in ('lab_record/runs/r1/summary.json',
                      'lab_record/builds/b1/job.json',
                      'lab_record/verify/r1/v1.json',
-                     'lab_record/quality/q1.json',
+                     'lab_record/verify/quality/q1.json',
                      'tests/baseline/exp.json', 'lab_record/runs.csv',
                      'lab_record/builds.csv'):
             with self.subTest(path=path):

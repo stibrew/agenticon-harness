@@ -2,8 +2,8 @@
 
 Without a record, a failing check can be rerun with a looser tolerance, a
 smaller variable list or a relaxed timing rule until it passes, and only the
-pass reaches log.md. The ledger makes that visible: `icon verify` and
-`icon quality` append one record per invocation, whatever the outcome, to
+pass reaches log.md. The ledger makes that visible: `icon verify`,
+`icon compare` and an extension's checks append one record per invocation, whatever the outcome, to
 lab_record/verify/ledger.jsonl (evidence: only the CLIs write it, see
 harness.guard.EVIDENCE_PATHS).
 

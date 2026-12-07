@@ -56,7 +56,7 @@ def _lab_note(payload, root):
     except (ValueError, OSError):
         return False
     return rel.endswith('.md') and not rel.startswith(
-        ('runs/', 'builds/', 'verify/', 'quality/'))
+        ('runs/', 'builds/', 'verify/'))
 
 
 def _fail_closed(payload, root, error):

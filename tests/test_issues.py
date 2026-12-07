@@ -176,7 +176,7 @@ class IssueTaskTest(unittest.TestCase):
                       dod.parse(self.root))
 
     def test_bad_evidence_block_names_the_issue(self):
-        bad = 'x\n```dod-evidence\n{"kind": "nonsense"}\n```\n'
+        bad = 'x\n```dod-evidence\n{"kind": 3}\n```\n'
         self.fake.found[12] = issue(12, 'Solver', bad)
         with self.assertRaisesRegex(HarnessError, '#12'):
             issues.sync(self.root, transport=self.fake)

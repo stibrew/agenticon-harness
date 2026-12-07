@@ -63,7 +63,7 @@ def run(solve, record=True):
     timeout_s = cfg.get('timeout-s', DEFAULT_TIMEOUT_S)
     required = cfg.get('required', list(DEFAULT_REQUIRED))
     stamp = util.stamp()
-    out_dir = solve.run_root / 'quality' / stamp
+    out_dir = solve.run_root / 'verify' / 'quality' / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
     log = out_dir / 'quality.log'
     checks = []

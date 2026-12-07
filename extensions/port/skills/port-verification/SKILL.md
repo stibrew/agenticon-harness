@@ -141,7 +141,8 @@ necessary, stop and put it under `## Needs human` with the reason.
 
 ## Verifier checks
 
-The `verifier` agent, checking a port claim, adds to its own procedure:
+When you ask the `verifier` agent to check a port claim, name these checks
+in its brief, on top of its own procedure:
 - `tools/bin/icon portmap check <map> --executable <candidate bin>` passes,
   and the excluded entries are exactly solve.json `port.excluded-approved`;
 - the latest `icon quality` ledger record passed;

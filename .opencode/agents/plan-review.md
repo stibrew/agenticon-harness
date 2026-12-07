@@ -61,10 +61,6 @@ permission:
     "./tools/bin/icon status *": allow
     "./tools/bin/icon verify": allow
     "./tools/bin/icon verify *": allow
-    "tools/bin/icon portmap check": allow
-    "tools/bin/icon portmap check *": allow
-    "./tools/bin/icon portmap check": allow
-    "./tools/bin/icon portmap check *": allow
     "tools/bin/icon compare": allow
     "tools/bin/icon compare *": allow
     "./tools/bin/icon compare": allow
