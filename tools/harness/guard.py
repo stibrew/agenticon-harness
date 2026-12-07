@@ -1447,7 +1447,7 @@ def _check_target(kind, text, ctx, glob=False):
             command='this command', why='a variable or a substitution'))
     if glob or re.search(r'[*?\[]', text):
         # A glob writes somewhere under its literal prefix.
-        prefix = re.split(r'[*?\[]', text, 1)[0]
+        prefix = re.split(r'[*?\[]', text, maxsplit=1)[0]
         text = prefix.rsplit('/', 1)[0] if '/' in prefix else '.'
         text = text or '/'
         kind = 'tree'
@@ -1485,7 +1485,7 @@ def _check_read(name, text, glob, recursive, ctx):
         path = _to_path(text, ctx)
         if path is not None and _glob_hits_secret(str(path)):
             raise _Deny(DENIED_SECRET)
-        prefix = re.split(r'[*?\[]', text, 1)[0]
+        prefix = re.split(r'[*?\[]', text, maxsplit=1)[0]
         text = prefix.rsplit('/', 1)[0] if '/' in prefix else '.'
         text = text or '/'
         path = _to_path(text, ctx)
