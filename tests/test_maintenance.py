@@ -123,9 +123,9 @@ class InitTest(unittest.TestCase):
         (self.root / 'solve.json').unlink()
         maintenance.init(self.root, force=True)
         data = json.loads((self.root / 'solve.json').read_text())
-        self.assertEqual(sorted(data), ['allowed-scope', 'definition-of-done',
-                                        'description', 'git', 'goal', 'icon',
-                                        'name'])
+        self.assertEqual(sorted(data), ['allowed-scope', 'background',
+                                        'definition-of-done', 'description',
+                                        'git', 'goal', 'icon', 'name'])
         solve = maintenance.Solve.load(self.root)
         self.assertEqual(solve.icon_env, 'baseline')
         self.assertEqual(solve.run_root, self.root / 'lab_record')

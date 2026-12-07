@@ -1,7 +1,8 @@
 {
     "name": "nproma-sweep",
     "goal": "Find the fastest nproma for cpl_r2b4 on gb10 with output identical to the baseline",
-    "description": "Example task for the harness demo GIF (docs/demo/harness-demo.tape). Sweep nproma for the atmosphere on the GPU, verify each run against the baseline, record the fastest.",
+    "background": "Example task for the harness demo GIF (docs/demo/harness-demo.tape).",
+    "description": "Sweep nproma for the atmosphere on the GPU, verify each run against the baseline, record the fastest.",
     "definition-of-done": [
         "Baseline run verified and set",
         "Every nproma run verified against the baseline",
