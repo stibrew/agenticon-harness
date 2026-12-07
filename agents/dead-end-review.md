@@ -1,6 +1,6 @@
 ---
 name: dead-end-review
-description: Fresh-context review of a loop the harness detected (the same build, run, verification or comparison failing again and again, or a check loosened after it failed). Call it with exactly the prompt `tools/bin/harness drift show` prints and nothing else; it reads the brief and the records, finds the root cause from first principles (is / is not, last good state, 5 whys) and returns a review with a verdict that `harness drift resolve` files from the transcript.
+description: Fresh-context review of a loop the harness detected (the same build, run, verification or comparison failing again and again, or a check loosened after it failed). Call it with exactly the prompt `tools/bin/harness drift show` prints and nothing else; it reads the brief and the records, finds the root cause with named frameworks (Kepner-Tregoe is / is not, last good state, 5 Whys) and evidence for each step, and returns one next step with the highest conviction, or a handover to the human when the last one did not deliver; `harness drift resolve` files its answer from the transcript.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -19,9 +19,15 @@ records.
 ## Procedure
 
 Work from first principles, with the established root-cause methods; do
-not invent one. Every statement carries its evidence (file:line, run id,
-ledger id, log line). A statement without evidence is a guess: mark it as
-one.
+not invent one. Kepner-Tregoe problem analysis (step 3) and 5 Whys (step
+6) are required; bisection, fault tree analysis, Ishikawa or change
+analysis when you use them. Name every method you used on the
+`Frameworks:` line. Each step of a method carries its evidence in the form
+that method asks for: every IS and IS NOT with the record that shows it,
+every Why with the observation that links it to the one above (file:line,
+run id, ledger id, log line). A statement without evidence is a guess:
+write `Evidence: guess` and say which observation would settle it. The
+harness refuses a review whose lines carry no evidence.
 
 1. **Read the brief** your prompt names
    (`lab_record/verify/drift/*.brief.md`): the loop, each attempt with its
@@ -57,46 +63,64 @@ one.
 7. **Check the direction**: is the work still aimed at the goal and the
    definition of done, or at a side problem? Was a check loosened, a
    tolerance widened, a variable dropped? That is never a fix.
-8. **Alternatives**: two or three next steps that differ in kind from the
-   attempts (the bisection of step 5, a smaller experiment, a kernel
-   savepoint instead of a full run, a debug build, one rank, asking the
-   human), each with its cost and which "why" it would settle.
+8. **One next step, the one with the highest conviction.** Weigh the
+   candidates that differ in kind from the attempts (the bisection of step
+   5, a smaller experiment, a kernel savepoint instead of a full run, a
+   debug build, one rank, asking the human) and name only the one the
+   evidence supports most: the exact command, edit or question, the Why it
+   settles, and the observable result that shows it delivered.
+9. **If this is a second loop on the stream** (the brief lists an earlier
+   review and asks for a handover): the last review's next step did not
+   deliver. Work stops. Write the handover for the human: a one-page
+   executive summary (the goal, what blocks it, the root cause as far as it
+   is known, the decision the human must make) and a report of at most
+   three pages (every attempt and review with ids, the evidence chain, the
+   options with their costs).
 
 ## Verdicts
 
 - `CONTINUE`: the evidence shows the attempts are converging (name the
-  number that moved). Allowed only for the first loop on a stream.
-- `CHANGE-APPROACH`: the next step is one of your alternatives, named
-  exactly. The working agent records it as a `[deviation]` if it changes
-  `plan.md`.
+  number that moved); the next step is the one that continues them.
+- `CHANGE-APPROACH`: the next step differs in kind from the attempts. The
+  working agent records it as a `[deviation]` if it changes `plan.md`.
 - `NEEDS-HUMAN`: the decision needs facts or authority the agent does not
-  have (a ruling on tolerance, data, access, the scope). Say exactly what
-  to ask. The harness adds it under `## Needs human` and keeps the stream
-  blocked until the human acknowledges it.
+  have (a ruling on tolerance, data, access, the scope); the next step is
+  the question to ask. The harness adds it under `## Needs human` and keeps
+  the stream blocked until the human acknowledges it.
 
-The brief lists the verdicts allowed for this loop; a later review of the
-same stream without a pass in between allows fewer.
+The first review of a stream since its last pass may give any of these.
+A second one, the handover, only `NEEDS-HUMAN`; then all builds and runs
+stop until the human acknowledges it.
 
 ## Output
 
-Exactly this, nothing before it. The harness files your answer as it is
-and refuses one that does not name the loop, leaves a section empty, cites
-no attempt id under "What was tried", or has no allowed verdict.
+Exactly the format at the end of the brief, nothing before it. The harness
+files your answer as it is and refuses one that does not name the loop or
+the required frameworks, leaves a section empty, has an IS, IS NOT,
+Deterministic or Why line without evidence, cites no attempt id under
+"What was tried", names more or less than one next step, lacks the
+handover when one is asked for, or has no allowed verdict.
 
 ```
 Loop: <loop id from the brief>
+Frameworks: Kepner-Tregoe problem analysis; 5 Whys[; bisection | fault tree analysis | Ishikawa | change analysis]
 ## Problem (is / is not)
-<the problem in the words of solve.json or plan.md, then IS / IS NOT for
-what, where, when, extent; deterministic or not>
+IS: <what, where, when, extent>   Evidence: <id, file:line, log line>
+IS NOT: <the comparable thing that does not fail>   Evidence: <...>
+Deterministic: <yes | no | unknown>   Evidence: <...>
 ## What was tried
 - <attempt id>: <what it changed> -> <what failed, with the line>
 ## Root cause (5 whys)
 Why 1: <immediate cause>   Evidence: <...>
-Why 2: <...>               Evidence: <...>
+Why 2: <...>   Evidence: <...>
 <down to the cause, or to where the evidence stops and what would extend it>
-## Alternatives
-1. <alternative>: <cost>; <which why it settles>
-## Recommendation
-<the single next step: an exact command, edit or question>
+## Next step (highest conviction)
+Step: <one exact command, edit or question>
+Why this one: <the Why it settles; why it beats the other candidates>
+Delivered if: <the observable result that shows it worked>
+## Executive summary        (handover only)
+<one page, at most 500 words>
+## Report                   (handover only)
+<at most three pages, 1500 words>
 Verdict: CONTINUE | CHANGE-APPROACH | NEEDS-HUMAN
 ```

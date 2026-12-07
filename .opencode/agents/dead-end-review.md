@@ -1,5 +1,5 @@
 ---
-description: "Fresh-context review of a loop the harness detected (the same build, run, verification or comparison failing again and again, or a check loosened after it failed). Call it with exactly the prompt `tools/bin/harness drift show` prints and nothing else; it reads the brief and the records, finds the root cause from first principles (is / is not, last good state, 5 whys) and returns a review with a verdict that `harness drift resolve` files from the transcript."
+description: "Fresh-context review of a loop the harness detected (the same build, run, verification or comparison failing again and again, or a check loosened after it failed). Call it with exactly the prompt `tools/bin/harness drift show` prints and nothing else; it reads the brief and the records, finds the root cause with named frameworks (Kepner-Tregoe is / is not, last good state, 5 Whys) and evidence for each step, and returns one next step with the highest conviction, or a handover to the human when the last one did not deliver; `harness drift resolve` files its answer from the transcript."
 mode: subagent
 steps: 50
 temperature: 0.1

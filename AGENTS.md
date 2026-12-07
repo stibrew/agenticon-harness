@@ -117,11 +117,16 @@ Work:
   a separate process (`icon verify` does so itself when it can); under
   Claude Code, `harness drift show LOOP` prints the one prompt to give the
   `dead-end-review` subagent, and `harness drift resolve LOOP` files its
-  answer from the transcript. A review you wrote yourself is refused. The
-  harness writes the `[dead-end]` entry; read the review and follow its
-  Recommendation. A second review since the stream's last pass may not say
-  CONTINUE; from the third, and after any NEEDS-HUMAN verdict, the stream
-  stays blocked until the human acknowledges it in `solve.json`.
+  answer from the transcript. A review you wrote yourself is refused, and
+  so is one that does not name its root-cause frameworks (Kepner-Tregoe
+  and 5 Whys at least) or carry evidence on every step of them. The review
+  names one next step, the one with the highest conviction; the harness
+  writes it into the `[dead-end]` entry, and you take that step. If the
+  stream loops again before it passes, the step did not deliver: the
+  second review must be a handover (a one-page executive summary and a
+  report of at most three pages), every build and run stops, and you end
+  the session. A NEEDS-HUMAN verdict holds until the human acknowledges the
+  loop in `solve.json`.
 - The same executable giving different results on the same experiment is
   not a loop to iterate on. Look at two things first: machine noise (other
   load during the run: `timing comparable` in `icon verify`, the load

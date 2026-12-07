@@ -9,12 +9,25 @@ from harness.config import Solve
 from tests import support
 
 
-def review(loop, verdict='CHANGE-APPROACH', tried='- V-1: nproma -> ta off'):
-    return (f'Loop: {loop}\n## Problem (is / is not)\nIS ta; IS NOT ua.\n'
-            f'## What was tried\n{tried}\n## Root cause (5 whys)\nWhy 1: '
-            'same check each time\n## Alternatives\n1. savepoint\n'
-            '## Recommendation\ntools/bin/icon compare A B\n'
-            f'Verdict: {verdict}\n')
+def review(loop, verdict='CHANGE-APPROACH', tried='- V-1: nproma -> ta off',
+           handover=False, frameworks='Kepner-Tregoe problem analysis; 5 Whys',
+           why1='Evidence: V-1 failures'):
+    text = (f'Loop: {loop}\nFrameworks: {frameworks}\n'
+            '## Problem (is / is not)\n'
+            'IS: ta off at step 12   Evidence: V-1 outputs match: ta off\n'
+            'IS NOT: ua, va   Evidence: lab_record/runs/r1/summary.json\n'
+            'Deterministic: yes   Evidence: r1 and r2 identical\n'
+            f'## What was tried\n{tried}\n## Root cause (5 whys)\n'
+            f'Why 1: same check each time   {why1}\n'
+            'Why 2: halo not exchanged   Evidence: mo_x.f90:812\n'
+            '## Next step (highest conviction)\n'
+            'Step: tools/bin/icon compare A B\n'
+            'Why this one: settles Why 2\n'
+            'Delivered if: ta matches at the savepoint\n')
+    if handover:
+        text += ('## Executive summary\nThe port is blocked on ta.\n'
+                 '## Report\nV-1 to V-6 failed the same check.\n')
+    return text + f'Verdict: {verdict}\n'
 
 
 class DriftCase(unittest.TestCase):
@@ -61,11 +74,12 @@ class DriftCase(unittest.TestCase):
         self.assertEqual(len(loops), 1, loops)
         return loops[0]
 
-    def file(self, verdict='CHANGE-APPROACH'):
+    def file(self, verdict='CHANGE-APPROACH', handover=False):
         """Files a review the way the review command does."""
         loop = self.loop()
         return drift.resolve(self.solve(), loop['id'], review(
-            loop['id'], verdict, f"- {loop['attempts'][0]['id']}: x"), 'test')
+            loop['id'], verdict, f"- {loop['attempts'][0]['id']}: x",
+            handover), 'test')
 
     def transcript(self, prompt, answer):
         path = self.root / 'transcript.jsonl'
@@ -238,7 +252,24 @@ class ReviewTest(DriftCase):
                 (empty, 'empty section'),
                 (review(loop['id'], tried='- changed things'), 'cites none'),
                 ('Looks fine.\nVerdict: CONTINUE\n', 'missing heading'),
-                (review('verify:other@V-9'), 'does not name the loop')):
+                (review('verify:other@V-9'), 'does not name the loop'),
+                (review(loop['id'], frameworks='gut feeling'),
+                 'does not cite Kepner-Tregoe'),
+                (review(loop['id'], frameworks='Kepner-Tregoe; 5 Whys; vibes'),
+                 'does not know (vibes)'),
+                (review(loop['id'], why1=''), 'carries no evidence'),
+                (review(loop['id'], why1='Evidence: <...>'),
+                 'carries no evidence'),
+                (review(loop['id']).replace('IS NOT: ua, va   Evidence: '
+                                            'lab_record/runs/r1/summary.json',
+                                            'IS NOT: ua, va'),
+                 'carries no evidence'),
+                (review(loop['id']).replace('Step: tools', 'Step: one\n'
+                                            'Step: tools'),
+                 'exactly one filled "Step:"'),
+                (review(loop['id']).replace('Delivered if: ta matches at the '
+                                            'savepoint', ''),
+                 '"Delivered if:"')):
             with self.assertRaises(HarnessError) as e:
                 drift.resolve(self.solve(), loop['id'], text, 'test')
             self.assertIn(problem, str(e.exception))
@@ -278,19 +309,36 @@ class ReviewTest(DriftCase):
 
 class EscalationTest(DriftCase):
 
-    def test_repeat_loops_escalate(self):
+    def test_a_step_that_did_not_deliver_is_a_handover(self):
         self.fail(3)
         self.file('CONTINUE')
         self.fail(3)
-        self.assertEqual(self.loop()['level'], 2)
+        loop = self.loop()
+        self.assertEqual(loop['level'], 2)
+        brief = drift.brief(self.solve(), loop)
+        self.assertIn('## Handover asked', brief)
+        self.assertIn('## Executive summary', brief)
+        for verdict in ('CONTINUE', 'CHANGE-APPROACH'):
+            with self.assertRaises(HarnessError) as e:
+                self.file(verdict, handover=True)
+            self.assertIn('not allowed', str(e.exception))
         with self.assertRaises(HarnessError) as e:
-            self.file('CONTINUE')
-        self.assertIn('not allowed', str(e.exception))
-        self.file()
-        self.fail(3)
-        self.assertEqual(self.loop()['level'], 3)
-        with self.assertRaises(HarnessError):
-            self.file()
+            self.file('NEEDS-HUMAN')
+        self.assertIn('handover: missing', str(e.exception))
+        long = review(loop['id'], 'NEEDS-HUMAN', f"- {loop['attempts'][0]['id']}",
+                      True).replace('The port is blocked on ta.',
+                                    'word ' * (drift.SUMMARY_MAX_WORDS + 1))
+        with self.assertRaises(HarnessError) as e:
+            drift.resolve(self.solve(), loop['id'], long, 'test')
+        self.assertIn('at most 500', str(e.exception))
+        self.file('NEEDS-HUMAN', handover=True)
+        # A handover stops everything, not only this experiment.
+        for action, exp in (('run', 'omip_gb10'), ('build', None)):
+            with self.assertRaises(HarnessError) as e:
+                drift.guard(self.solve(), action, exp)
+            self.assertIn('Stop work and end the session', str(e.exception))
+        state = (self.root / 'lab_record' / 'STATE.md').read_text()
+        self.assertIn('did not deliver', state)
 
     def test_the_level_resets_after_a_pass(self):
         for _ in range(3):
