@@ -417,11 +417,10 @@ def build_stamp(env_dir, kind):
 
 # --- experiment ------------------------------------------------------------
 
-def resolve_config(solve, config=None, layout='processes'):
+def resolve_config(solve, config=None):
     """A config name or path -> the mkexp config file.
 
-    Names are looked up in tools/build_and_run_icon/experiments, under
-    legacy/ first for an ICON older than cfff867f1d. A trailing
+    Names are looked up in tools/build_and_run_icon/experiments. A trailing
     _<machine> is dropped, so the experiment id names its config too.
     """
     name = config or solve.icon_experiment
@@ -432,11 +431,9 @@ def resolve_config(solve, config=None, layout='processes'):
     if path.is_file():
         return path.resolve()
     name = name.removesuffix('.config').removesuffix(f'_{solve.icon_machine}')
-    dirs = [EXPERIMENTS_DIR / 'legacy'] if layout == 'hybrid' else []
-    for directory in dirs + [EXPERIMENTS_DIR]:
-        candidate = directory / f'{name}.config'
-        if candidate.is_file():
-            return candidate.resolve()
+    candidate = EXPERIMENTS_DIR / f'{name}.config'
+    if candidate.is_file():
+        return candidate.resolve()
     raise HarnessError(f'experiment config {name!r} not found in '
                        f'{EXPERIMENTS_DIR}')
 
@@ -460,15 +457,12 @@ def generate_experiment(solve, config=None, overrides=(), build='',
     if not setup.is_file():
         raise HarnessError(f'{setup} missing; that build was never configured')
     setup_src = Path(mkexp.setup_value(setup, 'abs_top_srcdir') or src)
-    layout = mkexp.run_layout(setup_src)
+    if mkexp.run_layout(setup_src) == 'hybrid':
+        raise HarnessError(f'{setup_src} uses the run template before '
+                           'cfff867f1d (icon-2026.10), which the harness '
+                           'no longer supports; use a newer ICON checkout')
     machine_env = solve.machine_dir
-    if layout == 'hybrid':
-        if not profile.get('legacy'):
-            raise HarnessError(f'{setup_src} uses the run layout before '
-                               f'cfff867f1d (icon-2026.10); machine '
-                               f'{solve.icon_machine} supports only the newer')
-        machine_env = machine_env / 'legacy'
-    cfg_path = resolve_config(solve, config, layout)
+    cfg_path = resolve_config(solve, config)
     mkexp_bin = setup_src / 'utils' / 'mkexp' / 'mkexp'
     if not os.access(mkexp_bin, os.X_OK):
         raise HarnessError(f'{mkexp_bin} missing: the ICON tree needs '
@@ -507,7 +501,7 @@ def generate_experiment(solve, config=None, overrides=(), build='',
     scripts = _find_scripts(exp, roots)
     values = {**mkexp.top_level_values(cfg), **ov,
               'scripts_dir': str(scripts) if scripts else '',
-              'config': str(cfg), 'build_kind': build, 'layout': layout,
+              'config': str(cfg), 'build_kind': build,
               'generated': util.utc_now()}
     util.write_json(overlay / f'{exp}.values.json', values)
     if scripts is None:

@@ -5,7 +5,7 @@ window: the task is a file (`solve.json`), the memory is a lab record in
 git, every build and run is registered with its provenance and measured,
 and the rules that keep an autonomous agent safe are enforced by the
 runtime, not only written down. Any ICON configuration (atmosphere, ocean,
-land, coupled) from icon-2026.04 on, on one machine without a scheduler:
+land, coupled) from icon-2026.10 on, on one machine without a scheduler:
 a GB10 (DGX Spark) with NVHPC, GPU atmosphere and CPU ocean, or an Ubuntu
 24.04 container with GCC and OpenMPI, CPU only
 (`tools/build_and_run_icon/machines/`). Claude Code and opencode both run
