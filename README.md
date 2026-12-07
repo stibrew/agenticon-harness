@@ -74,7 +74,7 @@ want it kept.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade`, which you run yourself with `HARNESS_MAINTENANCE=1` |
 | **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 

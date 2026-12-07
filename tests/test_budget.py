@@ -1,8 +1,9 @@
 """allowed-scope.budget is enforced: sessions and GPU hours."""
+import datetime
 import json
 import unittest
 
-from harness import HarnessError, budget, util
+from harness import HarnessError, budget, session, util
 from harness.config import Solve
 from tests import support
 
@@ -60,9 +61,39 @@ class BudgetTest(unittest.TestCase):
             budget.check(solve, gpu=False, what='a build')
 
     def test_bad_cap_is_an_error(self):
-        solve = self.solve({'sessions': 'many'})
+        for cap in ('many', -1):
+            with self.subTest(cap=cap):
+                solve = self.solve({'sessions': cap})
+                with self.assertRaises(HarnessError):
+                    budget.status(solve)
+
+    def test_a_running_gpu_run_counts_its_elapsed_time(self):
+        solve = self.solve({'gpu-hours': 1})
+        run_dir = self.root / 'lab_record' / 'runs' / 'r1'
+        run_dir.mkdir(parents=True)
+        util.write_json(run_dir / 'job.json', {'build_kind': 'gpu'})
+        started = datetime.datetime.now(
+            datetime.timezone.utc) - datetime.timedelta(hours=2)
+        util.write_json(run_dir / 'status.json', {
+            'state': 'running',
+            'updated': started.strftime('%Y-%m-%dT%H:%M:%SZ')})
+        self.assertAlmostEqual(budget.gpu_hours_used(solve), 2.0, places=2)
         with self.assertRaises(HarnessError):
-            budget.status(solve)
+            budget.check(solve, gpu=True)
+
+    def test_started_sessions_count_without_an_end(self):
+        # opencode has no SessionEnd hook: a session that started and never
+        # ran `harness session end` still uses up one of the cap.
+        solve = self.solve({'sessions': 2})
+        session.start(self.root, 'a')
+        budget.check(solve, gpu=False)
+        session.start(self.root, 'b')
+        budget.check(solve, gpu=False)
+        session.start(self.root, 'b')  # a resume is the same session
+        budget.check(solve, gpu=False)
+        session.start(self.root, 'c')
+        with self.assertRaises(HarnessError):
+            budget.check(solve, gpu=False)
 
 
 if __name__ == '__main__':

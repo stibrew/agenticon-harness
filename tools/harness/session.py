@@ -72,6 +72,8 @@ def start(root, session_id='', transcript=''):
             'started_ts': now, 'heartbeat': util.utc_now(),
             'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
+    from harness import budget  # lazy: budget reads the registries
+    budget.record_start(root, session_id)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
     return context(root, data)
@@ -130,12 +132,7 @@ def context(root, session=None):
         lines.append(f'[agenticon] {ledger.summary(solve)}')
         from harness import budget
         lines.append(f'[agenticon] {budget.summary(solve)}')
-    denied = guard.denials(root)
-    if denied:
-        lines.append(f'[agenticon] the command guard has denied '
-                     f'{len(denied)} call(s) in this instance '
-                     '(.harness/guard-denials.jsonl); the last: '
-                     f"{denied[-1].get('reason', '')}")
+    lines.extend(_denial_lines(root, session.get('id')))
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')
@@ -151,6 +148,20 @@ def context(root, session=None):
                  '"...", tools/bin/harness commit -m "..." lab_record '
                  'session_stats.csv (AGENTS.md, Session protocol).')
     return '\n'.join(lines)
+
+
+def _denial_lines(root, session_id):
+    """What the guard denied in the session before this one."""
+    earlier = [d for d in guard.denials(root)
+               if d.get('session') != session_id]
+    if not earlier:
+        return []
+    last = earlier[-1].get('session', '')
+    count = sum(1 for d in earlier if d.get('session', '') == last)
+    return [f'[agenticon] the command guard denied {count} call(s) in the '
+            f"previous session ({last or 'no id'}); "
+            f'{len(earlier)} in all (.harness/guard-denials.jsonl). The '
+            f"last: {earlier[-1].get('reason', '')}"]
 
 
 def _head(path, n):

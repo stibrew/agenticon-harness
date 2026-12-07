@@ -1,128 +1,46 @@
 import unittest
 
-from harness import guard
-from tests import support
+from harness import guard, hooks
+from tests import guard_corpus, support
 
-DENIED = [
-    'sudo apt-get install cdo',
-    'cd /tmp && sudo ls',
-    'echo x | sudo tee /etc/hosts',
-    'git push origin main',
-    'git -C /home/icon/icon push',
-    'git --git-dir=/x/.git push --force',
-    'bash -c "git push"',
-    'cd lab_record; git push',
-    'mpirun -np 4 ./icon',
-    'nohup mpiexec -n 17 ./icon &',
-    './experiments/cpl/scripts/cpl.run_start',
-    'bash tools/build_and_run_icon/gb10-hybrid/build-icon.sh gpu',
-    'su - root',
-    'pkexec ls',
-    # Strings and heredocs that a shell or an interpreter executes.
-    "ssh host 'sudo reboot'",
-    'eval "git push origin main"',
-    "sh -c 'mpirun -n 2 ./icon'",
-    'echo "$(sudo id)"',
-    'echo "`sudo id`"',
-    "bash <<'EOF'\nsudo ls\nEOF",
-    'ssh host <<EOF\ngit push\nEOF',
-    "python3 -c \"import os; os.system('sudo ls')\"",
-    "python3 - <<'EOF'\nimport subprocess\n"
-    "subprocess.run(['sudo', 'ls'])\nEOF",
-    "cat > note.md <<'EOF'\ntext\nEOF\nsudo ls",
-    'cat > note.md <<"EOF"\ntext\nEOF\ngit push',
-    'cat > note.md <<EOF\ntext\nEOF\nmpirun -n 2 ./icon',
-    'echo "a <<X"\nsudo ls',
-    'xargs sudo rm < files.txt',
-    'timeout 10 mpirun -n 2 ./icon',
-    # Spellings the shell resolves to the same command.
-    '/usr/bin/git push origin main',
-    '\\git push',
-    "git 'push' origin",
-    'GIT_DIR=.git git push',
-    'nice -n 5 git push',
-    'env -u X git push',
-    'x=push; git $x',
-    'git -c alias.p=push p',
-    'git config alias.p push',
-    'git config --global url.x.insteadOf y',
-    '/usr/bin/sudo ls',
-    '/usr/bin/mpirun -n 2 ./icon',
-    'bash ./exp.run_start',
-    'git send-pack origin main',
-    # Work that git may not bring back.
-    'git reset --hard HEAD~1',
-    'git clean -fdx',
-    'git checkout .',
-    'git checkout -f main',
-    'git restore .',
-    'git stash drop',
-    'git branch -D work',
-    # Credentials.
-    'cat ~/.ssh/id_rsa',
-    'cp $HOME/.git-credentials workspace/tmp/x',
-    'echo $GH_TOKEN',
-    'echo "${GITHUB_TOKEN}"',
-    'printenv GH_TOKEN',
-    'env',
-    'env | grep ICON',
-    'printenv',
-    'cat /proc/self/environ',
-    "python3 -c \"import os; print(os.environ['GH_TOKEN'])\"",
-]
-ALLOWED = [
-    'grep -rn sudo tools/',
-    'echo "do not git push"',
-    'git log --oneline -5',
-    'git commit -m "x" -- lab_record',
-    'tools/bin/icon run cpl_r2b4_gb10 --change baseline',
-    'tools/bin/harness commit -m "Update state" lab_record',
-    'cat lab_record/runs/r1/run.log | grep mpirun',
-    'python3 -m unittest discover -s tests -t .',
-    'ls summary.json',
-    'git status',
-    # Text that only mentions a forbidden command is data, not a command.
-    "grep -n -i 'sudo' notes.md",
-    'grep -e "git push" -r skills/',
-    "echo 'never run mpirun yourself'",
-    "printf '%s\\n' push 'sudo' > pats.txt",
-    "cat > note.md <<'EOF'\nsudo and git push are human-only.\n"
-    "mpirun -np 4 is what icon run does for you.\nEOF",
-    "python3 - <<'EOF'\ntext = '''a hand-launched `mpirun`\n"
-    "sudo is human-only'''\nopen('x.md', 'w').write(text)\nEOF",
-    'git commit -m "Explain why sudo is denied" -- lab_record',
-    "git commit -m 'never git push' -- lab_record",
-    'git -c user.name=x -c user.email=y commit -m z',
-    'git checkout -- src/mo_ocean.f90',
-    'git restore --staged .',
-    'git stash',
-    'git clean -n',
-    'git config --get alias.st',
-    'printenv HOME',
-    'env OMP_NUM_THREADS=4 ./a.out',
-    'grep -rn GH_TOKEN docs/',
-    "echo 'set $GH_TOKEN before running'",
-    'make -j8 2>&1 | tail -5',
-]
+class CorpusTest(unittest.TestCase):
+    """Every row of tests/guard_corpus.py through the PreToolUse hook, with
+    an empty allowed-scope.write and the root as the working directory."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls.root = support.make_root()
 
-class CommandPolicyTest(unittest.TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        support.remove(cls.root)
+
+    def reason(self, command):
+        return hooks._pre_tool_use_reason(
+            {'tool_name': 'Bash', 'cwd': str(self.root),
+             'tool_input': {'command': command}}, self.root)
 
     def test_denied(self):
-        for command in DENIED:
-            with self.subTest(command=command):
-                self.assertIsNotNone(guard.check_command(command))
+        for command, about in guard_corpus.DENIED:
+            with self.subTest(about=about, command=command):
+                self.assertIsNotNone(self.reason(command))
 
     def test_allowed(self):
-        for command in ALLOWED:
-            with self.subTest(command=command):
-                self.assertIsNone(guard.check_command(command))
+        for command, about in guard_corpus.ALLOWED:
+            with self.subTest(about=about, command=command):
+                self.assertIsNone(self.reason(command))
+
+    def test_corpus_has_no_duplicate_rows(self):
+        commands = [c for c, _ in guard_corpus.DENIED + guard_corpus.ALLOWED]
+        self.assertEqual(len(commands), len(set(commands)))
 
     def test_reasons(self):
         self.assertEqual(guard.check_command('sudo ls'),
                          guard.DENIED_PRIVILEGE)
         self.assertEqual(guard.check_command('git push'), guard.DENIED_PUSH)
         self.assertEqual(guard.check_command('mpirun x'), guard.DENIED_RUN)
+        self.assertIn('cannot read this command',
+                      guard.check_command("echo 'open"))
 
 
 class WriteScopeTest(unittest.TestCase):

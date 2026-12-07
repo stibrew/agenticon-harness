@@ -8,7 +8,7 @@ from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
 from harness import hooks, issues, maintenance, policy, pr, session
-from harness.config import ROOT, Solve
+from harness.config import MAINTENANCE_ENV, ROOT, Solve
 from verification import runcheck
 
 
@@ -664,6 +664,18 @@ def harness_feedback(argv):
     return 0
 
 
+def _require_maintenance(what):
+    """Commands that replace the harness or delete the record are the
+    human's: they run only with HARNESS_MAINTENANCE=1 in the environment,
+    which a session cannot set for itself (the guard denies it)."""
+    if os.environ.get(MAINTENANCE_ENV, '').lower() not in ('1', 'yes',
+                                                           'true'):
+        raise HarnessError(
+            f'{what}, so it runs only in maintenance mode: '
+            f'{MAINTENANCE_ENV}=1 tools/bin/harness ... from your own shell. '
+            'An agent session records the need under "Needs human".')
+
+
 def harness_upgrade(argv):
     p = _parser('harness upgrade', 'Fetch the boilerplate and merge it into '
                 'this instance (never pushes).')
@@ -672,6 +684,8 @@ def harness_upgrade(argv):
     p.add_argument('--url', default='',
                    help='boilerplate repository, to add the remote once')
     a = p.parse_args(argv)
+    _require_maintenance('harness upgrade replaces the template, the guard '
+                         'included')
     result = maintenance.upgrade(ROOT, a.remote, a.branch, a.url)
     if not result['updated']:
         print(f"[agenticon] up to date (version {result['version'] or '?'})")
@@ -688,6 +702,8 @@ def harness_init(argv):
     p.add_argument('--force', action='store_true',
                    help='reset even though runs or sessions are recorded')
     a = p.parse_args(argv)
+    if a.force:
+        _require_maintenance('harness init --force deletes the lab record')
     maintenance.init(ROOT, a.force)
     print('[agenticon] instance initialised; fill solve.json and start a '
           'session')
