@@ -1,6 +1,6 @@
 ---
 name: lab-record
-description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, the backlog of deferred work, runs.csv - plus session end, needs-human items, and capturing what a session learned (skills, AGENTS.md). Use at session start, before ending a session, whenever a result is recorded, when something real is deferred, and when a session worked out something a later one will need.
+description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, the backlog of deferred work, runs.csv - plus session end, needs-human items, and capturing what a session learned (skills, AGENTS.md), and what to do at a phase boundary (continue, subagent, hand off, end). Use at session start, at a phase boundary, before ending a session, whenever a result is recorded, when something real is deferred, and when a session worked out something a later one will need.
 ---
 
 # lab-record
@@ -75,6 +75,25 @@ what differs from `previous_run` and is the scientific content of the row,
 and `notes`. `record` is the run directory. `source_dirty=yes` means the ICON
 tree had uncommitted changes; the diff is in `runs/<id>/source.diff`, and the
 run is not evidence for a conclusion.
+
+## Phase boundaries
+
+Decide what happens next at the end of a chunk of work, never in the middle.
+The first yes wins:
+
+1. **Continue?** The next phase needs this one as a primary source and the
+   context has room.
+2. **A scoped task that needs no steering?** Hand it to a subagent
+   (`verifier`, `plan-review`, a review or research question). Brief it
+   fully; it knows only the prompt.
+3. **Is the session's useful life over** (unattended allowance used, a long
+   run started, context degrading, task done)? Write `log.md` and
+   `STATE.md` with run ids, ledger ids and the exact next command, then end
+   the session.
+4. **Otherwise** write `STATE.md` and the `log.md` entries first, then let
+   the runtime compact.
+
+Nothing that matters may live only in the conversation.
 
 ## Session end
 
