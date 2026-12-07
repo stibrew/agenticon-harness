@@ -15,7 +15,7 @@ sessions. Every session starts with an empty context, so everything that
 matters is in files and in git, never only in the conversation.
 
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`, `agenticon`,
-  `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
+  `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
   edit these unless the human named the path in `allowed-scope.write`; a
   problem with the harness goes under `## Needs human`.
