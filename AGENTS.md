@@ -30,7 +30,7 @@ matters is in files and in git, never only in the conversation.
 |---|---|
 | `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `README.md` explains each field. |
 | `skills/` | Procedures, for Claude Code (`.claude/skills`) and opencode (`.agents/skills`). |
-| `agents/` | Subagents: `verifier`, `plan-review`. |
+| `agents/` | Subagents: `verifier`, `plan-review`, `dead-end-review`. |
 | `extensions/` | Optional parts a task turns on in `solve.json` `extensions`. The session start names the enabled ones; read each one's `README.md`. |
 | `tools/bin/` | The two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
@@ -104,6 +104,33 @@ Work:
   `[deviation]`. Both are reported to the human at the end.
 - Two failed fixes, or a failing approach: the `debugging` skill. Real but
   out of scope: a backlog item (`lab-record`).
+- Loops are caught by the harness, not left to judgement
+  (`tools/harness/drift.py`). A loop is three attempts in a row
+  (`solve.json` `drift.max-repeats`) that each changed something and still
+  ended the same way: three different runs of one experiment failing
+  verification against the same reference, three runs aborting, three
+  comparisons or quality gates failing, three builds stopping at the same
+  first error; or one check loosened after it failed. `icon verify` warns
+  one failure before. While a loop is open, `icon build` and `icon run` of
+  that experiment refuse; other experiments continue. Only a review from a
+  fresh context clears it: `harness drift review LOOP` runs the reviewer in
+  a separate process (`icon verify` does so itself when it can); under
+  Claude Code, `harness drift show LOOP` prints the one prompt to give the
+  `dead-end-review` subagent, and `harness drift resolve LOOP` files its
+  answer from the transcript. A review you wrote yourself is refused. The
+  harness writes the `[dead-end]` entry; read the review and follow its
+  Recommendation. A second review since the stream's last pass may not say
+  CONTINUE; from the third, and after any NEEDS-HUMAN verdict, the stream
+  stays blocked until the human acknowledges it in `solve.json`.
+- The same executable giving different results on the same experiment is
+  not a loop to iterate on. Look at two things first: machine noise (other
+  load during the run: `timing comparable` in `icon verify`, the load
+  record in `lab_record/runs/<id>/`) and a race or uninitialised memory in
+  the code (a missing halo exchange, a missing `!$ACC WAIT`, a result that
+  changes with the rank or thread count; `mpi`, `openacc`, `openmp`).
+- Not caught: work that passes every check but has left the goal (a series
+  of different builds down a wrong track). Re-read `solve.json` `goal` and
+  `dod.md` after every task; the harness does not check this for you.
 
 End (the `Stop` hook asks once for this when a session changed things):
 1. `log.md` entry `[session]` with what happened and the evidence.
@@ -177,6 +204,7 @@ merges, edits, labels or state changes.
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit; `--repo icon` in the ICON checkout, `--repo target [--branch B]` in `output.target-repo`. |
 | `harness session start\|end\|needs-human\|reconcile\|status` | Session ritual; the Claude Code hooks call them. |
 | `harness dod show\|init\|sync` | The definition-of-done checklist. |
+| `harness drift status\|show\|review\|resolve` | Loops the harness detected; the brief and prompt for the `dead-end-review` agent; running the reviewer in a separate process; filing a subagent's answer from the transcript. |
 | `harness pr prepare\|status [--issue N \| --packet NAME]` | The PR that closes the issues. |
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |

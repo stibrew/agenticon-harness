@@ -230,11 +230,12 @@ def agent_description(path):
 
 
 def opencode_agent(name, description):
-    """Read-only subagent stub that points opencode at agents/<name>.md."""
-    agent = _readonly_agent(description, model=opencode_setting('MODEL'))
+    """Read-only subagent stub that points opencode at agents/<name>.md.
+    No model: a subagent runs on the model of the session that calls it."""
+    agent = _readonly_agent(description)
     lines = ['---', f'description: {json.dumps(description)}',
-             'mode: subagent', f'model: {json.dumps(agent["model"])}',
-             f'steps: {agent["steps"]}', 'temperature: 0.1', 'tools:']
+             'mode: subagent', f'steps: {agent["steps"]}',
+             'temperature: 0.1', 'tools:']
     lines += [f'  {k}: {str(v).lower()}' for k, v in READONLY_TOOLS.items()]
     lines += ['permission:', '  bash:']
     lines += [f'    {json.dumps(k)}: {v}'

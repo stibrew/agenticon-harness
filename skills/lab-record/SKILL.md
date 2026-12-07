@@ -45,7 +45,8 @@ Result: keep.
 
 Tags: `[run]`, `[build]`, `[decision]` (a call the task did not settle, with
 the reason), `[deviation]` (departure from `plan.md`, with why),
-`[dead-end]`, `[learned]`, `[refused]` (a sudo or push request),
+`[dead-end]` (written by `harness drift` for a loop the harness
+detected; by you for one you caught first), `[learned]`, `[refused]` (a sudo or push request),
 `[needs-human]`, `[session]` (the end-of-session summary).
 
 Every claim carries its evidence: run id, file path, command output.
@@ -84,8 +85,9 @@ The first yes wins:
 1. **Continue?** The next phase needs this one as a primary source and the
    context has room.
 2. **A scoped task that needs no steering?** Hand it to a subagent
-   (`verifier`, `plan-review`, a review or research question). Brief it
-   fully; it knows only the prompt.
+   (`verifier`, `plan-review`, a review or research question; a loop the
+   harness detected goes to `dead-end-review` through `harness drift`).
+   Brief it fully; it knows only the prompt.
 3. **Is the session's useful life over** (unattended allowance used, a long
    run started, context degrading, task done)? Write `log.md` and
    `STATE.md` with run ids, ledger ids and the exact next command, then end
