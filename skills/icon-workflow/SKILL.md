@@ -94,8 +94,7 @@ namelists, tolerances, the build it came from). `--baseline` compares
 against it. It is set once: an existing baseline is never replaced by the
 CLI, and the guard denies any other write under `tests/baseline/`. Derive
 tolerances from perturbed reference runs with `--tolerance-from R1,R2`
-rather than `--rtol/--atol`. For a port, follow the `port-verification`
-skill.
+rather than `--rtol/--atol`.
 
 Every `icon verify` is recorded in `lab_record/verify/ledger.jsonl`. Cite
 the ledger id of a canonical pass (no `--rtol/--atol/--vars/
