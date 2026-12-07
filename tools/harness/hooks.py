@@ -60,8 +60,8 @@ def _fail_closed(payload, root, error):
         f'[agenticon] The harness hook failed ({error!r}), so this call is '
         'denied: the guard could not check it. Writes to lab_record/*.md '
         'still work. Record the failure under "Needs human" in '
-        'lab_record/STATE.md; details are in .harness/hook-errors.log. A '
-        'maintenance session (or the human) fixes tools/harness.')
+        'lab_record/STATE.md; details are in .harness/hook-errors.log. The '
+        'human fixes tools/harness.')
 
 
 def _log_error(root, event, error):

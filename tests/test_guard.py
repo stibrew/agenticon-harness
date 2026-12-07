@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest import mock
 
 from harness import guard, hooks
 from tests import guard_corpus, support
@@ -59,18 +61,16 @@ class WriteScopeTest(unittest.TestCase):
 
     def test_evidence_denied_in_every_session(self):
         # Verification reads these; an agent that could edit them could pass
-        # any check. Maintenance mode does not lift it, nor does the scope.
+        # any check. The scope does not lift it.
         for path in ('lab_record/runs/r1/summary.json',
                      'lab_record/builds/b1/job.json',
                      'lab_record/verify/r1/v1.json',
                      'lab_record/quality/q1.json',
                      'tests/baseline/exp.json', 'lab_record/runs.csv',
                      'lab_record/builds.csv'):
-            for maintenance in (False, True):
-                with self.subTest(path=path, maintenance=maintenance):
-                    reason = guard.check_write(self.root, path, ['lab_record/'],
-                                               maintenance=maintenance)
-                    self.assertIn('verification evidence', reason)
+            with self.subTest(path=path):
+                reason = guard.check_write(self.root, path, ['lab_record/'])
+                self.assertIn('verification evidence', reason)
 
     def test_evidence_lookalikes_allowed(self):
         for path in ('lab_record/runs.csv.md', 'lab_record/runsheet.md',
@@ -92,11 +92,11 @@ class WriteScopeTest(unittest.TestCase):
 
     def test_template_path_denied_for_a_task_session(self):
         # A path the template owns is denied even when it is outside no scope
-        # named it; the message points at feedback or a maintenance session.
+        # named it; the message points at feedback or the scope.
         reason = guard.check_write(self.root, 'tools/harness/icon.py', [])
         self.assertIsNotNone(reason)
         self.assertIn('template path', reason)
-        self.assertIn('HARNESS_MAINTENANCE', reason)
+        self.assertIn('allowed-scope.write', reason)
 
     def test_template_path_allowed_when_in_scope(self):
         # A task that legitimately needs a machine config lists it in scope.
@@ -104,11 +104,10 @@ class WriteScopeTest(unittest.TestCase):
         self.assertIsNone(guard.check_write(
             self.root, 'tools/build_and_run_icon/gb10-hybrid/mkexp/x', scope))
 
-    def test_maintenance_session_may_edit_template(self):
-        self.assertIsNone(guard.check_write(
-            self.root, 'tools/harness/icon.py', [], maintenance=True))
-        self.assertIsNotNone(guard.check_write(
-            self.root, 'tools/harness/icon.py', [], maintenance=False))
+    def test_no_environment_switch_lifts_the_template_guard(self):
+        with mock.patch.dict(os.environ, {'HARNESS_MAINTENANCE': '1'}):
+            self.assertIsNotNone(guard.check_write(
+                self.root, 'tools/harness/icon.py', []))
 
     def test_absolute_path_outside_denied(self):
         self.assertIsNotNone(guard.check_write(self.root, '/etc/passwd', []))
@@ -216,11 +215,11 @@ class ShellPathsTest(unittest.TestCase):
         self.assertIsNone(self.check('echo x > out.txt', cwd))
         self.assertIsNotNone(self.check('echo x > ../../out.txt', cwd))
 
-    def test_template_needs_maintenance(self):
+    def test_template_only_when_the_scope_names_it(self):
         command = 'sed -i s/a/b/ tools/harness/guard.py'
         self.assertIn('template path', self.check(command))
         self.assertIsNone(guard.check_shell_paths(
-            self.root, command, [], str(self.root), maintenance=True))
+            self.root, command, ['tools/harness/'], str(self.root)))
 
     def test_evidence_denied_from_the_shell(self):
         reason = self.check('echo {} > lab_record/runs/r1/summary.json')

@@ -95,7 +95,9 @@ def context(root, session=None):
              f"{session.get('started', '?')}; harness {harness_version}"]
     try:
         solve = Solve.load(root)
-        goal = solve.goal or '(goal not set in solve.json)'
+        goal = solve.goal or ('(the GitHub issues below)'
+                              if solve.get('github', default=None)
+                              else '(goal not set in solve.json)')
         lines.append(f'[agenticon] task "{solve.name}": {goal}')
         lines.append(f'[agenticon] icon.source-dir: '
                      f'{solve.icon_source_dir or "(not set)"}; build-dir: '

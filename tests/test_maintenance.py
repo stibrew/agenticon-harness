@@ -1,5 +1,4 @@
 import contextlib
-import io
 import json
 import subprocess
 import unittest
@@ -119,6 +118,31 @@ class InitTest(unittest.TestCase):
         self.assertEqual((self.root / '.upstream').read_text().strip(),
                          gitutil.git(self.root, 'rev-parse', 'HEAD').strip())
         self.assertFalse((self.root / '.harness').exists())
+
+    def test_fresh_solve_is_minimal_and_loads_with_defaults(self):
+        (self.root / 'solve.json').unlink()
+        maintenance.init(self.root, force=True)
+        data = json.loads((self.root / 'solve.json').read_text())
+        self.assertEqual(sorted(data), ['allowed-scope', 'background',
+                                        'definition-of-done', 'description',
+                                        'git', 'goal', 'icon', 'name'])
+        solve = maintenance.Solve.load(self.root)
+        self.assertEqual(solve.icon_env, 'baseline')
+        self.assertEqual(solve.run_root, self.root / 'lab_record')
+        self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
+        self.assertFalse(solve.tmp_persist)
+
+    def test_init_force_drops_retired_keys(self):
+        path = self.root / 'solve.json'
+        data = json.loads(path.read_text())
+        data.update({'entry-point': 'manual', 'entry-url': 'x'})
+        data.setdefault('allowed-scope', {})['read-only'] = ['a']
+        path.write_text(json.dumps(data))
+        maintenance.init(self.root, force=True)
+        data = json.loads(path.read_text())
+        self.assertNotIn('entry-point', data)
+        self.assertNotIn('entry-url', data)
+        self.assertNotIn('read-only', data['allowed-scope'])
 
     def test_init_force_leaves_nothing_of_the_last_issue(self):
         # icon_ocean_port#6: dod, PR record, ledger, deliverables and the
@@ -332,39 +356,59 @@ if __name__ == '__main__':
     unittest.main()
 
 
-class MaintenanceGateTest(unittest.TestCase):
+class HumanGateTest(unittest.TestCase):
     """harness upgrade and init --force replace the harness or delete the
-    record: the CLI refuses them outside HARNESS_MAINTENANCE=1."""
+    record: the CLI runs them only for a human at a terminal who types the
+    confirmation, never inside an agent runtime."""
 
-    def run_cli(self, argv, env):
+    def run_cli(self, argv, env=None, tty=True, typed=''):
         from harness import cli
-        with mock.patch.dict('os.environ', env), \
+        clean = {name: '' for name in cli.AGENT_ENV}
+        terminal = mock.Mock(isatty=lambda: tty)
+        with mock.patch.dict('os.environ', {**clean, **(env or {})}), \
+                mock.patch.object(cli.sys, 'stdin', terminal), \
+                mock.patch.object(cli.sys, 'stdout', mock.Mock(
+                    isatty=lambda: tty, write=lambda text: None)), \
+                mock.patch('builtins.input', return_value=typed), \
                 mock.patch.object(maintenance, 'upgrade') as upgrade, \
                 mock.patch.object(maintenance, 'init') as init:
             upgrade.return_value = {'updated': False, 'version': '1'}
             handler = {'upgrade': cli.harness_upgrade,
                        'init': cli.harness_init}[argv[0]]
             try:
-                with contextlib.redirect_stdout(io.StringIO()):
+                with mock.patch('builtins.print'):
                     handler(argv[1:])
-                refused = False
+                error = ''
             except HarnessError as e:
-                refused = 'maintenance mode' in str(e)
-        return refused, upgrade.called or init.called
+                error = str(e)
+        return error, upgrade.called or init.called
 
-    def test_refused_in_a_task_session(self):
-        for argv in (['upgrade', '--url', 'https://example.org/x.git'],
-                     ['init', '--force']):
-            with self.subTest(argv=argv):
-                refused, ran = self.run_cli(argv, {'HARNESS_MAINTENANCE': ''})
-                self.assertTrue(refused)
-                self.assertFalse(ran)
+    def test_refused_inside_an_agent_runtime(self):
+        for name in ('HARNESS_RUNTIME', 'CLAUDECODE', 'OPENCODE'):
+            for argv, typed in ((['upgrade'], 'upgrade'),
+                                (['init', '--force'], 'reset')):
+                with self.subTest(name=name, argv=argv):
+                    error, ran = self.run_cli(argv, {name: '1'}, typed=typed)
+                    self.assertIn('not from an agent session', error)
+                    self.assertFalse(ran)
 
-    def test_allowed_in_maintenance_and_plain_init(self):
-        for argv, env in ((['upgrade'], {'HARNESS_MAINTENANCE': '1'}),
-                          (['init', '--force'], {'HARNESS_MAINTENANCE': '1'}),
-                          (['init'], {'HARNESS_MAINTENANCE': ''})):
+    def test_refused_without_a_terminal_or_the_typed_word(self):
+        error, ran = self.run_cli(['upgrade'], tty=False, typed='upgrade')
+        self.assertIn('needs a terminal', error)
+        self.assertFalse(ran)
+        error, ran = self.run_cli(['init', '--force'], typed='yes')
+        self.assertIn('not confirmed', error)
+        self.assertFalse(ran)
+
+    def test_runs_for_a_human_who_confirms(self):
+        for argv, typed in ((['upgrade'], 'upgrade'),
+                            (['init', '--force'], 'reset')):
             with self.subTest(argv=argv):
-                refused, ran = self.run_cli(argv, env)
-                self.assertFalse(refused)
+                error, ran = self.run_cli(argv, typed=typed)
+                self.assertEqual(error, '')
                 self.assertTrue(ran)
+
+    def test_plain_init_needs_no_confirmation(self):
+        error, ran = self.run_cli(['init'], {'CLAUDECODE': '1'}, tty=False)
+        self.assertEqual(error, '')
+        self.assertTrue(ran)

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from harness import shell
 from harness.config import (BASELINE_DIR, BOILERPLATE_PATHS, LAB_RECORD_DIR,
-                            MAINTENANCE_ENV, OUTPUT_DIR, TMP_DIR)
+                            OUTPUT_DIR, TMP_DIR)
 
 # Text patterns for a command at the start of a segment. The parser below is
 # the check; these only scan prose arguments that are not valid shell (a
@@ -77,7 +77,7 @@ WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
 
 # Evidence: written only by the CLIs (icon run, icon build, icon verify,
 # icon quality), never by an agent's file tools or shell redirections, in any
-# session, maintenance included. Verification reads these files; if the agent
+# session. Verification reads these files; if the agent
 # could edit summary.json, a baseline or a ledger record, every check behind
 # them would be advisory. The CLIs write them from Python, which the hooks do
 # not see. Relative to the repo root; a trailing '/' marks a directory.
@@ -120,7 +120,7 @@ def _is_within(path, base):
         return False
 
 
-def check_write(root, path, scope=None, maintenance=None):
+def check_write(root, path, scope=None):
     """Reason to deny a write to `path`, or None.
 
     `scope` is the allowed-scope.write list from solve.json (may be empty).
@@ -129,8 +129,7 @@ def check_write(root, path, scope=None, maintenance=None):
     allowed. A write to a
     template path (BOILERPLATE_PATHS) is additionally denied unless the scope
     names it: a task session must not edit the harness it runs on, or the
-    template drifts with every task. A maintenance session (env
-    HARNESS_MAINTENANCE truthy, or maintenance=True) bypasses that check.
+    template drifts with every task.
     """
     root = Path(root)
     if not path:
@@ -148,26 +147,18 @@ def check_write(root, path, scope=None, maintenance=None):
             return None
     template = _template_name(root, target)
     if template is not None:
-        if _is_maintenance(maintenance):
-            return None
         return ('[agenticon] Denied: this is a harness template path '
                 f'({template}). A task session must not edit the harness it '
                 'runs on (the template would drift with every task). Record '
                 'the change with `tools/bin/harness feedback add --target '
-                '<path>`, or run the session '
-                'with HARNESS_MAINTENANCE=1 to edit the template on purpose.')
+                '<path>`. If the task is to change this path, ask the human '
+                'to name it in allowed-scope.write in solve.json.')
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[agenticon] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
             'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
             f'3). {path} is outside. If the target is part of the task, ask '
             'the human to widen allowed-scope.write in solve.json.')
-
-
-def _is_maintenance(explicit=None):
-    if explicit is not None:
-        return explicit
-    return os.environ.get(MAINTENANCE_ENV, '').lower() in ('1', 'yes', 'true')
 
 
 def _template_name(root, target):
@@ -341,15 +332,11 @@ DENIED_GIT_CONFIG = (
     'command line: -c user.name/user.email, color.*, core.pager=cat, '
     'core.quotepath, advice.*; `git remote -v|show|get-url`. Anything else '
     'is the human\'s: record it under "Needs human" in lab_record/STATE.md.')
-DENIED_MAINTENANCE = (
-    '[agenticon] Denied: HARNESS_MAINTENANCE marks a session the human '
-    'started to change the harness. A session cannot switch it on for '
-    'itself; use tools/bin/harness feedback add.')
 DENIED_HARNESS = (
     '[agenticon] Denied: `harness upgrade` replaces the harness (the guard '
     'included) and `harness init --force` deletes the lab record. Both are '
-    'the human\'s, in a maintenance session they start themselves. Record '
-    'the need under "Needs human" in lab_record/STATE.md.')
+    'the human\'s to run, from their own terminal. Record the need under '
+    '"Needs human" in lab_record/STATE.md.')
 DENIED_ARGUMENT = (
     '[agenticon] Denied: `{name}` is passed to `{command}`, which may run '
     'it. {rule} If it is only text (a search pattern, a message), use grep, '
@@ -447,6 +434,11 @@ _CODE_ENV_KEY = re.compile(
     r'process\.env\.(\w+)')
 _HARMLESS_TARGETS = ('/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty',
                      '/dev/fd/*')
+# Substitutions whose output is a timestamp, a count or a name, as in
+# `log-$(date +%s).txt`: safe inside a path, never a command.
+_HARMLESS_VALUE = re.compile(
+    r'\$\$|\$\((?:date|nproc|hostname|whoami|uname)(?:\s+[-+][\w%:.+-]*)*'
+    r'\s*\)')
 _ASSIGNMENT = re.compile(r'([A-Za-z_]\w*)\+?=(.*)', re.S)
 _MAX_VARIANTS = 24
 
@@ -461,11 +453,10 @@ class _Deny(Exception):
 class _Context:
     """What the guard knows while it walks one command."""
 
-    def __init__(self, root, scope, cwd, maintenance, paths):
+    def __init__(self, root, scope, cwd, paths):
         self.root = Path(root) if root else None
         self.scope = scope
         self.cwd = Path(cwd) if cwd else (self.root if root else None)
-        self.maintenance = maintenance
         self.paths = paths and root is not None
         self.hard_only = False
         self.vars = {}
@@ -482,6 +473,8 @@ class _Context:
             return [str(self.cwd)] if self.cwd else None
         if name in ('CLAUDE_PROJECT_DIR', 'HARNESS_ROOT') and self.root:
             return [str(self.root)]
+        if name in ('RANDOM', 'SECONDS', 'EPOCHSECONDS', 'UID', 'BASHPID'):
+            return ['0']
         return None
 
 
@@ -517,6 +510,8 @@ def _resolve(word, ctx):
             options = [text]
         elif kind == 'var':
             options = ctx.lookup(text)
+        elif _HARMLESS_VALUE.fullmatch(text):
+            options = ['0']  # a number or a name: it cannot leave a directory
         else:
             options = None
         if options is None:
@@ -594,8 +589,6 @@ def _check_code(code):
 
 
 def _check_assignment(name, values, ctx):
-    if name == MAINTENANCE_ENV:
-        raise _Deny(DENIED_MAINTENANCE)
     if _RISKY_ENV.fullmatch(name):
         raise _Deny(DENIED_GIT_CONFIG)
     if _PAGER_ENV.fullmatch(name) and (values is None or any(
@@ -773,6 +766,12 @@ def _check_argv(argv, unresolved, simple, ctx, words):
             if ctx.hard_only:
                 return
             raise _Deny(DENIED_INDIRECT.format(what='the command word'))
+    if words[offset].literal is None and (
+            re.search(r'\s', args[0]) or args[0] == '0'):
+        if ctx.hard_only:
+            return
+        # `x='git push'; $x`: the shell splits the value into a command.
+        raise _Deny(DENIED_INDIRECT.format(what='the command word'))
     name = _name(args[0])
     rest = args[1:]
     rest_unresolved = {i - offset - 1 for i in unresolved if i > offset}
@@ -796,8 +795,6 @@ def _check_argv(argv, unresolved, simple, ctx, words):
                                   else [match.group(2)], ctx)
                 ctx.vars[match.group(1)] = (
                     None if i in rest_unresolved else [match.group(2)])
-            elif arg == MAINTENANCE_ENV:
-                raise _Deny(DENIED_MAINTENANCE)
     if name in ('read', 'mapfile', 'readarray', 'getopts', 'printf'):
         for arg in rest:  # these assign: what was known is not any more
             ctx.vars.pop(arg, None)
@@ -892,7 +889,7 @@ def _check_hard(name, rest, unresolved, simple, ctx, wrappers, command):
     if name == 'git':
         _check_git(rest, unresolved, ctx)
         return
-    if name == 'harness' and not _is_maintenance(ctx.maintenance) and (
+    if name == 'harness' and (
             rest[:1] == ['upgrade']
             or (rest[:1] == ['init'] and '--force' in rest)):
         raise _Deny(DENIED_HARNESS)
@@ -1167,6 +1164,20 @@ def _git_writes(sub, rest, unresolved, has, ctx):
         directory = next((a.split('=', 1)[1] for a in rest
                           if a.startswith('--directory=')), '.')
         return [('tree', directory)]
+    if sub in ('bundle', 'archive', 'format-patch'):
+        out = [a.split('=', 1)[1] for a in rest
+               if a.startswith(('--output=', '--output-directory='))]
+        out += [rest[k + 1] for k, a in enumerate(rest[:-1])
+                if a in ('-o', '--output', '--output-directory')]
+        if sub == 'bundle' and rest[:1] == ['create']:
+            out += [a for a in rest[1:] if not a.startswith('-')][:1]
+        if sub == 'format-patch' and not out and '--stdout' not in rest:
+            return [('in', '.')]
+        return [('tree' if sub == 'format-patch' else 'file', p) for p in out]
+    if sub == 'worktree' and rest[:1] == ['add']:
+        plain = [a for k, a in enumerate(rest[1:]) if not a.startswith('-')
+                 and rest[k] not in ('-b', '-B', '--reason')]
+        return [('tree', p) for p in plain[:1]]
     if sub == 'clone':
         plain = [a for a in rest if not a.startswith('-')]
         return [('tree', plain[1])] if len(plain) > 1 else [('in', '.')]
@@ -1451,7 +1462,7 @@ def _check_target(kind, text, ctx, glob=False):
     if is_secret(path):
         raise _Deny(DENIED_SECRET)
     probe = path / '.new-file' if kind == 'in' else path
-    reason = check_write(ctx.root, str(probe), ctx.scope, ctx.maintenance)
+    reason = check_write(ctx.root, str(probe), ctx.scope)
     if reason:
         raise _Deny(reason)
     if kind != 'tree':
@@ -1461,8 +1472,6 @@ def _check_target(kind, text, ctx, glob=False):
             raise _Deny(DENIED_CONTAINS.format(
                 path=text, inner=entry, what='is verification evidence that '
                 'only the CLIs write'))
-    if _is_maintenance(ctx.maintenance):
-        return
     for entry in BOILERPLATE_PATHS:
         inner = ctx.root / entry
         if _is_within(inner, path) and not any(
@@ -1559,14 +1568,13 @@ def _check_paths(name, rest, unresolved, simple, ctx, wrappers):
 
 # --- Entry points ------------------------------------------------------------
 
-def check_bash(root, command, scope=None, cwd=None, maintenance=None,
-               paths=True):
+def check_bash(root, command, scope=None, cwd=None, paths=True):
     """Reason to deny a Bash command, or None: hard rules 1 and 2,
     destructive git, credential reads and, with `paths`, the write rules
     (check_write, plus containment) for what the shell itself writes."""
     if not command or not command.strip():
         return None
-    ctx = _Context(root, scope, cwd, maintenance, paths)
+    ctx = _Context(root, scope, cwd, paths)
     try:
         _run_script(command, ctx)
     except _Deny as denial:
@@ -1581,14 +1589,14 @@ def check_command(command):
     return check_bash(None, command, paths=False)
 
 
-def check_shell_paths(root, command, scope=None, cwd=None, maintenance=None):
+def check_shell_paths(root, command, scope=None, cwd=None):
     """check_bash with the path rules; kept for callers of the old name."""
-    return check_bash(root, command, scope, cwd, maintenance)
+    return check_bash(root, command, scope, cwd)
 
 
 def check_command_write(root, command):
     """Reason to deny a command that writes evidence from the shell."""
-    reason = check_bash(root, command, None, None, True)
+    reason = check_bash(root, command)
     if reason and ('verification evidence' in reason):
         return reason
     return None

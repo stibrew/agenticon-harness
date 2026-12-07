@@ -14,15 +14,13 @@ MACHINES_DIR = BUILD_RUN_DIR / 'machines'
 SOLVE_FILE = 'solve.json'
 # Paths the template owns: versioned in the boilerplate, replaced wholesale by
 # `harness upgrade`, and off-limits to a task session (a template fix goes
-# through `harness feedback add` or a maintenance session). `maintenance.py`
+# through `harness feedback add`, or the human names the path in
+# allowed-scope.write). `maintenance.py`
 # imports this so the upgrade scope and the write guard cannot drift apart.
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
                      '.claude', '.opencode', '.agents',
                      'skills', 'agents', 'tools', 'tests', 'docs')
-# Env var that marks a session as harness maintenance: the template write
-# guard stands down so the session may edit the template.
-MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
 # Instance directories, relative to the repo root. One place so the guard, the
 # artifact, the session context and the defaults cannot drift apart.
 LAB_RECORD_DIR = 'lab_record'
