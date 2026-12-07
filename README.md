@@ -40,14 +40,16 @@ not built or run. Re-render it after the CLIs change with
 
 ```bash
 git clone https://github.com/stibrew/agenticon-harness my-task && cd my-task
-tools/bin/harness init            # solve.json, lab_record/ (gitignored instance files)
-tools/bin/harness sync            # the runtime adapters
-$EDITOR solve.json                # goal, definition of done, scope, icon.*, output.target-repo
-tools/bin/harness dod init        # lab_record/dod.md, one box per definition-of-done item
+./agenticon init                  # solve.json, lab_record/ (gitignored instance files)
+./agenticon sync                  # the runtime adapters
+$EDITOR solve.json                # the task, or the GitHub issues that hold it; scope; icon.*
+./agenticon dod init              # lab_record/dod.md, one box per definition-of-done item
 claude                            # or opencode; both read AGENTS.md
 ```
 
-The agent works through the two CLIs, which also work with no agent:
+`./agenticon <command>` is short for `tools/bin/harness <command>`, and
+`./agenticon icon <command>` for `tools/bin/icon <command>`. The agent
+works through the two CLIs, which also work with no agent:
 
 ```bash
 tools/bin/icon build              # detached; --wait to block
@@ -74,7 +76,7 @@ want it kept.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `agenticon`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
 | **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`, `workspace/hints/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 
@@ -116,7 +118,7 @@ may work.
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
-        "machine": "gcc",
+        "machine": "generic",
         "experiment": ""
     },
     "git": {"user-name": "", "user-email": ""}
@@ -126,7 +128,14 @@ may work.
 **From GitHub issues**: replace `goal`, `background`, `description`,
 `hints` and `definition-of-done` with the issue numbers. The issue text is the task and
 its checklist is the definition of done (the `github` row below has the
-details).
+details). The harness reads the issues through the GitHub REST API: export
+`GH_TOKEN` (or `GITHUB_TOKEN`) before you start the agent, with read access
+to the repository's issues and pull requests, and write access to issues if
+the agent should comment or open follow-ups. A public repository reads
+without a token, within GitHub's anonymous rate limit. GitHub Enterprise
+works by pointing `HARNESS_GITHUB_API` at its API root. GitLab issues,
+hosted or self-hosted, are not supported: describe the task in `solve.json`
+instead.
 
 ```json
 {
@@ -158,7 +167,7 @@ sessions or GPU hours; set both before an unattended run.
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
 | `icon.env` | The build environment in use, default `baseline`; `--env NAME` on `icon build/experiment/run` picks another. |
-| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/` (`gb10`, `gcc`). `harness init` writes `gcc`; a file without the key uses `gb10`. |
+| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/`: `generic` (Ubuntu, GCC and OpenMPI, CPU only; the default) or `gb10` (DGX Spark, NVHPC, GPU atmosphere). |
 | `icon.component` | `atmo`, `ocean` or `land`: whose time loop is the run's `timer_loop_s`. Empty: the atmosphere if it ran. |
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |

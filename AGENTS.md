@@ -8,13 +8,13 @@ opencode load this file on their own.
 A scaffold for long agentic work on ICON (atmosphere, ocean, land or
 coupled) on one machine without a scheduler. The machine is a profile in
 `tools/build_and_run_icon/machines/` (`gb10`: GPU atmosphere and CPU ocean
-with NVHPC; `gcc`: Ubuntu, GCC, CPU only), chosen by `solve.json`
+with NVHPC; `generic`: Ubuntu, GCC, CPU only), chosen by `solve.json`
 `icon.machine`. It is a **template**: clone it, run `tools/bin/harness init`
 to turn the clone into an instance, put the task in `solve.json`, run
 sessions. Every session starts with an empty context, so everything that
 matters is in files and in git, never only in the conversation.
 
-- **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`,
+- **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`, `agenticon`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
   edit these unless the human named the path in `allowed-scope.write`; a

@@ -17,6 +17,7 @@ SOLVE_FILE = 'solve.json'
 # the path in allowed-scope.write). `instance.py`
 # imports this so the upgrade scope and the write guard cannot drift apart.
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
+                     'agenticon',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
                      '.claude', '.opencode', '.agents',
                      'skills', 'agents', 'tools', 'tests', 'docs')
@@ -154,7 +155,7 @@ class Solve:
     @property
     def icon_machine(self):
         """The machine profile under tools/build_and_run_icon/machines/."""
-        return self.get('icon', 'machine') or 'gb10'
+        return self.get('icon', 'machine') or 'generic'
 
     @property
     def machine_dir(self):
