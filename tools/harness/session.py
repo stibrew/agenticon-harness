@@ -165,6 +165,8 @@ def context(root, session=None):
         lines.append(f'[agenticon] {ledger.summary(solve)}')
         from harness import unattended
         lines.append(f'[agenticon] {unattended.summary(root)}')
+        from harness import drift  # lazy, as above
+        lines.append(f'[agenticon] {drift.summary(solve)}')
     lines.extend(_denial_lines(root, session.get('id')))
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()

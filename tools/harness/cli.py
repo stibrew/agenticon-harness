@@ -6,8 +6,9 @@ import os
 import sys
 from pathlib import Path
 
-from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
-from harness import extensions, hooks, issues, instance, policy, pr, session
+from harness import HarnessError, artifact, dod, drift, gitutil, icon
+from harness import extensions, hooks, issues, instance, labrecord, policy
+from harness import pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
@@ -66,6 +67,7 @@ def icon_build(argv):
                                     'build)')
     a = p.parse_args(argv)
     solve = Solve.load()
+    drift.guard(solve, 'build')
     env_dir = solve.env_dir(a.env)
     options = {'fcflags': a.fcflags, 'cflags': a.cflags,
                'cxxflags': a.cxxflags, 'configure_args': a.configure_args}
@@ -136,6 +138,7 @@ def icon_run(argv):
                         'solve.json icon.env)')
     a = p.parse_args(argv)
     solve = Solve.load()
+    drift.guard(solve, 'run', a.exp_id)
     run_dir, job = icon.prepare_run(solve, a.exp_id, a.change, a.previous,
                                     a.notes, a.pre, a.sample_interval,
                                     icon.env_dir_for(solve, a.env))
@@ -227,6 +230,11 @@ def icon_verify(argv):
                              a.timing, a.max_slowdown, strict)
     print(json.dumps(result, indent=2, default=str) if a.json
           else runcheck.format_result(result))
+    # A failure that opens a loop gets its fresh-context review at once,
+    # when a review command is available; then what is still open or close.
+    notes = drift.auto_review(solve) if not result['passed'] else []
+    for line in notes + drift.warnings(solve):
+        print(line, file=sys.stderr if a.json else sys.stdout)
     return 0 if result['passed'] else 1
 
 
@@ -394,6 +402,67 @@ def harness_session(argv):
         return 0 if result['interrupted'] or result['running_jobs'] else 1
     else:
         print(json.dumps(session.current(ROOT), indent=2))
+    return 0
+
+
+def harness_drift(argv):
+    p = _parser('harness drift', 'Loops the harness detected in the records '
+                '(the same course of action failing again and again) and '
+                'their fresh-context reviews. While a loop is open, icon '
+                'build and the runs of its experiment refuse.')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('status', help='open loops, held streams, streams close '
+                   'to a loop')
+    s = sub.add_parser('show', help='write the brief of a loop and print the '
+                       'prompt for the dead-end-review subagent')
+    s.add_argument('loop', nargs='?', default='',
+                   help='loop id (default: the oldest open loop)')
+    v = sub.add_parser('review', help='run the review command (solve.json '
+                       'drift.review-command) in a separate process and file '
+                       'its answer')
+    v.add_argument('loop')
+    r = sub.add_parser('resolve', help="file the dead-end-review subagent's "
+                       'answer from the Claude Code transcript')
+    r.add_argument('loop')
+    r.add_argument('--review', default='',
+                   help='a hand-written review; only with solve.json '
+                        'drift.manual-review set by the human')
+    a = p.parse_args(argv)
+    solve = Solve.load()
+    if a.cmd == 'status':
+        print(f'[agenticon] {drift.summary(solve)}')
+        for line in drift.warnings(solve):
+            print(line)
+        return 1 if drift.loops(solve) or drift.holds(solve) else 0
+    if a.cmd == 'show':
+        open_loops = drift.loops(solve)
+        if not a.loop and not open_loops:
+            print('[agenticon] no open loop')
+            return 0
+        loop = drift.find(solve, a.loop) if a.loop else open_loops[0]
+        target = drift.write_brief(solve, loop)
+        print(f'[agenticon] brief written: {target}\n'
+              f'[agenticon] to review loop {loop["id"]}:\n  '
+              + '\n  '.join(drift.how_to_clear(solve, loop))
+              + f'\n[agenticon] the prompt, exactly:\n'
+              f'{drift.prompt(solve, loop)}')
+        return 0
+    if a.cmd == 'review':
+        record = drift.review(solve, a.loop)
+    elif a.review:
+        record = drift.resolve_from_file(solve, a.loop, a.review)
+    else:
+        record = drift.resolve_from_transcript(solve, a.loop)
+    print(f"[agenticon] loop {record['loop']} reviewed: {record['verdict']} "
+          f"({record['fresh_context']}); read {record['review']}; "
+          '[dead-end] entry appended to lab_record/log.md'
+          + ('; the stream stays blocked until the human acknowledges it '
+             '(Needs human in STATE.md)' if record['verdict'] ==
+             'NEEDS-HUMAN' else ''))
+    remaining = drift.loops(solve)
+    if remaining:
+        print('[agenticon] still open: '
+              + ', '.join(l['id'] for l in remaining))
     return 0
 
 
@@ -632,5 +701,5 @@ COMMANDS = {
                 'hook': harness_hook,
                 'sync': harness_sync,
                 'upgrade': harness_upgrade, 'init': harness_init,
-                'dod': harness_dod, 'artifact': harness_artifact,
+                'dod': harness_dod, 'drift': harness_drift, 'artifact': harness_artifact,
                 'pr': harness_pr, 'issue': harness_issue}}

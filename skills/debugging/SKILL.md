@@ -1,6 +1,6 @@
 ---
 name: debugging
-description: Finding the cause of a failure and changing course when an approach is not working - errors, build or test failures, crashes, NaNs, runs that differ from the reference, performance regressions. 5-Why root-cause analysis with evidence at every level, then the dead-end reset after two failed attempts. Use when something does not work and the obvious fix did not hold, or when a plan task cannot be completed as written.
+description: Finding the cause of a failure and changing course when an approach is not working - errors, build or test failures, crashes, NaNs, runs that differ from the reference, performance regressions. Kepner-Tregoe is/is-not, bisection from the last good state and 5-Why root-cause analysis with evidence at every level; what happens when the harness detects a loop. Use when something does not work and the obvious fix did not hold, or when a plan task cannot be completed as written.
 ---
 
 <!-- Adapted from umputun/cc-thingz plugins/thinking-tools/skills/root-cause-investigator and plugins/workflow/skills/wrong (MIT, commit 99e1c8d); references/ copied alongside. Rewritten for unattended sessions: no clarifying questions to a human who is not there. -->
@@ -20,6 +20,12 @@ Write these down (in your notes or `workspace/tmp/`) before forming a theory:
   a bisection, not a puzzle.
 - How to reproduce it with the smallest input: a shorter run, one rank, one
   test, one savepoint.
+- Is / is not (Kepner-Tregoe problem analysis): which variable, file,
+  component, rank count, machine and time step show it, and which
+  comparable ones do not. The cause must explain both columns.
+- Does the same executable give the same result twice? If not, it is
+  machine noise (other load during the run) or a race or uninitialised
+  memory in the code; settle which before changing anything else.
 
 Useful commands are in `references/techniques.md`; common cause patterns
 (configuration, races, resource exhaustion, build and environment) in
@@ -55,26 +61,35 @@ build record (an optimisation-level mismatch explains many "slowdowns");
 Record the result in `log.md`: `[learned]` with the cause and its evidence,
 or `[decision]` if a fix was chosen among several.
 
-## 3. After two failed fixes: reset
+## 3. When the path is not converging
 
-The same fix failed twice, or a plan task cannot be done as written. Stop
-pushing on the current path:
+The same fix failed twice, or a plan task cannot be done as written: stop
+changing things and go back to steps 1 and 2 with the new evidence. Record
+the abandoned path as `[dead-end]` in `log.md`; if the plan changes, log a
+`[deviation]`; a question only the human can answer goes under `## Open
+questions` or `## Needs human` in `STATE.md`, and you move to work that
+does not depend on it.
 
-1. **Restate the problem** in one or two sentences, as `solve.json` or
-   `plan.md` states it.
-2. **What was tried**, each with its evidence: run ids, build ids, error
-   lines, paths. No adjectives.
-3. **What is missing**: which fact would decide the next step, and where it
-   could come from (a log, `msg_level = 13`, a smaller experiment, a
-   reference run).
-4. **Alternatives**: two or three, each with how it works, what it costs,
-   what it risks, and whether it stays inside `allowed-scope`.
-5. **Choose** the one with the best evidence for its cost and say why.
-6. **Record** a `[dead-end]` entry in `log.md` with points 1-5; update
-   `plan.md`, with a `[deviation]` entry if the plan changes.
-7. **If no alternative works without the human**, write the question under
-   `## Open questions` or the command under `## Needs human` in `STATE.md`,
-   and move to the next task that does not depend on it.
+If you do not, the harness does it for you (`AGENTS.md`, Work). At the
+third attempt in a row that ends the same way, `icon build` and `icon run`
+of that experiment refuse until a root-cause review from a fresh context is
+filed. You cannot write that review yourself:
+
+- `tools/bin/harness drift review <loop>` runs the reviewer in a separate
+  process and files its answer (`icon verify` does this itself when a
+  review command is available).
+- Under Claude Code otherwise: `tools/bin/harness drift show <loop>` writes
+  the brief and prints one prompt; call the `dead-end-review` subagent with
+  exactly that prompt, no theory added; then `tools/bin/harness drift
+  resolve <loop>` files its answer from the transcript.
+
+The review names one next step, the one with the highest conviction, and
+what shows it delivered; the harness writes both into the `[dead-end]`
+entry. Take that step, and only that one. If the stream loops again before
+it passes, the step did not deliver: the next review is a handover to the
+human (a one-page executive summary and a report of at most three pages),
+every build and run stops, and you end the session. A `NEEDS-HUMAN`
+verdict also waits for the human.
 
 Do not restart the same attempt with cosmetic changes. Do not delete the
 evidence of the failed path; the next session needs it.
