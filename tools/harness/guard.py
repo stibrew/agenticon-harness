@@ -2,12 +2,11 @@
 (hard rule 1), builds and runs go through the CLIs (hard rule 2), writes stay
 in scope and evidence is written only by the CLIs (hard rule 3). A denial is
 the whole response; the agent records the request under Needs human."""
-import os
 import re
 from pathlib import Path
 
 from harness.config import (BASELINE_DIR, BOILERPLATE_PATHS, LAB_RECORD_DIR,
-                            MAINTENANCE_ENV, OUTPUT_DIR, TMP_DIR)
+                            OUTPUT_DIR, TMP_DIR)
 
 # A command word counts only at the start of a command segment, so that
 # `grep sudo file` is not flagged. Quoted strings and heredoc bodies are
@@ -46,7 +45,7 @@ WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
 
 # Evidence: written only by the CLIs (icon run, icon build, icon verify,
 # icon quality), never by an agent's file tools or shell redirections, in any
-# session, maintenance included. Verification reads these files; if the agent
+# session. Verification reads these files; if the agent
 # could edit summary.json, a baseline or a ledger record, every check behind
 # them would be advisory. The CLIs write them from Python, which the hooks do
 # not see. Relative to the repo root; a trailing '/' marks a directory.
@@ -89,7 +88,7 @@ def _is_within(path, base):
         return False
 
 
-def check_write(root, path, scope=None, maintenance=None):
+def check_write(root, path, scope=None):
     """Reason to deny a write to `path`, or None.
 
     `scope` is the allowed-scope.write list from solve.json (may be empty).
@@ -98,8 +97,7 @@ def check_write(root, path, scope=None, maintenance=None):
     allowed. A write to a
     template path (BOILERPLATE_PATHS) is additionally denied unless the scope
     names it: a task session must not edit the harness it runs on, or the
-    template drifts with every task. A maintenance session (env
-    HARNESS_MAINTENANCE truthy, or maintenance=True) bypasses that check.
+    template drifts with every task.
     """
     root = Path(root)
     if not path:
@@ -117,26 +115,18 @@ def check_write(root, path, scope=None, maintenance=None):
             return None
     template = _template_name(root, target)
     if template is not None:
-        if _is_maintenance(maintenance):
-            return None
         return ('[agenticon] Denied: this is a harness template path '
                 f'({template}). A task session must not edit the harness it '
                 'runs on (the template would drift with every task). Record '
                 'the change with `tools/bin/harness feedback add --target '
-                '<path>`, or run the session '
-                'with HARNESS_MAINTENANCE=1 to edit the template on purpose.')
+                '<path>`. If the task is to change this path, ask the human '
+                'to name it in allowed-scope.write in solve.json.')
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[agenticon] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
             'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
             f'3). {path} is outside. If the target is part of the task, ask '
             'the human to widen allowed-scope.write in solve.json.')
-
-
-def _is_maintenance(explicit=None):
-    if explicit is not None:
-        return explicit
-    return os.environ.get(MAINTENANCE_ENV, '').lower() in ('1', 'yes', 'true')
 
 
 def _template_name(root, target):

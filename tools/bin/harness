@@ -21,8 +21,7 @@ except Exception as error:  # SyntaxError and ImportError included
         sys.stderr.write(
             f'[agenticon] The harness package cannot be imported ({error!r}),'
             ' so the guard cannot check this call and it is denied. The '
-            'human (or a maintenance session from a working checkout) must '
-            'fix tools/harness.\n')
+            'human must fix tools/harness.\n')
         sys.exit(2)
     sys.exit(0)
 
