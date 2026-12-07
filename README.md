@@ -117,7 +117,8 @@ container, or apt on Ubuntu); each machine's README lists them.
 ```
 
 Every other field below is optional and has the default the table names;
-add one only when the task needs it.
+add one only when the task needs it. A `null` budget entry means no cap on
+sessions or GPU hours; set both before an unattended run.
 
 | Field | Meaning |
 |---|---|

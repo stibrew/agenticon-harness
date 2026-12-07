@@ -368,8 +368,7 @@ def blank_solve(path):
     if not path.is_file():
         return
     data = json.loads(path.read_text())
-    for key in RETIRED_FIELDS:
-        data.pop(key, None)
+    retired = [key for key in RETIRED_FIELDS if data.pop(key, None) is not None]
     for key in TASK_FIELDS:
         if isinstance(data.get(key), list):
             data[key] = []
@@ -377,7 +376,11 @@ def blank_solve(path):
             data[key] = ''
     scope = data.setdefault('allowed-scope', {})
     scope['write'] = []
-    scope.pop('read-only', None)  # retired: nothing ever enforced it
+    if scope.pop('read-only', None) is not None:  # nothing ever enforced it
+        retired.append('allowed-scope.read-only')
+    if retired:
+        print('[agenticon] solve.json: removed retired keys '
+              + ', '.join(retired))
     scope['budget'] = {k: None for k in scope.get('budget', {})} or {
         'sessions': None, 'gpu-hours': None}
     if isinstance(data.get('github'), dict):
