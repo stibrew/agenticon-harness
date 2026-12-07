@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
-from harness import hooks, issues, maintenance, policy, pr, session
+from harness import hooks, issues, instance, policy, pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
@@ -645,25 +645,6 @@ def harness_sync(argv):
     return 0
 
 
-def harness_feedback(argv):
-    p = _parser('harness feedback', 'Feedback about the harness itself, '
-                'written in an instance for the boilerplate.')
-    sub = p.add_subparsers(dest='cmd', required=True)
-    add = sub.add_parser('add')
-    add.add_argument('--target', required=True,
-                     help='what to change: skills/<name>, AGENTS.md, '
-                          'tools/..., policy')
-    add.add_argument('--kind', required=True, choices=maintenance.KINDS)
-    add.add_argument('--title', required=True)
-    add.add_argument('--body', default='', help='what and why, with numbers')
-    add.add_argument('--evidence', default='', help='run and session ids')
-    a = p.parse_args(argv)
-    path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
-                                    a.body, a.evidence)
-    print(f'[agenticon] wrote {path.relative_to(ROOT)}')
-    return 0
-
-
 def harness_upgrade(argv):
     p = _parser('harness upgrade', 'Fetch the boilerplate and merge it into '
                 'this instance (never pushes).')
@@ -672,7 +653,7 @@ def harness_upgrade(argv):
     p.add_argument('--url', default='',
                    help='boilerplate repository, to add the remote once')
     a = p.parse_args(argv)
-    result = maintenance.upgrade(ROOT, a.remote, a.branch, a.url)
+    result = instance.upgrade(ROOT, a.remote, a.branch, a.url)
     if not result['updated']:
         print(f"[agenticon] up to date (version {result['version'] or '?'})")
         return 0
@@ -688,7 +669,7 @@ def harness_init(argv):
     p.add_argument('--force', action='store_true',
                    help='reset even though runs or sessions are recorded')
     a = p.parse_args(argv)
-    maintenance.init(ROOT, a.force)
+    instance.init(ROOT, a.force)
     print('[agenticon] instance initialised; fill solve.json and start a '
           'session')
     return 0
@@ -704,7 +685,7 @@ COMMANDS = {
              'compare': icon_compare, 'quality': icon_quality,
              'portmap': icon_portmap},
     'harness': {'commit': harness_commit, 'session': harness_session,
-                                'feedback': harness_feedback, 'hook': harness_hook,
+                'hook': harness_hook,
                 'sync': harness_sync,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,

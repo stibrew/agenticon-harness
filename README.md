@@ -79,8 +79,8 @@ want it kept.
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 
 A task session must not edit the template (hard rule 3 in `AGENTS.md`); a
-fix goes through `harness feedback add`. To work on the harness itself,
-name the paths in `allowed-scope.write`. A verify pass from a harness with
+fix is the human's to make. To work on the harness itself, name the paths
+in `allowed-scope.write`. A verify pass from a harness with
 uncommitted template changes is never evidence.
 
 ## Environment (pixi)
