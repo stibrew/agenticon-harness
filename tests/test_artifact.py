@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from harness import artifact, registry
+from harness import artifact, guard, registry
 from harness.config import Solve
 from tests import support
 
@@ -13,7 +13,8 @@ class ArtifactTest(unittest.TestCase):
         self.root = support.make_root(solve={
             'name': 'demo', 'icon': {}, 'git': {},
             'output': {'target-repo': ''}})
-        (self.root / 'VERSION').write_text('9.9.9\n')
+        (self.root / 'pixi.toml').write_text(
+            '[workspace]\nname = "x"\nversion = "9.9.9"\n')
         registry.append(self.root / 'lab_record' / 'runs.csv', {
             'run_id': 'demo-1', 'exp_id': 'e', 'status': 'finished',
             'sdpd_total': 1.0})
@@ -55,6 +56,19 @@ class ArtifactTest(unittest.TestCase):
         self.assertEqual(prov['harness_version'], '9.9.9')
         self.assertEqual(prov['run_ids'], ['demo-1'])
         self.assertIn('harness_git_commit', prov)
+
+    def test_guard_denials_of_the_session_are_carried(self):
+        state = self.root / '.harness'
+        state.mkdir(exist_ok=True)
+        (state / guard.DENIALS_FILE).write_text(
+            json.dumps({'session': 's1', 'input': 'git push'}) + '\n'
+            + json.dumps({'session': 's0', 'input': 'sudo ls'}) + '\n')
+        out, _ = artifact.emit(self.solve, 's1')
+        lines = (out / guard.DENIALS_FILE).read_text().splitlines()
+        self.assertEqual([json.loads(l)['input'] for l in lines],
+                         ['git push'])
+        prov = json.loads((out / 'provenance.json').read_text())
+        self.assertEqual(prov['guard_denials'], 1)
 
     def test_ephemeral_files_are_not_copied(self):
         out, _ = artifact.emit(self.solve, 's1')

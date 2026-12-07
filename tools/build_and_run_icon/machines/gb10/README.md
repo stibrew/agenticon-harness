@@ -6,30 +6,24 @@ call these scripts yourself; `icon build`, `icon experiment` and `icon run`
 wrap them (hard rule 2 in `AGENTS.md`).
 
 ```
-profile.json             mkexp environment gb10_hybrid; builds gpu, cpu; legacy layout
+profile.json             mkexp environment gb10_hybrid; builds gpu, cpu
 configure                configure wrapper: `configure gpu` (OpenACC), `configure cpu`
 env.sh                   MPI compilers, build directory tag nvhpc-<version>, jobs
 mkexp/environments/      one node, one GPU, no scheduler: 1 atmosphere rank on
                          the GPU, 16 ocean ranks on the cores
-legacy/                  the same for ICON older than cfff867f1d: environment,
-                         run_gb10_hybrid.tmpl, mpmd-launch.sh
 ```
 
-## Two run layouts
+## Run layout
 
-ICON cfff867f1d (2026-08-10, first in icon-2026.10) rewrote mkexp's
-`DEFAULT.run.tmpl`. The new template reads `[jobs][run][[processes]]` (one
-section per process, each with its `command` and `env`) and has no
-hostfile-free MPMD path; the old one read `[[hybrid]]` and
-`run_gb10_hybrid.tmpl`. `icon experiment` reads the checkout's template and
-uses `legacy/` here and `experiments/legacy/` for the old one.
+ICON's run template since cfff867f1d (2026-08-10, first in icon-2026.10)
+reads `[jobs][run][[processes]]` (one section per process, each with its
+`command` and `env`) and has no hostfile-free MPMD path. Older checkouts are
+not supported.
 
-- New: `use_mpmd = false`, `use_wrappers = true`. The job line is OpenMPI's
+- `use_mpmd = false`, `use_wrappers = true`. The job line is OpenMPI's
   colon form, `<[MPI] command> -n 1 ./atmo.sh : -n 16 ./ocean.sh`, one
   wrapper script per process. The atmosphere gets 1 rank when `WITH_ATMO`,
   the ocean 16 when `WITH_OCEAN`.
-- Legacy: `use_mpmd = true` through `legacy/mpmd-launch.sh`;
-  `experiments/legacy/cpl_r2b4.config` writes through hiopy.
 
 An ocean-only experiment runs on the CPU build. Generate it with
 `icon experiment omip_r2b4 --build cpu`; otherwise `icon verify` applies the
@@ -93,11 +87,3 @@ Source `icon-2026.10-9-g4462f85df1`, NVHPC 25.9, new layout:
 `omip_r2b4_gb10_h061c-20261105T062755Z`, ocean timer total 20.0 s). Both
 pass `icon verify` without a reference. The build skips `externals/ppm`,
 which this version no longer has.
-
-Legacy layout:
-
-Source `icon-2026.04-150-g06536eb7`, NVHPC 25.9, CUDA 13.0: `cpl_r2b4_gb10`
-ran three simulated hours from 2014-01-20 with 91 to 95% GPU utilisation,
-with ICON netCDF output (1 atm + 16 oce ranks) and with hiopy (1 atm + 14 oce
-+ 2 workers). Not exercised: dedicated I/O ranks, healpix output, s3 storage,
-runs longer than one chunk.

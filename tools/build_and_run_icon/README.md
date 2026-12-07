@@ -8,13 +8,11 @@ build-icon.sh        source, venv, gpu/cpu builds, yac, hiopy; one machine profi
 experiments/         mkexp experiment configs, machine-neutral
   cpl_r2b4.config    coupled AES R2B4 atmosphere / ocean / land (icon-2026.10 type)
   omip_r2b4.config   ocean-only OMIP R2B4 L40
-  mkexp/options/     output options the configs layer in
-  legacy/            configs for ICON before cfff867f1d (icon-2026.04 up to icon-2026.10)
 machines/<name>/     one directory per machine: profile.json, configure,
-                     env.sh, mkexp/environments/, optional legacy/, README.md
+                     env.sh, mkexp/environments/, README.md
 ```
 
-`solve.json` `icon.machine` picks the profile (default `gb10`). An
+`solve.json` `icon.machine` picks the profile (default `gcc`). An
 experiment is generated as `<config>_<machine>` with the profile's mkexp
 `ENVIRONMENT`, so the same config runs on every machine and results and
 baselines stay apart per machine.
@@ -23,8 +21,9 @@ baselines stay apart per machine.
 
 - `profile.json`: `environment` (the mkexp environment name), `kinds` (the
   builds, `gpu` and/or `cpu`; the first is the default for `icon
-  experiment`), `gpu` (whether the machine has one), `legacy` (whether
-  `legacy/` supports the run layout before icon-2026.10).
+  experiment`), `gpu` (whether the machine has one). ICON checkouts older than
+  icon-2026.10 (commit cfff867f1d, the current mkexp run template) are not
+  supported.
 - `configure KIND [args]`: ICON's configure with the machine's compilers and
   libraries. Called from the build directory with `ICON_DIR` set; appends
   `ICON_FCFLAGS_EXTRA`, `ICON_CFLAGS_EXTRA`, `ICON_CXXFLAGS_EXTRA`.
