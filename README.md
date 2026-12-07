@@ -15,6 +15,12 @@ accumulates task state.
 
 ## The recommended workflow
 
+![One example task, from a fresh clone to the emitted session artifact](docs/demo/harness-demo.gif)
+
+The demo runs every command for real on a throwaway clone; ICON itself is not
+built or run (that needs the GB10 machine). Re-render it after the CLIs change
+with `vhs docs/demo/harness-demo.tape`.
+
 ```text
    clone the template            turn it into an instance         run the task
    ───────────────────           ────────────────────────         ────────────
@@ -122,7 +128,7 @@ the harness down until a human runs `tools/bin/harness guard reset`.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository, via `harness upgrade` |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository, via `harness upgrade` |
 | **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/.gitkeep` aside | never in the boilerplate; emitted as an artifact and, if you choose, committed in the target repo |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run logs and model output | never |
 
@@ -237,6 +243,7 @@ reads fine for humans too.
 | `tools/build_and_run_icon/` | Template. The machine-specific ICON build and run scripts. |
 | `skills/`, `agents/` | Template. Procedures and subagent definitions. |
 | `tests/` | Template. Harness unit tests; `tests/baseline/` is instance state. |
+| `docs/demo/` | Template. The README demo GIF, its VHS tape and the example `solve.json`. |
 | `workspace/` | `input/` read-only data, `output/` deliverables, `tmp/` scratch. |
 
 ## Third-party content
