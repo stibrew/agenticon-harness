@@ -96,11 +96,32 @@ def session_start(payload, root):
     session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
                          payload.get('transcript_path', ''))
+    _export_tmpdir(root)
     errors = _new_hook_errors(root)
     if errors:
         text += ('\n[agenticon] hook errors since the last check:\n'
                  + '\n'.join(errors))
     return 0, text, ''
+
+
+def _export_tmpdir(root):
+    """Points TMPDIR at workspace/tmp for the session's shell commands
+    (Claude Code sources CLAUDE_ENV_FILE before each one), so mktemp,
+    compilers and Python follow the write rules without being told."""
+    env_file = os.environ.get('CLAUDE_ENV_FILE')
+    if not env_file:
+        return
+    tmp = (Path(root) / config.TMP_DIR).resolve()
+    line = f"export TMPDIR='{tmp}'\n"
+    try:
+        tmp.mkdir(parents=True, exist_ok=True)
+        existing = Path(env_file).read_text() if Path(
+            env_file).is_file() else ''
+        if line not in existing:
+            with open(env_file, 'a') as f:
+                f.write(line)
+    except OSError:
+        pass
 
 
 def prompt(payload, root):
@@ -135,14 +156,14 @@ def _pre_tool_use_reason(payload, root):
     if tool in READ_TOOLS:
         path = (tool_input.get('file_path') or tool_input.get('path')
                 or tool_input.get('notebook_path'))
+        if tool == 'Grep':  # no path means the cwd, read recursively
+            return guard.check_read(_absolute(path or cwd, cwd),
+                                    recursive=True)
         return guard.check_read(_absolute(path, cwd)) if path else None
     command = tool_input.get('command')
     if not isinstance(command, str):
         return None
-    return (guard.check_command(command)
-            or guard.check_command_write(root, command)
-            or guard.check_shell_paths(root, command, _write_scope(root),
-                                       cwd))
+    return guard.check_bash(root, command, _write_scope(root), cwd)
 
 
 def _absolute(path, cwd):
@@ -162,7 +183,7 @@ def _log_denial(root, payload, reason):
             or '')
     record = {'utc': util.utc_now(), 'session': payload.get('session_id', ''),
               'tool': payload.get('tool_name', ''),
-              'input': str(what)[:DENIAL_INPUT_CHARS],
+              'input': guard.redact(str(what))[:DENIAL_INPUT_CHARS],
               'reason': reason.split('. ')[0][:200]}
     try:
         with open(state_dir(root) / guard.DENIALS_FILE, 'a') as f:

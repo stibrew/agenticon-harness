@@ -1,4 +1,5 @@
 import contextlib
+import io
 import json
 import subprocess
 import unittest
@@ -329,3 +330,41 @@ class PixiLockTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MaintenanceGateTest(unittest.TestCase):
+    """harness upgrade and init --force replace the harness or delete the
+    record: the CLI refuses them outside HARNESS_MAINTENANCE=1."""
+
+    def run_cli(self, argv, env):
+        from harness import cli
+        with mock.patch.dict('os.environ', env), \
+                mock.patch.object(maintenance, 'upgrade') as upgrade, \
+                mock.patch.object(maintenance, 'init') as init:
+            upgrade.return_value = {'updated': False, 'version': '1'}
+            handler = {'upgrade': cli.harness_upgrade,
+                       'init': cli.harness_init}[argv[0]]
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    handler(argv[1:])
+                refused = False
+            except HarnessError as e:
+                refused = 'maintenance mode' in str(e)
+        return refused, upgrade.called or init.called
+
+    def test_refused_in_a_task_session(self):
+        for argv in (['upgrade', '--url', 'https://example.org/x.git'],
+                     ['init', '--force']):
+            with self.subTest(argv=argv):
+                refused, ran = self.run_cli(argv, {'HARNESS_MAINTENANCE': ''})
+                self.assertTrue(refused)
+                self.assertFalse(ran)
+
+    def test_allowed_in_maintenance_and_plain_init(self):
+        for argv, env in ((['upgrade'], {'HARNESS_MAINTENANCE': '1'}),
+                          (['init', '--force'], {'HARNESS_MAINTENANCE': '1'}),
+                          (['init'], {'HARNESS_MAINTENANCE': ''})):
+            with self.subTest(argv=argv):
+                refused, ran = self.run_cli(argv, env)
+                self.assertFalse(refused)
+                self.assertTrue(ran)

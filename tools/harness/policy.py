@@ -24,7 +24,8 @@ ALLOWED_COMMANDS = (
     'tools/bin/*', './tools/bin/*', 'git status', 'git diff', 'git log',
     'git show', 'git branch', 'git rev-parse', 'git add', 'git commit',
     'git checkout', 'git switch', 'git stash', 'git fetch', 'git rm',
-    'git remote', 'git ls-files', 'git ls-tree', 'git submodule status',
+    'git remote -v', 'git remote show', 'git remote get-url',
+    'git ls-files', 'git ls-tree', 'git submodule status',
     'python3', 'make', 'ls', 'cat',
     'head', 'tail', 'wc', 'grep', 'find', 'df', 'free', 'nproc',
     'nvidia-smi', 'cuobjdump', 'ldd')
@@ -57,7 +58,14 @@ SECRET_READ_PATHS = tuple(
 DENIED_COMMANDS += ('git reset --hard', 'git clean', 'git stash drop',
                     'git stash clear',
                     'git checkout .', 'git checkout -- .', 'git restore .',
-                    'git branch -D', 'git config alias*', 'git -c alias*')
+                    'git branch -D', 'git branch -f', 'git switch -f',
+                    'git checkout -f', 'git checkout -B', 'git update-ref',
+                    'git config alias*', 'git -c alias*', 'git remote add',
+                    'git remote set-url', 'git remote rename',
+                    'git remote remove', 'tools/bin/harness upgrade',
+                    './tools/bin/harness upgrade',
+                    'tools/bin/harness init --force',
+                    './tools/bin/harness init --force')
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
 TOOL_MATCHERS = {'PreToolUse': ('Bash|Edit|Write|MultiEdit|NotebookEdit|'

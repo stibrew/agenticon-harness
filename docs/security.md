@@ -29,37 +29,63 @@ long `icon run` chains, GitHub issues as the task).
 2. **The runtime's permission rules** (`.claude/settings.json`,
    `.opencode/opencode.json`, generated from `tools/harness/policy.py`):
    deny `sudo`, `git push`, raw `mpirun`, destructive git commands,
-   evidence paths and credential files; allow the harness CLIs and
-   read-only tools without a prompt. opencode also denies compound commands
+   `harness upgrade`, evidence paths and credential files; allow the
+   harness CLIs and read-only tools without a prompt. opencode also denies compound commands
    (`;`, `&&`, `|`, `$(`) because it has no hook to split them.
 3. **The Claude Code `PreToolUse` hook** (`tools/harness/guard.py`), on
-   Bash, Edit, Write, Read, Grep and Glob. It parses each shell command the
-   way the shell splits it (quotes, `env`/`nohup`/`timeout` wrappers,
-   `/usr/bin/git`, `\git`, `git -c alias...`, `bash -c "..."`, heredocs fed
-   to a shell or interpreter) and denies:
-   - `sudo`, `su`, `doas`, `pkexec`; `git push` in any spelling, and a git
-     subcommand taken from a variable;
-   - `mpirun`, `*.run_start` and `build-icon.sh` outside `icon build/run`;
+   Bash, Edit, Write, Read, Grep and Glob. It reads each Bash command with
+   its own shell reader (`tools/harness/shell.py`: quotes, comments,
+   heredocs, `$(...)`, backquotes, `<(...)`, `if`/`for`/`while`/`case`,
+   functions, redirections) and judges every simple command in it. It
+   fails closed: a command it cannot read, a command word or a write target
+   that only the shell can compute (`$CMD x`, `rm -rf $D`, `> "$OUT"`), and
+   a hard-rule name handed to a command that is not known to treat its
+   arguments as data are all denied. It follows `$HOME`, `$PWD`, `$(pwd)`,
+   variables assigned earlier in the same command, `for` lists and `cd`.
+   What is tested is the corpus in `tests/guard_corpus.py` (about 200
+   denied and 90 allowed commands); a new bypass or false positive becomes
+   a row there. It denies:
+   - `sudo`, `su`, `doas`, `pkexec`, and `git push`, as the command, behind
+     a wrapper (`env`, `nohup`, `timeout`, `xargs`, `strace`, ...), inside
+     `bash -c`, `eval`, a heredoc or here-string fed to a shell, an alias, a
+     function body, `git submodule foreach`, `git rebase --exec`; text piped
+     into a shell or an interpreter; the same names in string literals of
+     `python3 -c` and similar;
+   - `mpirun`, `mpiexec`, `srun`, `*.run_start` and `build-icon.sh` outside
+     `icon build/run`, in the same positions;
    - writes outside `allowed-scope.write` and the always-writable
-     directories, from the file tools and from the shell (redirections,
-     `cp`, `mv`, `rm`, `sed -i`, `tee`, `curl -o`, ...), with `cd` tracked;
-     evidence paths in every session; template paths unless
-     `HARNESS_MAINTENANCE=1`;
-   - `git reset --hard`, `git clean` (but `-n`), `git checkout .`/`-f`,
-     `git restore .`, `git stash drop|clear`, `git branch -D`,
-     `filter-branch`; git configuration of aliases, remotes, URL rewrites,
-     credential helpers, hooks or the ssh command;
-   - reads of credentials: `~/.ssh`, `~/.aws`, `~/.config/gh`,
-     `~/.git-credentials`, `~/.netrc`, `.env` files, private keys,
-     `/proc/*/environ`, `$..._TOKEN`-style variables and a dump of the
-     whole environment (`env`, `printenv`, `export -p`).
+     directories, from the file tools and from the shell: redirections,
+     `cp`, `mv`, `rm`, `ln`, `tee`, `dd`, `sed -i`, `perl -i`, `sort -o`,
+     `patch`, `tar x`, `unzip`, `curl -o`, `wget`, `find -delete`/`-exec`,
+     `xargs rm`, awk redirections, `git checkout|restore <paths>`,
+     `git rm`, `git mv`, `git apply`. Evidence paths in every session, also
+     through a parent directory (`rm -rf lab_record`, `rsync x/
+     lab_record/`); template paths unless `HARNESS_MAINTENANCE=1`, which a
+     session cannot set for itself;
+   - `git reset --hard`, `git clean` (but `-n`), `git checkout .`/`-f`/`-B`,
+     `git switch -f`, `git restore .`, `git stash drop|clear`,
+     `git branch -D|-f`, `git update-ref`, `filter-branch`; any `git -c`
+     key outside a short allow-list (identity, colour, `core.pager=cat`),
+     `git config` writes, `git remote add|set-url|rename|remove`, and
+     `GIT_SSH_COMMAND`-style variables;
+   - `harness upgrade` and `harness init --force` outside a maintenance
+     session (the CLI refuses them too);
+   - the obvious credential reads: `~/.ssh`, `~/.aws`, `~/.config/gh`,
+     `~/.git-credentials`, `~/.netrc`, `.env` files, private keys, shell
+     history, `/proc/*/environ`, a glob or a recursive read rooted at the
+     home directory, `$GH_TOKEN`-style variables (an existence test such as
+     `test -n "$GH_TOKEN"` is allowed), `gh auth token`, `git credential`,
+     and dumps of the environment (`env`, `printenv`, `export -p`,
+     `declare`, `os.environ.items()`, `process.env`).
 
    A hook that crashes denies the call (except writes to
    `lab_record/*.md`, so the agent can record the failure). Every denial is
-   appended to `.harness/guard-denials.jsonl`, counted at session start,
-   and copied, for the session, into the emitted artifact
-   (`guard-denials.jsonl`, `provenance.json` `guard_denials`). Read it after
-   an unattended session.
+   appended to `.harness/guard-denials.jsonl` with what looks like a
+   credential redacted, summarised at the next session start, and copied,
+   for the session, into the emitted artifact (`guard-denials.jsonl`,
+   `provenance.json` `guard_denials`). Read it after an unattended session.
+   The session start also points `TMPDIR` at `workspace/tmp/`, since `/tmp`
+   is outside the write rules.
 4. **The CLIs.** Builds and runs take the machine lock and register their
    results; evidence is written only by them; a verify pass from a harness
    with uncommitted template changes is never canonical; `run.timeout-s`
@@ -70,20 +96,41 @@ long `icon run` chains, GitHub issues as the task).
    prints issue bodies between markers and warns when an issue's author has
    no write access to the repository.
 
-## What the guard cannot see
+## What the guard does not cover
 
-The hook reads a command before it runs; it cannot know what a program does
-once it runs. Code run by `python3`, `make`, a script file, or a variable
-expanded at run time (`> "$OUT"`) can write anywhere the user can, read any
-file and open network connections. `python3` and `make` are allowed without
-a prompt because the work needs them. The guard is there to stop mistakes
-and the obvious injected command, not a determined adversary: the
-machine layer is the boundary. The evidence checks (dirty-harness rule,
+The hook reads a command before it runs. It cannot know what a program
+does once it runs, and its lists of commands are finite. Known gaps:
+
+- **Interpreters and build tools.** Code run by `python3`, `make`, `cmake`,
+  a script file, `sed` with the `e` command or `awk` `system()` built from
+  variables can write anywhere the user can, read any file, open network
+  connections and start `git push`. `python3` and `make` are allowed
+  without a prompt because the work needs them. Only string literals in
+  inline code (`python3 -c`, heredocs) are scanned.
+- **Writers the guard does not know.** A program not in its list that
+  writes a file named on its command line (`gcc -o tools/x`, `jq ... -o`,
+  `pip install --target`, an editor) is not held to the write scope.
+- **Credentials.** The credential rules stop accidents and the obvious
+  injected command; they do not keep a secret from an agent that goes
+  looking. The harness CLIs need `GH_TOKEN` in the environment the agent
+  runs in, so any interpreter can read it. `.git/config` (remote URLs),
+  files with unusual names and anything a program prints are not covered.
+  Do not give a session a credential whose loss you could not accept.
+- **Network.** Nothing here limits outbound connections (`curl`, `scp` to
+  a remote host, a Python socket). Use the machine layer.
+- **Indirection the reader cannot follow** is denied, not resolved; a
+  legitimate command may need rewriting with literal paths.
+- **opencode has no hooks.** There the runtime rules and the
+  ask-by-default policy for shell commands are the only enforcement; a
+  session that never runs `harness session start` or `end` is not counted
+  against the `sessions` budget.
+- **Budget.** `gpu-hours` is checked when a run is launched, so the last
+  run can overshoot by its own length; set `run.timeout-s`.
+
+The guard narrows mistakes and the obvious injected command. The machine
+layer is the boundary, and the evidence checks (dirty-harness rule,
 reference provenance, the ledger) are what make a forged result visible
 after the fact.
-
-opencode has no hooks. There the runtime rules and the ask-by-default
-policy for shell commands are the only enforcement; review its prompts.
 
 ## Checklist before a long unattended session
 

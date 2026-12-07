@@ -55,8 +55,10 @@ matters is in files and in git, never only in the conversation.
    and `/usr` are read-only, and so is the template. Under Claude Code the
    hooks deny a write outside these rules, from the file tools and from
    shell commands (redirections, `cp`, `mv`, `rm`, `sed -i`, ...), `/tmp`
-   included: scratch goes in `workspace/tmp/`. Under opencode a write
-   outside the always-writable directories asks first.
+   included: scratch goes in `workspace/tmp/` (`TMPDIR` points there). The
+   guard denies a command it cannot read and a write target it cannot
+   resolve, so write literal paths and simple commands. Under opencode a
+   write outside the always-writable directories asks first.
 4. **Never clone ICON.** `icon.source-dir` is the checkout to use. If it is
    empty or not a checkout, stop and ask.
 5. **Commit, never push**, with `tools/bin/harness commit` and the
@@ -181,7 +183,7 @@ merges, edits, labels or state changes.
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |
 | `harness feedback add` | Feedback about the harness, for the boilerplate. |
-| `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). |
+| `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). Human only: needs `HARNESS_MAINTENANCE=1`, as does `harness init --force`. |
 | `harness sync [--check]` | Regenerate the adapters from `tools/harness/policy.py`. |
 | `harness init` | Turn a fresh clone into an instance. |
 
