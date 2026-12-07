@@ -1,7 +1,8 @@
 {
   "description": "Ubuntu 24.04, GCC/gfortran and OpenMPI from apt, CPU only: every component on the CPU cores",
   "environment": "gcc_cpu",
-  "kinds": ["cpu"],
-  "gpu": false,
-  "legacy": false
+  "kinds": [
+    "cpu"
+  ],
+  "gpu": false
 }

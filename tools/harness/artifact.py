@@ -8,10 +8,11 @@ provenance.json that records exactly what produced it. The user decides
 whether to git-commit that directory in the target repo.
 """
 import csv
+import json
 import shutil
 from pathlib import Path
 
-from harness import HarnessError, gitutil, registry, util
+from harness import HarnessError, gitutil, guard, registry, util
 from harness.config import LAB_RECORD_DIR, OUTPUT_DIR
 
 ARTIFACTS_DIR = 'harness-artifacts'
@@ -51,7 +52,7 @@ def provenance(solve, session_id):
     runs = registry.rows(solve.registry)
     builds = registry.rows(solve.builds_registry)
     return {
-        'harness_version': _read(solve.root / 'VERSION'),
+        'harness_version': util.harness_version(solve.root),
         'harness_git_commit': gitutil.head(solve.root),
         'harness_dirty': gitutil.dirty_label(solve.root),
         'task': solve.name,
@@ -84,7 +85,13 @@ def emit(solve, session_id, dest=None, include_runs=True):
     _copy_lab_record(solve, out / LAB_RECORD_DIR, include_runs)
     _copy_tree(root / OUTPUT_DIR, out / 'deliverables', skip=out)
     _copy_session_row(solve, session_id, out / 'session_stats.csv')
-    util.write_json(out / 'provenance.json', provenance(solve, session_id))
+    denied = guard.denials(root, session_id)
+    if denied:
+        (out / guard.DENIALS_FILE).write_text(
+            ''.join(json.dumps(d) + '\n' for d in denied))
+    util.write_json(out / 'provenance.json',
+                    {**provenance(solve, session_id),
+                     'guard_denials': len(denied)})
     return out, {'files': sum(1 for _ in out.rglob('*') if _.is_file()),
                  'target': str(out)}
 

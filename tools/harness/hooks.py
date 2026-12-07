@@ -10,12 +10,15 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, config, gitutil, guard, labrecord, session
+from harness import unattended
 from harness import util
 from harness.config import ROOT, Solve, state_dir
 
 HOOK_ERRORS = 'hook-errors.log'
 HOOK_ERRORS_SEEN = 'hook-errors.seen'
 WRITE_TOOLS = ('Edit', 'Write', 'MultiEdit', 'NotebookEdit')
+READ_TOOLS = ('Read', 'Grep', 'Glob', 'NotebookRead')
+DENIAL_INPUT_CHARS = 500
 
 
 def handle(payload, root=ROOT):
@@ -38,28 +41,35 @@ def handle(payload, root=ROOT):
         return 0, '', ''
 
 
+def _lab_note(payload, root):
+    """Whether the call writes a non-evidence lab_record/*.md file (STATE.md,
+    log.md): what an agent that is denied everything else still may do.
+    Uses no guard code: the guard may be what is broken."""
+    tool_input = payload.get('tool_input') or {}
+    if payload.get('tool_name') not in WRITE_TOOLS:
+        return False
+    target = (tool_input.get('file_path') or tool_input.get('path')
+              or tool_input.get('notebook_path') or '')
+    lab = (root / config.LAB_RECORD_DIR).resolve()
+    try:
+        rel = (root / target).resolve().relative_to(lab).as_posix()
+    except (ValueError, OSError):
+        return False
+    return rel.endswith('.md') and not rel.startswith(
+        ('runs/', 'builds/', 'verify/'))
+
+
 def _fail_closed(payload, root, error):
     """Deny the call, except a write to the non-evidence lab record, so the
-    agent can still record the failure in STATE.md and log.md. Uses no
-    guard code: the guard may be what is broken."""
-    tool_input = payload.get('tool_input') or {}
-    if payload.get('tool_name') in WRITE_TOOLS:
-        target = (tool_input.get('file_path') or tool_input.get('path')
-                  or tool_input.get('notebook_path') or '')
-        lab = (root / config.LAB_RECORD_DIR).resolve()
-        try:
-            rel = (root / target).resolve().relative_to(lab).as_posix()
-        except (ValueError, OSError):
-            rel = None
-        if rel is not None and rel.endswith('.md') and not rel.startswith(
-                ('runs/', 'builds/', 'verify/', 'quality/')):
-            return 0, '', ''
+    agent can still record the failure in STATE.md and log.md."""
+    if _lab_note(payload, root):
+        return 0, '', ''
     return 2, '', (
         f'[agenticon] The harness hook failed ({error!r}), so this call is '
         'denied: the guard could not check it. Writes to lab_record/*.md '
         'still work. Record the failure under "Needs human" in '
-        'lab_record/STATE.md; details are in .harness/hook-errors.log. A '
-        'maintenance session (or the human) fixes tools/harness.')
+        'lab_record/STATE.md; details are in .harness/hook-errors.log. The '
+        'human fixes tools/harness.')
 
 
 def _log_error(root, event, error):
@@ -93,7 +103,9 @@ def session_start(payload, root):
     # stale lock and an unrecorded session are not inherited silently.
     session.reconcile(root)
     text = session.start(root, payload.get('session_id', ''),
-                         payload.get('transcript_path', ''))
+                         payload.get('transcript_path', ''),
+                         payload.get('source', ''))
+    _export_tmpdir(root)
     errors = _new_hook_errors(root)
     if errors:
         text += ('\n[agenticon] hook errors since the last check:\n'
@@ -101,8 +113,32 @@ def session_start(payload, root):
     return 0, text, ''
 
 
+def _export_tmpdir(root):
+    """Points TMPDIR at workspace/tmp for the session's shell commands
+    (Claude Code sources CLAUDE_ENV_FILE before each one), so mktemp,
+    compilers and Python follow the write rules without being told."""
+    env_file = os.environ.get('CLAUDE_ENV_FILE')
+    if not env_file:
+        return
+    try:
+        tmp = Path(Solve.load(root).tmp_dir).resolve()
+    except HarnessError:
+        tmp = (Path(root) / config.TMP_DIR).resolve()
+    line = f"export TMPDIR='{tmp}'\n"
+    try:
+        tmp.mkdir(parents=True, exist_ok=True)
+        existing = Path(env_file).read_text() if Path(
+            env_file).is_file() else ''
+        if line not in existing:
+            with open(env_file, 'a') as f:
+                f.write(line)
+    except OSError:
+        pass
+
+
 def prompt(payload, root):
     session.heartbeat(root)
+    unattended.human_seen(root)
     text = ''
     errors = _new_hook_errors(root)
     if errors:
@@ -114,30 +150,68 @@ def prompt(payload, root):
 
 def pre_tool_use(payload, root):
     session.heartbeat(root)
-    tool = payload.get('tool_name')
-    tool_input = payload.get('tool_input') or {}
-    if tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit'):
-        path = (tool_input.get('file_path') or tool_input.get('path')
-                or tool_input.get('notebook_path'))
-        reason = guard.check_write(root, path, _write_scope(root))
-        if reason:
-            return 2, '', reason
-        return 0, '', ''
-    command = tool_input.get('command')
-    if not isinstance(command, str):
-        return 0, '', ''
-    reason = guard.check_command(command)
+    reason = _pre_tool_use_reason(payload, root)
     if reason:
-        return 2, '', reason
-    reason = guard.check_command_write(root, command)
-    if reason:
+        _log_denial(root, payload, reason)
         return 2, '', reason
     return 0, '', ''
 
 
+def _pre_tool_use_reason(payload, root):
+    tool = payload.get('tool_name')
+    tool_input = payload.get('tool_input') or {}
+    cwd = payload.get('cwd') or str(root)
+    over = unattended.reached(root)
+    if over and not _lab_note(payload, root):
+        return over
+    if tool in WRITE_TOOLS:
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        return (guard.check_read(_absolute(path, cwd))
+                or guard.check_write(root, path, _write_scope(root)))
+    if tool in READ_TOOLS:
+        path = (tool_input.get('file_path') or tool_input.get('path')
+                or tool_input.get('notebook_path'))
+        if tool == 'Grep':  # no path means the cwd, read recursively
+            return guard.check_read(_absolute(path or cwd, cwd),
+                                    recursive=True)
+        return guard.check_read(_absolute(path, cwd)) if path else None
+    command = tool_input.get('command')
+    if not isinstance(command, str):
+        return None
+    return guard.check_bash(root, command, _write_scope(root), cwd)
+
+
+def _absolute(path, cwd):
+    if not path:
+        return path
+    path = Path(os.path.expanduser(str(path)))
+    return path if path.is_absolute() else Path(cwd) / path
+
+
+def _log_denial(root, payload, reason):
+    """One JSON line per denied call (guard.DENIALS_FILE), so the human
+    can see what an unattended session tried; the session artifact carries
+    the session's lines."""
+    tool_input = payload.get('tool_input') or {}
+    what = (tool_input.get('command') or tool_input.get('file_path')
+            or tool_input.get('path') or tool_input.get('notebook_path')
+            or '')
+    record = {'utc': util.utc_now(), 'session': payload.get('session_id', ''),
+              'tool': payload.get('tool_name', ''),
+              'input': guard.redact(str(what))[:DENIAL_INPUT_CHARS],
+              'reason': reason.split('. ')[0][:200]}
+    try:
+        with open(state_dir(root) / guard.DENIALS_FILE, 'a') as f:
+            f.write(json.dumps(record) + '\n')
+    except OSError:
+        pass
+
+
 def _write_scope(root):
     try:
-        return Solve.load(root).allowed_scope_write
+        solve = Solve.load(root)
+        return [*solve.allowed_scope_write, str(solve.tmp_dir)]
     except HarnessError:
         return []
 

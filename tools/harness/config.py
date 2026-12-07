@@ -13,21 +13,20 @@ EXPERIMENTS_DIR = BUILD_RUN_DIR / 'experiments'
 MACHINES_DIR = BUILD_RUN_DIR / 'machines'
 SOLVE_FILE = 'solve.json'
 # Paths the template owns: versioned in the boilerplate, replaced wholesale by
-# `harness upgrade`, and off-limits to a task session (a template fix goes
-# through `harness feedback add` or a maintenance session). `maintenance.py`
+# `harness upgrade`, and off-limits to a task session (unless the human names
+# the path in allowed-scope.write). `instance.py`
 # imports this so the upgrade scope and the write guard cannot drift apart.
-BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
+BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE',
+                     'agenticon',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
-                     '.claude', '.opencode', '.agents',
+                     '.claude', '.opencode', '.agents', 'extensions',
                      'skills', 'agents', 'tools', 'tests', 'docs')
-# Env var that marks a session as harness maintenance: the template write
-# guard stands down so the session may edit the template.
-MAINTENANCE_ENV = 'HARNESS_MAINTENANCE'
 # Instance directories, relative to the repo root. One place so the guard, the
 # artifact, the session context and the defaults cannot drift apart.
 LAB_RECORD_DIR = 'lab_record'
 OUTPUT_DIR = 'workspace/output'
 TMP_DIR = 'workspace/tmp'
+HINTS_DIR = 'workspace/hints'
 BASELINE_DIR = 'tests/baseline'
 # Build environments are named directories under icon.build-dir.
 ENV_NAME = re.compile(r'[A-Za-z][\w.-]*')
@@ -156,7 +155,7 @@ class Solve:
     @property
     def icon_machine(self):
         """The machine profile under tools/build_and_run_icon/machines/."""
-        return self.get('icon', 'machine') or 'gb10'
+        return self.get('icon', 'machine') or 'gcc'
 
     @property
     def machine_dir(self):
@@ -170,8 +169,7 @@ class Solve:
     @property
     def machine_profile(self):
         """machines/<icon.machine>/profile.json: environment (the mkexp
-        ENVIRONMENT), kinds (the builds, first is the default), gpu, legacy
-        (whether it has a legacy/ run layout)."""
+        ENVIRONMENT), kinds (the builds, first is the default), gpu."""
         with open(self.machine_dir / 'profile.json') as f:
             return json.load(f)
 
@@ -192,17 +190,18 @@ class Solve:
     def replaces_fortran(self):
         """Build-record flag keys of a sub-build that replaces part of
         ICON's Fortran, e.g. "C++ externals/ocean_cpp" (solve.json
-        port.replaces-fortran)."""
-        return tuple(self.get('port', 'replaces-fortran', default=[]) or [])
+        verify.replaces-fortran)."""
+        return tuple(self.get('verify', 'replaces-fortran', default=[]) or [])
 
     @property
     def tmp_dir(self):
-        return self.path('tmp', 'path') or self.root / TMP_DIR
-
-    @property
-    def tmp_persist(self):
-        value = str(self.get('tmp', 'persist', default='no')).lower()
-        return value in ('yes', 'true', '1')
+        """The agent's scratch directory: `tmp` (a path; the older
+        {"path": ...} form still reads), else workspace/tmp. The agent uses
+        it instead of the system /tmp, which the write guard denies."""
+        value = self.get('tmp')
+        if isinstance(value, dict):
+            value = _expand(value.get('path', ''))
+        return self._resolve(value) if value else self.root / TMP_DIR
 
     @property
     def run_root(self):
@@ -232,10 +231,6 @@ class Solve:
     @property
     def git_identity(self):
         return self.get('git', 'user-name'), self.get('git', 'user-email')
-
-    @property
-    def budget(self):
-        return self.get('allowed-scope', 'budget', default={}) or {}
 
     @property
     def definition_of_done(self):

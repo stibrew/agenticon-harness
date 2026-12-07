@@ -75,7 +75,7 @@ class GateTest(unittest.TestCase):
     def test_cpp_ocean_flags_compare_with_the_fortran_ocean(self):
         # ADR-0020 H6: the cpp member (build-20261109T214130Z) records
         # "C++ externals/ocean_cpp"; the Fortran reference has no such key.
-        # solve.json port.replaces-fortran names it.
+        # solve.json verify.replaces-fortran names it.
         replaces = ('C++ externals/ocean_cpp',)
         ref = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2'}
         cpp = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2',

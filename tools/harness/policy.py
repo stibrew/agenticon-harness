@@ -24,7 +24,8 @@ ALLOWED_COMMANDS = (
     'tools/bin/*', './tools/bin/*', 'git status', 'git diff', 'git log',
     'git show', 'git branch', 'git rev-parse', 'git add', 'git commit',
     'git checkout', 'git switch', 'git stash', 'git fetch', 'git rm',
-    'git remote', 'git ls-files', 'git ls-tree', 'git submodule status',
+    'git remote -v', 'git remote show', 'git remote get-url',
+    'git ls-files', 'git ls-tree', 'git submodule status',
     'python3', 'make', 'ls', 'cat',
     'head', 'tail', 'wc', 'grep', 'find', 'df', 'free', 'nproc',
     'nvidia-smi', 'cuobjdump', 'ldd')
@@ -36,7 +37,6 @@ READONLY_ALLOWED_COMMANDS = (
     'git status', 'git log *', 'git diff *', 'git show *', 'git branch *',
     'tools/bin/icon status *', 'tools/bin/icon verify *',
     './tools/bin/icon status *', './tools/bin/icon verify *',
-    'tools/bin/icon portmap check *', './tools/bin/icon portmap check *',
     'tools/bin/icon compare *', './tools/bin/icon compare *',
     'tools/bin/harness session status',
     './tools/bin/harness session status')
@@ -48,9 +48,27 @@ SHELL_META_PATTERNS = ('*;*', '*&&*', '*||*', '*|*', '*$(*', '*<(*')
 # only writer under both runtimes.
 READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**') + tuple(
     '/' + p + ('**' if p.endswith('/') else '') for p in guard.EVIDENCE_PATHS)
+# Credentials no session reads (guard.is_secret is the hook's fuller check).
+SECRET_READ_PATHS = tuple(
+    '~/' + p + '/**' for p in guard.SECRET_HOME_DIRS) + tuple(
+    '~/' + p for p in guard.SECRET_HOME_FILES) + ('**/.env', '**/.env.*')
+# Destructive git commands and git configuration that can hide a push; the
+# guard sees the spellings these prefixes miss.
+DENIED_COMMANDS += ('git reset --hard', 'git clean', 'git stash drop',
+                    'git stash clear',
+                    'git checkout .', 'git checkout -- .', 'git restore .',
+                    'git branch -D', 'git branch -f', 'git switch -f',
+                    'git checkout -f', 'git checkout -B', 'git update-ref',
+                    'git config alias*', 'git -c alias*', 'git remote add',
+                    'git remote set-url', 'git remote rename',
+                    'git remote remove', 'tools/bin/harness upgrade',
+                    './tools/bin/harness upgrade',
+                    'tools/bin/harness init --force',
+                    './tools/bin/harness init --force')
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
-TOOL_MATCHERS = {'PreToolUse': 'Bash|Edit|Write|MultiEdit|NotebookEdit'}
+TOOL_MATCHERS = {'PreToolUse': ('Bash|Edit|Write|MultiEdit|NotebookEdit|'
+                                  'Read|Grep|Glob')}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
@@ -164,7 +182,8 @@ def claude_settings():
         'permissions': {
             'allow': [_bash_rule(c) for c in ALLOWED_COMMANDS],
             'deny': ([_bash_rule(c) for c in DENIED_COMMANDS]
-                     + [f'Edit({p})' for p in READ_ONLY_PATHS])},
+                     + [f'Edit({p})' for p in READ_ONLY_PATHS]
+                     + [f'Read({p})' for p in SECRET_READ_PATHS])},
         'env': {'HARNESS_RUNTIME': 'claude-code'},
         'hooks': hooks}
 

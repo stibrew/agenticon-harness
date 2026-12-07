@@ -7,14 +7,14 @@ import sys
 from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, icon, labrecord
-from harness import hooks, issues, maintenance, policy, pr, session
+from harness import extensions, hooks, issues, instance, policy, pr, session
 from harness.config import ROOT, Solve
 from verification import runcheck
 
 
 def main(group, argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    commands = COMMANDS[group]
+    commands = {**COMMANDS[group], **extensions.commands(ROOT, group)}
     if not argv or argv[0] not in commands:
         asked = bool(argv) and argv[0] in ('-h', '--help')
         print(f"usage: {group} {{{','.join(commands)}}} ...\n"
@@ -289,91 +289,6 @@ def icon_compare(argv):
     return 0 if result['passed'] else 1
 
 
-def icon_quality(argv):
-    p = _parser('icon quality', 'Run the software-engineering gate in '
-                'solve.json quality (build with warnings as errors, static '
-                'analysis, format, tests, sanitizers, coverage floor, port '
-                'map) under the machine lock. Recorded in the verify ledger.')
-    p.add_argument('--json', action='store_true')
-    a = p.parse_args(argv)
-    from verification import quality
-    solve = Solve.load()
-    lk = icon.lock(solve)
-    owner = f'quality:{os.getpid()}'
-    # Queue behind a running job as icon run and icon build do (0.9.0).
-    lk.acquire_wait(owner, float(solve.run_gate.get('lock-wait-s', 7200)),
-                    icon.LOCK_POLL_S,
-                    lambda held: print(f"[agenticon] {owner}: machine lock held "
-                                       f"by {(held or {}).get('owner', '?')}; "
-                                       'queued', file=sys.stderr, flush=True))
-    heartbeat = icon.Heartbeat(lk)
-    heartbeat.start()
-    try:
-        result = quality.run(solve)
-    finally:
-        heartbeat.stop()
-        lk.release(owner)
-    print(json.dumps(result, indent=2, default=str) if a.json
-          else quality.format_result(result))
-    return 0 if result['passed'] else 1
-
-
-def icon_portmap(argv):
-    p = _parser('icon portmap', 'The Fortran-to-C++ port map: init writes a '
-                'skeleton with every procedure in scope; check validates one '
-                '(unmapped, missing, stub or still-linked procedures fail).')
-    p.add_argument('action', choices=['init', 'check'])
-    p.add_argument('path', help='port map JSON (e.g. '
-                   'workspace/output/port/portmap.json)')
-    p.add_argument('--fortran-dir', action='append', default=[],
-                   help='with init: directory under icon.source-dir, '
-                        'repeatable (default: the source directory of '
-                        'solve.json icon.component)')
-    p.add_argument('--executable', default='',
-                   help='with check: candidate executable for the link check')
-    a = p.parse_args(argv)
-    from harness import util
-    from verification import portmap
-    solve = Solve.load()
-    src = solve.require_icon()
-    path = Path(a.path)
-    if a.action == 'init':
-        if path.exists():
-            raise HarnessError(f'{path} exists; init writes a new map only')
-        dirs = a.fortran_dir
-        if not dirs:
-            from harness.components import COMPONENTS
-            entry = COMPONENTS.get(solve.icon_component)
-            if entry is None:
-                raise HarnessError('name the Fortran to port: --fortran-dir '
-                                   'DIR, or solve.json icon.component (atmo, '
-                                   'ocean, land)')
-            dirs = [entry['source']]
-        data = portmap.skeleton(src, dirs)
-        util.write_json(path, data)
-        print(f"[agenticon] {len(data['entries'])} procedures in {path}")
-        return 0
-    data = util.read_json(path)
-    if data is None:
-        raise HarnessError(f'{path} missing or not JSON')
-    result = portmap.check(data, src, solve.get(
-        'port', 'excluded-approved', default=[]) or [],
-        a.executable or None)
-    c = result['counts']
-    print(f"{'PASS' if result['passed'] else 'FAIL'} port map: "
-          f"{c['procedures']} procedures, {c['ported']} ported, "
-          f"{c['excluded']} excluded, {c['unmapped']} unmapped")
-    for line in result['problems'][:30]:
-        print(f'  [FAIL] {line}')
-    if len(result['problems']) > 30:
-        print(f"  ... {len(result['problems']) - 30} more")
-    for line in result['warnings'][:10]:
-        print(f'  [WARN] {line}')
-    return 0 if result['passed'] else 1
-
-
-# --- harness <command> ---------------------------------------------------
-
 def harness_commit(argv):
     p = _parser('harness commit', 'Path-scoped commit with the solve.json '
                 'identity: the harness repo (default), the ICON tree before a '
@@ -434,7 +349,7 @@ def harness_session(argv):
     e.add_argument('--skills-gained', default='',
                    help='path of a skill written this session')
     e.add_argument('--task-complete', action='store_true',
-                   help='definition of done met; empties tmp if not persisted')
+                   help='definition of done met; empties workspace/tmp')
     e.add_argument('--emit-artifact', action='store_true',
                    help='also write the session artifact (lab record, '
                         'deliverables, provenance) to solve.json '
@@ -645,23 +560,29 @@ def harness_sync(argv):
     return 0
 
 
-def harness_feedback(argv):
-    p = _parser('harness feedback', 'Feedback about the harness itself, '
-                'written in an instance for the boilerplate.')
-    sub = p.add_subparsers(dest='cmd', required=True)
-    add = sub.add_parser('add')
-    add.add_argument('--target', required=True,
-                     help='what to change: skills/<name>, AGENTS.md, '
-                          'tools/..., policy')
-    add.add_argument('--kind', required=True, choices=maintenance.KINDS)
-    add.add_argument('--title', required=True)
-    add.add_argument('--body', default='', help='what and why, with numbers')
-    add.add_argument('--evidence', default='', help='run and session ids')
-    a = p.parse_args(argv)
-    path = maintenance.feedback_add(ROOT, a.target, a.kind, a.title,
-                                    a.body, a.evidence)
-    print(f'[agenticon] wrote {path.relative_to(ROOT)}')
-    return 0
+# Environment variables an agent runtime sets for the commands it runs.
+AGENT_ENV = ('HARNESS_RUNTIME', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT',
+             'OPENCODE', 'AGENT')
+
+
+def _require_human(what, word):
+    """Commands that replace the harness or delete the record are the
+    human's. They refuse inside an agent runtime and without a terminal,
+    and they ask for `word` to be typed. The guard denies them as well;
+    this holds where there is no hook (opencode)."""
+    inside = [name for name in AGENT_ENV if os.environ.get(name)]
+    if inside:
+        raise HarnessError(
+            f'{what}, so it is run by the human from their own terminal, '
+            f'not from an agent session ({inside[0]} is set). An agent '
+            'records the need under "Needs human" in lab_record/STATE.md.')
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise HarnessError(
+            f'{what}, so it needs a terminal to confirm at: run it '
+            'yourself, interactively.')
+    answer = input(f'[agenticon] {what}. Type "{word}" to continue: ')
+    if answer.strip() != word:
+        raise HarnessError('not confirmed; nothing was changed')
 
 
 def harness_upgrade(argv):
@@ -672,7 +593,9 @@ def harness_upgrade(argv):
     p.add_argument('--url', default='',
                    help='boilerplate repository, to add the remote once')
     a = p.parse_args(argv)
-    result = maintenance.upgrade(ROOT, a.remote, a.branch, a.url)
+    _require_human('harness upgrade replaces the template, the guard '
+                   'included', 'upgrade')
+    result = instance.upgrade(ROOT, a.remote, a.branch, a.url)
     if not result['updated']:
         print(f"[agenticon] up to date (version {result['version'] or '?'})")
         return 0
@@ -688,7 +611,10 @@ def harness_init(argv):
     p.add_argument('--force', action='store_true',
                    help='reset even though runs or sessions are recorded')
     a = p.parse_args(argv)
-    maintenance.init(ROOT, a.force)
+    if a.force:
+        _require_human('harness init --force deletes the lab record',
+                       'reset')
+    instance.init(ROOT, a.force)
     print('[agenticon] instance initialised; fill solve.json and start a '
           'session')
     return 0
@@ -701,10 +627,9 @@ def harness_hook(argv):
 COMMANDS = {
     'icon': {'build': icon_build, 'experiment': icon_experiment,
              'run': icon_run, 'status': icon_status, 'verify': icon_verify,
-             'compare': icon_compare, 'quality': icon_quality,
-             'portmap': icon_portmap},
+             'compare': icon_compare},
     'harness': {'commit': harness_commit, 'session': harness_session,
-                                'feedback': harness_feedback, 'hook': harness_hook,
+                'hook': harness_hook,
                 'sync': harness_sync,
                 'upgrade': harness_upgrade, 'init': harness_init,
                 'dod': harness_dod, 'artifact': harness_artifact,

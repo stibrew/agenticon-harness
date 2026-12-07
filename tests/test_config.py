@@ -31,6 +31,30 @@ class PathsTest(unittest.TestCase):
         self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
         self.assertEqual(solve.run_root, self.root / 'lab_record')
 
+    def test_tmp_is_a_path_with_a_default(self):
+        (self.root / 'solve.json').write_text(json.dumps({'name': 'x'}))
+        self.assertEqual(Solve.load(self.root).tmp_dir,
+                         self.root / 'workspace' / 'tmp')
+        (self.root / 'solve.json').write_text(json.dumps(
+            {'name': 'x', 'tmp': '/scratch/agent'}))
+        self.assertEqual(str(Solve.load(self.root).tmp_dir), '/scratch/agent')
+
+    def test_task_complete_empties_only_scratch_inside_the_harness(self):
+        from harness import session
+        inside = self.root / 'workspace' / 'tmp'
+        inside.mkdir(parents=True, exist_ok=True)
+        (inside / 'a.txt').write_text('x')
+        (self.root / 'solve.json').write_text(json.dumps({'name': 'x'}))
+        session.clean_tmp(self.root)
+        self.assertFalse((inside / 'a.txt').exists())
+        outside = support.make_root()
+        self.addCleanup(support.remove, outside)
+        (outside / 'keep.txt').write_text('x')
+        (self.root / 'solve.json').write_text(json.dumps(
+            {'name': 'x', 'tmp': str(outside)}))
+        session.clean_tmp(self.root)
+        self.assertTrue((outside / 'keep.txt').exists())
+
     def test_default_env_dir_is_icon_experiments(self):
         solve = self.load({'source-dir': '/abs/icon'})
         self.assertEqual(str(solve.icon_env_dir), '/abs/icon/experiments')
@@ -62,11 +86,10 @@ class PathsTest(unittest.TestCase):
                     solve.env_dir(bad)
 
     def test_machine_profile(self):
-        solve = self.load({})
-        self.assertEqual(solve.icon_machine, 'gb10')
+        solve = self.load({'machine': 'gb10'})
         self.assertEqual(solve.machine_profile['kinds'], ['gpu', 'cpu'])
-        self.assertTrue(solve.machine_profile['legacy'])
-        solve = self.load({'machine': 'gcc'})
+        solve = self.load({})
+        self.assertEqual(solve.icon_machine, 'gcc')
         self.assertEqual(solve.machine_profile['kinds'], ['cpu'])
         self.assertFalse(solve.machine_profile['gpu'])
         solve = self.load({'machine': 'nowhere'})

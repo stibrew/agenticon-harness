@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from harness import HarnessError, gitutil, labrecord, registry, util
+from harness import HarnessError, gitutil, guard, labrecord, registry, util
 from harness.config import Solve, state_dir
 
 STATS = 'session_stats.csv'
@@ -64,7 +64,7 @@ def session_age_s(root, data=None):
     return max(0.0, time.time() - ts)
 
 
-def start(root, session_id='', transcript=''):
+def start(root, session_id='', transcript='', source=''):
     """Marks a session start and returns the context text for the agent."""
     session_id = session_id or f'local-{util.stamp()}'
     now = time.time()
@@ -72,9 +72,35 @@ def start(root, session_id='', transcript=''):
             'started_ts': now, 'heartbeat': util.utc_now(),
             'heartbeat_ts': now, 'transcript': transcript}
     util.write_json(session_file(root), data)
+    from harness import unattended
+    unattended.session_started(root, session_id, source)
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
+    _ensure_dod(root)
+    _link_extensions(root)
     return context(root, data)
+
+
+def _link_extensions(root):
+    """Links the skills of the extensions solve.json enables into skills/
+    (harness.extensions); context() reports a bad extensions list."""
+    from harness import extensions  # lazy: avoids a config import cycle
+    try:
+        extensions.link_skills(root)
+    except (HarnessError, OSError):
+        pass
+
+
+def _ensure_dod(root):
+    """Creates lab_record/dod.md at the first session of a task, so the
+    human does not run `harness dod init` between editing solve.json and
+    starting the agent. An existing checklist is left alone."""
+    from harness import dod  # lazy: avoids a config import cycle
+    try:
+        if not (Path(root) / dod.DOD).is_file() and dod.item_specs(root):
+            dod.write(root)
+    except HarnessError:
+        pass  # context() reports what is wrong with the definition of done
 
 
 def outcome_file(root, session_id):
@@ -85,15 +111,14 @@ def context(root, session=None):
     """What a fresh agent needs first: task, state, log tail, git, jobs."""
     root = Path(root)
     session = session or current(root)
-    try:
-        harness_version = (root / 'VERSION').read_text().strip()
-    except FileNotFoundError:
-        harness_version = '?'
+    harness_version = util.harness_version(root) or '?'
     lines = [f"[agenticon] session {session.get('id', '?')} started "
              f"{session.get('started', '?')}; harness {harness_version}"]
     try:
         solve = Solve.load(root)
-        goal = solve.goal or '(goal not set in solve.json)'
+        goal = solve.goal or ('(the GitHub issues below)'
+                              if solve.get('github', default=None)
+                              else '(goal not set in solve.json)')
         lines.append(f'[agenticon] task "{solve.name}": {goal}')
         lines.append(f'[agenticon] icon.source-dir: '
                      f'{solve.icon_source_dir or "(not set)"}; build-dir: '
@@ -104,6 +129,16 @@ def context(root, session=None):
     if solve is not None:
         from harness import issues, pr  # local: network only when configured
         lines.extend(issues.task_lines(root))
+        from harness import extensions
+        try:
+            for name in extensions.enabled(root):
+                skills = ', '.join(d.name for d in
+                                   extensions.skill_dirs(root, name))
+                lines.append(f'[agenticon] extension {name}: read '
+                             f'extensions/{name}/README.md'
+                             + (f'; skills {skills}' if skills else ''))
+        except HarnessError as e:
+            lines.append(f'[agenticon] {e}')
         record = pr.load(root)
         if record:
             lines.append(
@@ -128,6 +163,9 @@ def context(root, session=None):
         lines.append(f'[agenticon] {dod.summary(root)}')
         from verification import ledger  # lazy, as above
         lines.append(f'[agenticon] {ledger.summary(solve)}')
+        from harness import unattended
+        lines.append(f'[agenticon] {unattended.summary(root)}')
+    lines.extend(_denial_lines(root, session.get('id')))
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')
@@ -143,6 +181,20 @@ def context(root, session=None):
                  '"...", tools/bin/harness commit -m "..." lab_record '
                  'session_stats.csv (AGENTS.md, Session protocol).')
     return '\n'.join(lines)
+
+
+def _denial_lines(root, session_id):
+    """What the guard denied in the session before this one."""
+    earlier = [d for d in guard.denials(root)
+               if d.get('session') != session_id]
+    if not earlier:
+        return []
+    last = earlier[-1].get('session', '')
+    count = sum(1 for d in earlier if d.get('session', '') == last)
+    return [f'[agenticon] the command guard denied {count} call(s) in the '
+            f"previous session ({last or 'no id'}); "
+            f'{len(earlier)} in all (.harness/guard-denials.jsonl). The '
+            f"last: {earlier[-1].get('reason', '')}"]
 
 
 def _head(path, n):
@@ -262,9 +314,12 @@ def clean_tmp(root):
         solve = Solve.load(root)
     except HarnessError:
         return
-    if solve.tmp_persist or not solve.tmp_dir.is_dir():
+    tmp = solve.tmp_dir
+    # Only scratch inside the harness is emptied: a `tmp` override may point
+    # at a directory other things use.
+    if not tmp.is_dir() or Path(root).resolve() not in tmp.resolve().parents:
         return
-    for child in solve.tmp_dir.iterdir():
+    for child in tmp.iterdir():
         if child.name == '.gitkeep':
             continue
         if child.is_dir() and not child.is_symlink():

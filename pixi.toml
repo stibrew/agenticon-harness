@@ -1,6 +1,6 @@
 [workspace]
 name = "agenticon"
-version = "0.1.0"
+version = "0.12.0"
 description = "Long-horizon harness for agentic work on the ICON climate model: CLIs, verification and ICON build/run wrappers."
 authors = ["Siddhant Tibrewal <siddhant.tibrewal@mpimet.mpg.de>"]
 channels = ["conda-forge"]

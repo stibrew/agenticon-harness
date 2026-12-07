@@ -36,6 +36,10 @@ class ModelRootScriptsTest(unittest.TestCase):
         mkexp = self.src / 'utils' / 'mkexp' / 'mkexp'
         mkexp.write_text(FAKE_MKEXP)
         mkexp.chmod(0o755)
+        self.tmpl = self.src / 'run' / 'mkexp' / 'defaults'
+        self.tmpl.mkdir(parents=True)
+        (self.tmpl / 'DEFAULT.run.tmpl').write_text(
+            '#%  for process in JOB.processes.sections|d([]):\n')
         self.env = self.root / 'build' / 'baseline'
         run = self.env / 'build_dir' / 'icon_cpu_test' / 'run'
         run.mkdir(parents=True)
@@ -43,7 +47,7 @@ class ModelRootScriptsTest(unittest.TestCase):
         self.config = self.root / 'oce_exp.config'
         self.config.write_text('INITIAL_DATE = 2010-01-01T00:00:00Z\n')
         solve = json.loads((self.root / 'solve.json').read_text())
-        solve['icon'] = {'source-dir': str(self.src)}
+        solve['icon'] = {'source-dir': str(self.src), 'machine': 'gb10'}
         (self.root / 'solve.json').write_text(json.dumps(solve))
         self.solve = Solve.load(self.root)
 
@@ -81,13 +85,10 @@ class ModelRootScriptsTest(unittest.TestCase):
         self.assertEqual(values['scripts_dir'], str(scripts))
 
 
-    def test_machine_without_legacy_refuses_the_old_layout(self):
-        # The fake tree has no new-layout DEFAULT.run.tmpl: icon-2026.04.
-        data = json.loads((self.root / 'solve.json').read_text())
-        data['icon']['machine'] = 'gcc'
-        (self.root / 'solve.json').write_text(json.dumps(data))
+    def test_icon_before_the_processes_template_is_refused(self):
+        (self.tmpl / 'DEFAULT.run.tmpl').write_text('#% if JOB.hybrid:\n')
         solve = Solve.load(self.root)
-        with self.assertRaisesRegex(HarnessError, 'supports only the newer'):
+        with self.assertRaisesRegex(HarnessError, 'no longer supports'):
             icon.generate_experiment(solve, str(self.config), (),
                                      build='cpu', env_dir=self.env)
 

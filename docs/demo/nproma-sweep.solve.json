@@ -1,12 +1,9 @@
 {
-    "entry-point": "manual",
-    "entry-url": "",
     "name": "nproma-sweep",
     "goal": "Find the fastest nproma for cpl_r2b4 on gb10 with output identical to the baseline",
     "background": "Example task for the harness demo GIF (docs/demo/harness-demo.tape).",
     "description": "Sweep nproma for the atmosphere on the GPU, verify each run against the baseline, record the fastest.",
     "hints": "",
-    "references": [],
     "definition-of-done": [
         "Baseline run verified and set",
         "Every nproma run verified against the baseline",
@@ -14,20 +11,13 @@
     ],
     "allowed-scope": {
         "write": ["lab_record/", "workspace/output/"],
-        "read-only": [],
-        "budget": {"sessions": 5, "gpu-hours": 4}
+        "unattended": {"max-sessions": 5, "max-gpu-hours": 4}
     },
-    "output": {"target-repo": ""},
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
-        "env": "baseline",
         "machine": "gb10",
-        "component": "atmo",
-        "branch": "",
         "experiment": "cpl_r2b4"
     },
-    "git": {"user-name": "demo-agent", "user-email": "demo-agent@example.org"},
-    "tmp": {"path": "./workspace/tmp", "persist": "no"},
-    "run": {"path": "./lab_record/"}
+    "git": {"user-name": "demo-agent", "user-email": "demo-agent@example.org"}
 }

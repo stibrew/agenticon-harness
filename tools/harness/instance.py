@@ -1,9 +1,8 @@
-"""The boilerplate loop: instance init, harness feedback, upgrade.
+"""Instance init and upgrade.
 
-Instances are clones of the boilerplate. Feedback about the harness is
-written in the instance (feedback_add) for the human to carry to the
-boilerplate; newer harness versions come back with upgrade, which also
-migrates solve.json. The human pushes in both directions.
+Instances are clones of the boilerplate: init creates the instance files,
+upgrade brings in a newer harness version and migrates solve.json. The
+human pushes.
 """
 import json
 import os
@@ -15,78 +14,43 @@ from pathlib import Path
 from harness import HarnessError, gitutil, labrecord, registry, session
 from harness import util
 from harness import config
-from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
+from harness.config import (BASELINE_DIR, HINTS_DIR, OUTPUT_DIR, Solve,
+                            TMP_DIR)
 
-FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
-# A blank task definition `harness init` writes when a fresh template clone has
-# no solve.json (the file is gitignored in the template).
+# The task definition `harness init` writes when a fresh template clone has
+# no solve.json (the file is gitignored in the template): only what the human
+# has to fill in. The task fields are what a good issue holds (what, why,
+# how, done when); a task that comes from GitHub issues replaces them with a
+# `github` block. Every other key has a default and is optional; README.md
+# lists them.
 SOLVE_TEMPLATE = {
-    'entry-point': 'manual',
-    'entry-url': '',
     'name': '',
     'goal': '',
     'background': '',
     'description': '',
     'hints': '',
-    'references': [],
     'definition-of-done': [],
     'allowed-scope': {
         'write': [],
-        'read-only': [],
-        'budget': {'sessions': None, 'gpu-hours': None},
+        'unattended': {'max-sessions': None, 'max-gpu-hours': None},
     },
-    'output': {'target-repo': ''},
     'icon': {'source-dir': './workspace/repo/icon',
-             'build-dir': './workspace/runtime/build', 'env': 'baseline',
-             'branch': '', 'experiment': '', 'machine': 'gb10',
-             'component': ''},
+             'build-dir': './workspace/runtime/build',
+             'machine': 'gcc', 'experiment': ''},
     'git': {'user-name': '', 'user-email': ''},
-    'tmp': {'path': './workspace/tmp', 'persist': 'no'},
-    'run': {'path': './lab_record/'},
 }
-VERSION_FILE = 'VERSION'
-KINDS = ('fix', 'addition', 'removal')
+# Keys no code ever read; `init --force` drops them from an older solve.json.
+RETIRED_FIELDS = ('entry-point', 'entry-url')
 # solve.json fields that describe the task; paths and defaults are kept.
 # Lab-record entries of the last task that init --force removes besides the
 # registries and directories it recreates.
-ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality')
-TASK_FIELDS = ('entry-url', 'name', 'goal', 'background', 'description',
-               'hints', 'references', 'definition-of-done')
+ISSUE_RECORDS = ('dod.md', 'dod-source.json', 'pr', 'verify')
+TASK_FIELDS = ('name', 'goal', 'background', 'description', 'hints',
+               'references', 'definition-of-done')
 
 
 def version(root):
-    try:
-        return (Path(root) / VERSION_FILE).read_text().strip()
-    except FileNotFoundError:
-        return ''
-
-
-def slugify(text):
-    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:60] or 'item'
-
-
-# --- feedback, written in an instance -------------------------------------
-
-def feedback_add(root, target, kind, title, body='', evidence=''):
-    root = Path(root)
-    if kind not in KINDS:
-        raise HarnessError(f'kind must be one of {", ".join(KINDS)}')
-    try:
-        instance = Solve.load(root).name
-    except HarnessError:
-        instance = ''
-    path = root / FEEDBACK_DIR / f'{slugify(title)}.md'
-    if path.exists():
-        raise HarnessError(f'{path} exists; sharpen it instead of adding '
-                           'a second item')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f'---\ntarget: {target}\nkind: {kind}\nversion: {version(root)}\n'
-        f'instance: {instance}\nevidence: {evidence}\n'
-        f'added: {util.utc_now()[:10]}\n---\n# {title}\n\n{body.strip()}\n')
-    labrecord.append_log(root, 'learned', f'harness feedback: {title}',
-                         f'{path.relative_to(root)} -> {target}')
-    return path
+    return util.harness_version(root)
 
 
 # --- upgrade, run in an instance -------------------------------------------
@@ -158,8 +122,7 @@ def upgrade(root, remote='upstream', branch='main', url=''):
                         *owned).strip()
     if dirty:
         raise HarnessError('uncommitted changes in boilerplate-owned paths; '
-                           'commit them (or file them as harness feedback) '
-                           'first:\n' + dirty)
+                           'commit them first:\n' + dirty)
     name, email = Solve.load(root).git_identity
     if not name or not email:
         raise HarnessError('the upgrade commits; set solve.json '
@@ -322,7 +285,7 @@ def init(root, force=False):
                            'pass --force to reset it as a new instance')
     for name, text in labrecord.TEMPLATES.items():
         (lab / name).write_text(text)
-    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'sessions'):
+    for sub in ('runs', 'builds', 'backlog', 'sessions'):
         directory = lab / sub
         (directory).mkdir(parents=True, exist_ok=True)
         for child in directory.iterdir():
@@ -348,6 +311,10 @@ def init(root, force=False):
         blank_solve(solve_path)
     else:
         solve_path.write_text(json.dumps(SOLVE_TEMPLATE, indent=4) + '\n')
+    # Starting material is the human's; init creates the directory and
+    # never empties it.
+    (root / HINTS_DIR).mkdir(parents=True, exist_ok=True)
+    (root / HINTS_DIR / '.gitkeep').touch()
     for keep in (OUTPUT_DIR, TMP_DIR, BASELINE_DIR):
         directory = root / keep
         directory.mkdir(parents=True, exist_ok=True)
@@ -374,25 +341,30 @@ def blank_solve(path):
     if not path.is_file():
         return
     data = json.loads(path.read_text())
+    retired = [key for key in RETIRED_FIELDS if data.pop(key, None) is not None]
     for key in TASK_FIELDS:
         if isinstance(data.get(key), list):
             data[key] = []
         elif key in data:
             data[key] = ''
     scope = data.setdefault('allowed-scope', {})
-    scope['write'], scope['read-only'] = [], []
-    scope['budget'] = {k: None for k in scope.get('budget', {})} or {
-        'sessions': None, 'gpu-hours': None}
+    scope['write'] = []
+    if scope.pop('read-only', None) is not None:  # nothing ever enforced it
+        retired.append('allowed-scope.read-only')
+    if retired:
+        print('[agenticon] solve.json: removed retired keys '
+              + ', '.join(retired))
+    scope.pop('budget', None)  # retired: allowed-scope.unattended caps
+    scope['unattended'] = {'max-sessions': None, 'max-gpu-hours': None}
     if isinstance(data.get('github'), dict):
         # The repository outlives the task; issues, packets and PR rules
         # were the last task's.
         data['github'] = {k: v for k, v in data['github'].items()
                           if k == 'repo'}
-    output = data.setdefault('output', {})
-    if isinstance(output, dict):
-        output.setdefault('target-repo', '')
     for key in ('user-name', 'user-email'):
         data.setdefault('git', {})[key] = ''
-    for key in ('branch', 'experiment'):
-        data.setdefault('icon', {})[key] = ''
+    icon = data.setdefault('icon', {})
+    icon['experiment'] = ''
+    if 'branch' in icon:
+        icon['branch'] = ''
     path.write_text(json.dumps(data, indent=4) + '\n')

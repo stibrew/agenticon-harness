@@ -7,11 +7,10 @@ from pathlib import Path
 _ASSIGN = re.compile(r'^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$')
 _DURATION = re.compile(
     r'^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$')
-# `exec` in the legacy [[[hybrid]]] layout, `command` in [[[processes]]].
+# `command` in [[[processes]]], a top-level <COMPONENT>_COMMAND, or `exec`.
 _EXEC = (r'^(\s*(?:exec|command|[A-Z]+_COMMAND)\s*=\s*)'
          r'\S*icon_{kind}_[^/\s]*/bin/icon'
          r'\s*$')
-_MPI_COMMAND = re.compile(r'^(\s*command\s*=\s*)\S*mpmd-launch\.sh\s*$', re.M)
 
 
 def top_level_values(path):
@@ -128,22 +127,19 @@ def prepare_config(src_config, env_dir, out_path, environment):
 def prepare_environment(src_dir, out_dir, env_dir, fill=None):
     """Copies the machine's mkexp environment with paths for env_dir.
 
-    src_dir is machines/<name> or its legacy/. Executable paths are pointed
-    at the builds in env_dir, a legacy [MPI] command naming mpmd-launch.sh
-    at src_dir's copy of it, and each {key} of `fill` is replaced by its
-    value (cpus, input_root).
+    src_dir is machines/<name>. Executable paths are pointed at the builds
+    in env_dir, and each {key} of `fill` is replaced by its value (cpus,
+    input_root).
     """
     src = Path(src_dir) / 'mkexp' / 'environments'
     dst = Path(out_dir) / 'mkexp' / 'environments'
     shutil.rmtree(dst, ignore_errors=True)
     dst.mkdir(parents=True)
-    launcher = Path(src_dir) / 'mpmd-launch.sh'
     for path in src.iterdir():
         if path.suffix != '.config':
             shutil.copy2(path, dst / path.name)
             continue
         text = _rewrite_builds(path.read_text(), env_dir)
-        text = _MPI_COMMAND.sub(lambda m: f'{m.group(1)}{launcher}', text)
         for key, value in (fill or {}).items():
             text = text.replace(f'{{{key}}}', str(value))
         (dst / path.name).write_text(text)

@@ -86,7 +86,7 @@ END DO
 
 In C++ the array sections need explicit bounds (`a[0:n]`); with a
 `std::vector` or `mdspan` use `.data()` pointers in the clauses. Keep the
-loop bounds and order of the Fortran (`port-verification`) in the first
+loop bounds and order of the Fortran in the first
 port; tune the mapping later with measurements.
 
 ## Reference (load on demand)

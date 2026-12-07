@@ -7,8 +7,7 @@ description: MPI for ICON and its C++ port - how ICON wraps MPI (mo_mpi, mo_sync
 
 On this machine ICON usually runs one or a few ranks (one GPU, 20 cores),
 but the port must keep the multi-rank code paths: the reference is
-multi-node code, and a decomposition change is the cheapest held-out test
-(`port-verification`).
+multi-node code, and a decomposition change is the cheapest held-out test.
 
 ## How ICON does it
 

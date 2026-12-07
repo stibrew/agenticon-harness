@@ -18,6 +18,9 @@ session_stats.csv
 tests/baseline/*
 workspace/output/*
 !workspace/output/.gitkeep
+# Starting material the human gives the agent for a task (solve.json hints).
+workspace/hints/*
+!workspace/hints/.gitkeep
 
 # --- Ephemeral: large or reproducible ---------------------------------------
 # An ICON checkout placed inside the harness (solve.json icon.source-dir)

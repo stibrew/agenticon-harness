@@ -30,7 +30,8 @@ import subprocess
 from pathlib import Path
 
 from harness import util
-from verification import ledger, portmap
+from verification import ledger
+from extensions.port import portmap
 
 DEFAULT_TIMEOUT_S = 3600
 DEFAULT_REQUIRED = ('commands', 'coverage', 'portmap')
@@ -62,7 +63,7 @@ def run(solve, record=True):
     timeout_s = cfg.get('timeout-s', DEFAULT_TIMEOUT_S)
     required = cfg.get('required', list(DEFAULT_REQUIRED))
     stamp = util.stamp()
-    out_dir = solve.run_root / 'quality' / stamp
+    out_dir = solve.run_root / 'verify' / 'quality' / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
     log = out_dir / 'quality.log'
     checks = []

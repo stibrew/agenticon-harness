@@ -10,7 +10,7 @@ This guide replaces `code-style`, `code-maintainability`, `codebase-design`,
 `spec-standards-review`. It states the habits a careful engineer applies
 without thinking, because a model that does not have them will not invent
 them. Language detail lives in `fortran` and `modern-cpp`; performance in
-`performance`; ICON verification in `port-verification`.
+`performance`.
 
 What wins when rules disagree, highest first:
 
