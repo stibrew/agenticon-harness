@@ -9,7 +9,7 @@ experiments/         mkexp experiment configs, machine-neutral
   cpl_r2b4.config    coupled AES R2B4 atmosphere / ocean / land (icon-2026.10 type)
   omip_r2b4.config   ocean-only OMIP R2B4 L40
   mkexp/options/     output options the configs layer in
-  legacy/            configs for ICON before cfff867f1d (icon-2026.04)
+  legacy/            configs for ICON before cfff867f1d (icon-2026.04 up to icon-2026.10)
 machines/<name>/     one directory per machine: profile.json, configure,
                      env.sh, mkexp/environments/, optional legacy/, README.md
 ```
