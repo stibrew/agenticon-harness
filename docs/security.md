@@ -1,3 +1,8 @@
+---
+title: Security model
+nav_order: 6
+---
+
 # Security model for unattended sessions
 
 The harness is built for sessions that run for hours with no human

@@ -1,13 +1,14 @@
-# VHS tape for docs/demo/harness-demo.gif: one example task, from a fresh
-# clone of the template to the emitted session artifact.
+# VHS tape for docs/demo/harness-demo.gif: the way into the harness, from a
+# fresh clone to the point where the agent session starts.
 #
 # Re-render from the repository root after the CLIs change:
 #   vhs docs/demo/harness-demo.tape
 # Needs vhs (github.com/charmbracelet/vhs), ttyd, ffmpeg and jq on PATH.
 #
 # Every command shown runs for real against a throwaway clone in
-# /tmp/my-task. ICON itself is not built or run: that needs a machine
-# profile's toolchain, so the demo stops at `icon status` for that part.
+# /tmp/my-task. The agent itself is not started: the tape ends at the
+# command that starts it, after showing what a session begins from and one
+# call the guard refuses.
 
 Output docs/demo/harness-demo.gif
 
@@ -27,12 +28,12 @@ Enter
 Sleep 2s
 Show
 
-Type "# 1. Turn the fresh clone into an instance of one task"
+Type "# 1. A fresh clone becomes the instance of one task"
 Enter
 Sleep 500ms
-Type "tools/bin/harness init && tools/bin/harness sync"
+Type "./agenticon init"
 Enter
-Sleep 2s
+Sleep 2500ms
 
 Type "# 2. Describe the task in solve.json (here: a prepared example)"
 Enter
@@ -40,53 +41,30 @@ Sleep 500ms
 Type "cp docs/demo/nproma-sweep.solve.json solve.json"
 Enter
 Sleep 500ms
-Type `jq '{name, goal, "definition-of-done"}' solve.json`
-Enter
-Sleep 3s
-Type "tools/bin/harness dod init"
-Enter
-Sleep 2s
-Type "clear"
-Enter
-
-Type "# 3. Each agent session starts from the lab record"
-Enter
-Sleep 500ms
-Type "tools/bin/harness session start | head -n 24"
+Type `jq '{goal, "definition-of-done", "allowed-scope"}' solve.json`
 Enter
 Sleep 5s
 Type "clear"
 Enter
 
-Type "# 4. The agent works through the icon CLI (build, run, verify)"
+Type "# A session begins from the task and the lab record, not from memory"
 Enter
 Sleep 500ms
-Type "tools/bin/icon status"
+Type "./agenticon session start | head -n 12"
 Enter
-Sleep 3s
+Sleep 5s
 
-Type "# Hard rules are enforced, not just written down"
+Type "# and the rules are enforced: this is what the agent gets for a push"
 Enter
 Sleep 500ms
-Type `echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | tools/bin/harness hook`
+Type `echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' | ./agenticon hook`
 Enter
-Sleep 3s
+Sleep 5s
 Type "clear"
 Enter
 
-Type "# 5. The task cannot be closed with unticked definition-of-done items"
+Type "# 3. Start the agent in this shell and tell it to begin"
 Enter
 Sleep 500ms
-Type `tools/bin/harness session end --outcome "sweep done" --task-complete`
-Enter
-Sleep 3s
-
-Type "# ...but a session can end and emit its artifact for review"
-Enter
-Sleep 500ms
-Type `tools/bin/harness session end --outcome "planned the sweep" --emit-artifact`
-Enter
-Sleep 2s
-Type "ls workspace/output/harness-artifacts/nproma-sweep/*/"
-Enter
-Sleep 5s
+Type "claude   # or: opencode"
+Sleep 4s

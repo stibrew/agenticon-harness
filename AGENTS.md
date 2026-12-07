@@ -28,7 +28,7 @@ matters is in files and in git, never only in the conversation.
 
 | Path | Role |
 |---|---|
-| `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `README.md` explains each field. |
+| `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `docs/solve-json.md` explains each field. |
 | `skills/` | Procedures, for Claude Code (`.claude/skills`) and opencode (`.agents/skills`). |
 | `agents/` | Subagents: `verifier`, `plan-review`, `dead-end-review`, `security-reviewer`. |
 | `extensions/` | Optional parts a task turns on in `solve.json` `extensions`. The session start names the enabled ones; read each one's `README.md`. |
