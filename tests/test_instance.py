@@ -98,12 +98,12 @@ class InitTest(unittest.TestCase):
         data = json.loads((self.root / 'solve.json').read_text())
         self.assertEqual(sorted(data), ['allowed-scope', 'background',
                                         'definition-of-done', 'description',
-                                        'git', 'goal', 'icon', 'name'])
+                                        'git', 'goal', 'hints', 'icon',
+                                        'name'])
         solve = instance.Solve.load(self.root)
         self.assertEqual(solve.icon_env, 'baseline')
         self.assertEqual(solve.run_root, self.root / 'lab_record')
         self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
-        self.assertFalse(solve.tmp_persist)
 
     def test_init_force_drops_retired_keys(self):
         path = self.root / 'solve.json'

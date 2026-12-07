@@ -75,7 +75,7 @@ want it kept.
 | Kind | Lives in | Committed where |
 |---|---|---|
 | **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
-| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact |
+| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`, `workspace/hints/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 
 A task session must not edit the template (hard rule 3 in `AGENTS.md`); a
@@ -110,6 +110,7 @@ may work.
     "goal": "",
     "background": "",
     "description": "",
+    "hints": "",
     "definition-of-done": [],
     "allowed-scope": {"write": [], "budget": {"sessions": null, "gpu-hours": null}},
     "icon": {
@@ -122,8 +123,8 @@ may work.
 }
 ```
 
-**From GitHub issues**: replace `goal`, `background`, `description` and
-`definition-of-done` with the issue numbers. The issue text is the task and
+**From GitHub issues**: replace `goal`, `background`, `description`,
+`hints` and `definition-of-done` with the issue numbers. The issue text is the task and
 its checklist is the definition of done (the `github` row below has the
 details).
 
@@ -146,7 +147,9 @@ sessions or GPU hours; set both before an unattended run.
 | `name` | Short slug. Prefixes run ids and, when `icon.branch` is empty, names the ICON work branch. |
 | `goal` | One sentence: what must be true when the task is done. |
 | `background` | Why the task exists: prior work, known failures, what has been ruled out. |
-| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. Optional `hints` (where to look first, what to avoid) and `references` (papers, issues, docs, paths) keys are read by the agent the same way if you prefer to keep them apart. |
+| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
+| `hints` | A starting point that complements the background: where to look first, what to try, what to avoid, and what you put under `workspace/hints/` for the agent. That directory takes unstructured material (a reproducer, log files, a crash dump, a plot); the agent reads it and does not write there. |
+| `references` | Optional. Papers, issues, docs, paths. One entry per item. |
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
 | `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
@@ -160,7 +163,7 @@ sessions or GPU hours; set both before an unattended run.
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
-| `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
+| `tmp` | The agent's scratch directory, used instead of the system `/tmp` (which the write guard denies). A path; default `workspace/tmp`, which `harness session end --task-complete` empties. A directory outside the harness is never emptied. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 | `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives. |
 | `output.work-branch` | Optional. The branch of `output.target-repo` that code living in that repository is committed on (`harness commit --repo target`); `harness pr prepare` copies the declared code paths from it onto each PR branch. Created by the human; the harness only checks it. |

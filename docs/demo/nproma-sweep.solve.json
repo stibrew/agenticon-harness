@@ -3,6 +3,7 @@
     "goal": "Find the fastest nproma for cpl_r2b4 on gb10 with output identical to the baseline",
     "background": "Example task for the harness demo GIF (docs/demo/harness-demo.tape).",
     "description": "Sweep nproma for the atmosphere on the GPU, verify each run against the baseline, record the fastest.",
+    "hints": "",
     "definition-of-done": [
         "Baseline run verified and set",
         "Every nproma run verified against the baseline",
@@ -16,7 +17,6 @@
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
         "machine": "gb10",
-        "component": "atmo",
         "experiment": "cpl_r2b4"
     },
     "git": {"user-name": "demo-agent", "user-email": "demo-agent@example.org"}

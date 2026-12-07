@@ -35,7 +35,7 @@ matters is in files and in git, never only in the conversation.
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
 | `tools/verification/` | The checks behind `icon verify`, `compare`, `quality`, `portmap`. |
 | `lab_record/` | Durable memory: `STATE.md` (rewritten), `log.md` (append-only), `plan.md`, `dod.md`, `backlog/`, `runs.csv` and `runs/<id>/`, `builds/`, `verify/ledger.jsonl`, `quality/`. |
-| `workspace/` | `input/` read-only task data, `output/` deliverables, `tmp/` scratch, `repo/` the ICON checkout, `runtime/` build environments. |
+| `workspace/` | `input/` read-only task data, `hints/` starting material from the human (`solve.json` `hints`; read it, do not write there), `output/` deliverables, `tmp/` scratch, `repo/` the ICON checkout, `runtime/` build environments. |
 
 ## Hard rules
 

@@ -14,7 +14,8 @@ from pathlib import Path
 from harness import HarnessError, gitutil, labrecord, registry, session
 from harness import util
 from harness import config
-from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
+from harness.config import (BASELINE_DIR, HINTS_DIR, OUTPUT_DIR, Solve,
+                            TMP_DIR)
 
 # The task definition `harness init` writes when a fresh template clone has
 # no solve.json (the file is gitignored in the template): only what the human
@@ -27,6 +28,7 @@ SOLVE_TEMPLATE = {
     'goal': '',
     'background': '',
     'description': '',
+    'hints': '',
     'definition-of-done': [],
     'allowed-scope': {
         'write': [],
@@ -313,6 +315,10 @@ def init(root, force=False):
         blank_solve(solve_path)
     else:
         solve_path.write_text(json.dumps(SOLVE_TEMPLATE, indent=4) + '\n')
+    # Starting material is the human's; init creates the directory and
+    # never empties it.
+    (root / HINTS_DIR).mkdir(parents=True, exist_ok=True)
+    (root / HINTS_DIR / '.gitkeep').touch()
     for keep in (OUTPUT_DIR, TMP_DIR, BASELINE_DIR):
         directory = root / keep
         directory.mkdir(parents=True, exist_ok=True)
