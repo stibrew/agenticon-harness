@@ -434,7 +434,7 @@ def harness_session(argv):
     e.add_argument('--skills-gained', default='',
                    help='path of a skill written this session')
     e.add_argument('--task-complete', action='store_true',
-                   help='definition of done met; empties tmp if not persisted')
+                   help='definition of done met; empties workspace/tmp')
     e.add_argument('--emit-artifact', action='store_true',
                    help='also write the session artifact (lab record, '
                         'deliverables, provenance) to solve.json '

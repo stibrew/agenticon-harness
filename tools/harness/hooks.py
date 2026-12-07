@@ -137,7 +137,8 @@ def pre_tool_use(payload, root):
 
 def _write_scope(root):
     try:
-        return Solve.load(root).allowed_scope_write
+        solve = Solve.load(root)
+        return [*solve.allowed_scope_write, str(solve.tmp_dir)]
     except HarnessError:
         return []
 

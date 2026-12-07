@@ -113,9 +113,9 @@ depend on it.
 
 ## tmp
 
-`solve.json` `tmp.path` (default `workspace/tmp`) is scratch. With
-`tmp.persist = no`, `harness session end --task-complete` empties it. A
-session boundary never empties it.
+`workspace/tmp` is scratch (or the directory `solve.json` `tmp` names). Use
+it instead of the system `/tmp`. `harness session end --task-complete`
+empties `workspace/tmp`; a session boundary never does.
 
 ## backlog/: deferred work
 

@@ -25,6 +25,7 @@ BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
 LAB_RECORD_DIR = 'lab_record'
 OUTPUT_DIR = 'workspace/output'
 TMP_DIR = 'workspace/tmp'
+HINTS_DIR = 'workspace/hints'
 BASELINE_DIR = 'tests/baseline'
 # Build environments are named directories under icon.build-dir.
 ENV_NAME = re.compile(r'[A-Za-z][\w.-]*')
@@ -194,12 +195,13 @@ class Solve:
 
     @property
     def tmp_dir(self):
-        return self.path('tmp', 'path') or self.root / TMP_DIR
-
-    @property
-    def tmp_persist(self):
-        value = str(self.get('tmp', 'persist', default='no')).lower()
-        return value in ('yes', 'true', '1')
+        """The agent's scratch directory: `tmp` (a path; the older
+        {"path": ...} form still reads), else workspace/tmp. The agent uses
+        it instead of the system /tmp, which the write guard denies."""
+        value = self.get('tmp')
+        if isinstance(value, dict):
+            value = _expand(value.get('path', ''))
+        return self._resolve(value) if value else self.root / TMP_DIR
 
     @property
     def run_root(self):
