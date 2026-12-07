@@ -20,11 +20,14 @@ from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
 FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
 # The task definition `harness init` writes when a fresh template clone has
 # no solve.json (the file is gitignored in the template): only what the human
-# has to fill in. Every other key has a default and is optional; README.md
+# has to fill in. The task fields are what a good issue holds (what, why,
+# how, done when); a task that comes from GitHub issues replaces them with a
+# `github` block. Every other key has a default and is optional; README.md
 # lists them.
 SOLVE_TEMPLATE = {
     'name': '',
     'goal': '',
+    'background': '',
     'description': '',
     'definition-of-done': [],
     'allowed-scope': {
