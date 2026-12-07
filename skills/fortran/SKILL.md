@@ -87,8 +87,8 @@ semantic detail below decides whether the C++ is the same computation.
 2. Write down the loop nest with exact bounds (index ranges, component level bounds),
    the order of reductions, and every `IF` that depends on namelist values.
 3. Port with the same names (Fortran name in a comment above the C++
-   function) and the same loop order; then savepoint-test it
-   (`port-verification`).
+   function) and the same loop order; then test it against savepoints
+   captured from the Fortran.
 
 ## Compiler flags worth knowing
 

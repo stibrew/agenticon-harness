@@ -72,8 +72,8 @@ a new parallel model), plan decisions, not deliverables.
 4. Build often: for ICON only through `tools/bin/icon build`; for a port,
    its own build with warnings as errors. Run single tests often and the
    full suite at the end.
-5. Review your diff with the self-review checklist; then `icon quality` (`port` extension) for
-   a port, and the `verifier` agent before calling a milestone done.
+5. Review your diff with the self-review checklist, then the `verifier`
+   agent before calling a milestone done.
 6. Commit through `tools/bin/harness commit` under the `git` skill. Never
    push.
 

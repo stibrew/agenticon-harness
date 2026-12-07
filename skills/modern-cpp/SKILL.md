@@ -10,7 +10,7 @@ C++ in ICON is judged on, in this order:
 1. **Readability.** Simple, clear code over clever code. The C++ Core
    Guidelines are the design reference.
 2. **Correctness.** Unit tests are mandatory; for a port, the same numbers
-   as the Fortran (`port-verification`).
+   as the Fortran.
 3. **Performance portability.** Fast on every target (CPU and GPU), and
    for code that replaces Fortran, comparable to the Fortran on each.
 
@@ -157,7 +157,7 @@ dangling views (a `span` outliving its vector); uninitialised reads
 
 - Unit tests with GoogleTest (system package, or fetched by CMake), one
   test file per component, every public function covered; for a port,
-  from kernel savepoints (`programming-style-guide`, `port-verification`).
+  from kernel savepoints (`programming-style-guide`).
 - Code called from ICON also gets an integration test inside the model
   that compares the C++ result with the Fortran reference implementation
   (ICON's testbed or a full experiment), run in CI.
@@ -165,7 +165,7 @@ dangling views (a `span` outliving its vector); uninitialised reads
   region; started and stopped outside kernel bodies; a timer around a GPU
   kernel synchronises first, or it measures the launch only.
 
-## Quality gate (`icon quality`, `port` extension)
+## Quality gate
 
 g++ `-Werror` build; `clang-tidy` with `bugprone-*`, `cppcoreguidelines-*`,
 `modernize-*`, `performance-*`, `readability-*` (documented exceptions in
