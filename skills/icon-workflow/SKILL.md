@@ -11,7 +11,7 @@ config name under `tools/build_and_run_icon/experiments`, such as `cpl_r2b4`,
 or a path to a mkexp config).
 
 `icon.machine` names a profile in `tools/build_and_run_icon/machines/`
-(`gb10`, `gcc`): its configure wrapper, build kinds and mkexp
+(`gb10`, `generic`): its configure wrapper, build kinds and mkexp
 environment. Experiment ids are `<config>_<machine>`, so results and
 baselines stay per machine.
 
@@ -29,14 +29,14 @@ so the reference binaries survive; a rebuild of the same source reuses it.
 2. `tools/bin/icon build [all|source|gpu|cpu|venv|yac|hiopy]` wraps
    `build-icon.sh` with the machine profile. `all` builds every kind the
    profile lists (gb10: gpu and cpu, which a hybrid run needs both of;
-   gcc: cpu) plus the venv, YAC and hiopy (10-60 minutes). Options: `--jobs`, `--unified-mem`,
+   generic: cpu) plus the venv, YAC and hiopy (10-60 minutes). Options: `--jobs`, `--unified-mem`,
    `--gpu-target`, `--skip-hiopy`, `--skip-source`. The build is detached by
    default (it outlives the session); poll with `icon status`. Use `--wait` to
    block in the foreground.
 3. `tools/bin/icon experiment [config] [KEY=VALUE ...]` generates the mkexp
    run scripts under `<build-dir>/<EXP_ID>/scripts/`, with executable, venv
    and launcher paths rewritten to this build, as `<config>_<machine>`.
-   `FINAL_DATE=...` style overrides pass straight to mkexp; on gcc, `CPUS=N`
+   `FINAL_DATE=...` style overrides pass straight to mkexp; on generic, `CPUS=N`
    sets the rank count. On a machine with a GPU build, an experiment
    without an atmosphere is generated with `--build cpu`.
 4. `tools/bin/icon run <EXP_ID> --change "<what differs>" [--previous RUN]

@@ -43,7 +43,7 @@ class ModelRootScriptsTest(unittest.TestCase):
         self.config = self.root / 'oce_exp.config'
         self.config.write_text('INITIAL_DATE = 2010-01-01T00:00:00Z\n')
         solve = json.loads((self.root / 'solve.json').read_text())
-        solve['icon'] = {'source-dir': str(self.src)}
+        solve['icon'] = {'source-dir': str(self.src), 'machine': 'gb10'}
         (self.root / 'solve.json').write_text(json.dumps(solve))
         self.solve = Solve.load(self.root)
 
@@ -84,7 +84,7 @@ class ModelRootScriptsTest(unittest.TestCase):
     def test_machine_without_legacy_refuses_the_old_layout(self):
         # The fake tree has no new-layout DEFAULT.run.tmpl: icon-2026.04.
         data = json.loads((self.root / 'solve.json').read_text())
-        data['icon']['machine'] = 'gcc'
+        data['icon']['machine'] = 'generic'
         (self.root / 'solve.json').write_text(json.dumps(data))
         solve = Solve.load(self.root)
         with self.assertRaisesRegex(HarnessError, 'supports only the newer'):

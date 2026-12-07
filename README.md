@@ -40,14 +40,16 @@ not built or run. Re-render it after the CLIs change with
 
 ```bash
 git clone https://github.com/stibrew/agenticon-harness my-task && cd my-task
-tools/bin/harness init            # solve.json, lab_record/ (gitignored instance files)
-tools/bin/harness sync            # the runtime adapters
-$EDITOR solve.json                # goal, definition of done, scope, icon.*, output.target-repo
-tools/bin/harness dod init        # lab_record/dod.md, one box per definition-of-done item
+./agenticon init                  # solve.json, lab_record/ (gitignored instance files)
+./agenticon sync                  # the runtime adapters
+$EDITOR solve.json                # the task, or the GitHub issues that hold it; scope; icon.*
+./agenticon dod init              # lab_record/dod.md, one box per definition-of-done item
 claude                            # or opencode; both read AGENTS.md
 ```
 
-The agent works through the two CLIs, which also work with no agent:
+`./agenticon <command>` is short for `tools/bin/harness <command>`, and
+`./agenticon icon <command>` for `tools/bin/icon <command>`. The agent
+works through the two CLIs, which also work with no agent:
 
 ```bash
 tools/bin/icon build              # detached; --wait to block
@@ -74,13 +76,13 @@ want it kept.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade`, which you run yourself from a terminal (it asks you to confirm and refuses inside an agent session) |
-| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `agenticon`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade`, which you run yourself from a terminal (it asks you to confirm and refuses inside an agent session) |
+| **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`, `workspace/hints/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 
 A task session must not edit the template (hard rule 3 in `AGENTS.md`); a
-fix goes through `harness feedback add`. To work on the harness itself,
-name the paths in `allowed-scope.write`. A verify pass from a harness with
+fix is the human's to make. To work on the harness itself, name the paths
+in `allowed-scope.write`. A verify pass from a harness with
 uncommitted template changes is never evidence.
 
 ## Environment (pixi)
@@ -110,28 +112,36 @@ may work.
     "goal": "",
     "background": "",
     "description": "",
+    "hints": "",
     "definition-of-done": [],
-    "allowed-scope": {"write": [], "budget": {"sessions": null, "gpu-hours": null}},
+    "allowed-scope": {"write": [], "budget": {"max-sessions": null, "max-gpu-hours": null}},
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
-        "machine": "gcc",
+        "machine": "generic",
         "experiment": ""
     },
     "git": {"user-name": "", "user-email": ""}
 }
 ```
 
-**From GitHub issues**: replace `goal`, `background`, `description` and
-`definition-of-done` with the issue numbers. The issue text is the task and
+**From GitHub issues**: replace `goal`, `background`, `description`,
+`hints` and `definition-of-done` with the issue numbers. The issue text is the task and
 its checklist is the definition of done (the `github` row below has the
-details).
+details). The harness reads the issues through the GitHub REST API: export
+`GH_TOKEN` (or `GITHUB_TOKEN`) before you start the agent, with read access
+to the repository's issues and pull requests, and write access to issues if
+the agent should comment or open follow-ups. A public repository reads
+without a token, within GitHub's anonymous rate limit. GitHub Enterprise
+works by pointing `HARNESS_GITHUB_API` at its API root. GitLab issues,
+hosted or self-hosted, are not supported: describe the task in `solve.json`
+instead.
 
 ```json
 {
     "name": "",
     "github": {"repo": "owner/name", "issues": [12]},
-    "allowed-scope": {"write": [], "budget": {"sessions": null, "gpu-hours": null}},
+    "allowed-scope": {"write": [], "budget": {"max-sessions": null, "max-gpu-hours": null}},
     "icon": {"...": "as above"},
     "git": {"user-name": "", "user-email": ""}
 }
@@ -146,21 +156,23 @@ sessions or GPU hours; set both before an unattended run.
 | `name` | Short slug. Prefixes run ids and, when `icon.branch` is empty, names the ICON work branch. |
 | `goal` | One sentence: what must be true when the task is done. |
 | `background` | Why the task exists: prior work, known failures, what has been ruled out. |
-| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. Optional `hints` (where to look first, what to avoid) and `references` (papers, issues, docs, paths) keys are read by the agent the same way if you prefer to keep them apart. |
+| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
+| `hints` | A starting point that complements the background: where to look first, what to try, what to avoid, and what you put under `workspace/hints/` for the agent. That directory takes unstructured material (a reproducer, log files, a crash dump, a plot); the agent reads it and does not write there. |
+| `references` | Optional. Papers, issues, docs, paths. One entry per item. |
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
 | `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes (redirection, `cp`, `mv`, `rm`, `sed -i`, ...) — outside it, `/tmp` included; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
-| `allowed-scope.budget` | Caps on `sessions` (ended sessions in `session_stats.csv`) and `gpu-hours` (wall-clock hours of runs of GPU builds). Enforced: once a cap is reached, `icon build` and `icon run` refuse (a CPU run still starts when only `gpu-hours` is reached) and the session start says to stop. Absent or 0 is no cap. |
+| `allowed-scope.budget` | What the human grants the whole task, attended or not: `max-sessions` (agent sessions, counted from `session_stats.csv` and the session starts) and `max-gpu-hours` (wall-clock hours of runs of GPU builds, a running one included). Enforced: once a cap is reached, `icon build` and `icon run` refuse (a CPU run still starts when only `max-gpu-hours` is reached) and the session start says to stop. `null` or 0 is no cap. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
 | `icon.env` | The build environment in use, default `baseline`; `--env NAME` on `icon build/experiment/run` picks another. |
-| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/` (`gb10`, `gcc`). `harness init` writes `gcc`; a file without the key uses `gb10`. |
+| `icon.machine` | Machine profile in `tools/build_and_run_icon/machines/`: `generic` (Ubuntu, GCC and OpenMPI, CPU only; the default) or `gb10` (DGX Spark, NVHPC, GPU atmosphere). |
 | `icon.component` | `atmo`, `ocean` or `land`: whose time loop is the run's `timer_loop_s`. Empty: the atmosphere if it ran. |
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
-| `tmp` | Scratch location, default `workspace/tmp`. `persist: "no"` lets `harness session end --task-complete` empty it. |
+| `tmp` | The agent's scratch directory, used instead of the system `/tmp` (which the write guard denies). A path; default `workspace/tmp`, which `harness session end --task-complete` empties. A directory outside the harness is never emptied. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 | `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives. |
 | `output.work-branch` | Optional. The branch of `output.target-repo` that code living in that repository is committed on (`harness commit --repo target`); `harness pr prepare` copies the declared code paths from it onto each PR branch. Created by the human; the harness only checks it. |

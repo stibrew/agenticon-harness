@@ -130,12 +130,12 @@ class ValuesTest(unittest.TestCase):
         self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
 
     def test_gcc_environment_fills_cpus_and_input_root(self):
-        gcc = GB10.parent / 'gcc'
+        gcc = GB10.parent / 'generic'
         env = self.root / 'env'
         (env / 'build_dir' / 'icon_cpu_gcc-13.3.0' / 'bin').mkdir(parents=True)
         out = mkexp.prepare_environment(gcc, self.root / 'overlay', env,
                                         {'cpus': 8, 'input_root': '/data'})
-        text = (out / 'gcc_cpu.config').read_text()
+        text = (out / 'generic_cpu.config').read_text()
         self.assertIn('INPUT_ROOT = /data\n', text)
         self.assertIn('CPUS = 8\n', text)
         self.assertIn(

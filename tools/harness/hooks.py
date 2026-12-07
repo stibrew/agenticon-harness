@@ -111,7 +111,10 @@ def _export_tmpdir(root):
     env_file = os.environ.get('CLAUDE_ENV_FILE')
     if not env_file:
         return
-    tmp = (Path(root) / config.TMP_DIR).resolve()
+    try:
+        tmp = Path(Solve.load(root).tmp_dir).resolve()
+    except HarnessError:
+        tmp = (Path(root) / config.TMP_DIR).resolve()
     line = f"export TMPDIR='{tmp}'\n"
     try:
         tmp.mkdir(parents=True, exist_ok=True)
@@ -194,7 +197,8 @@ def _log_denial(root, payload, reason):
 
 def _write_scope(root):
     try:
-        return Solve.load(root).allowed_scope_write
+        solve = Solve.load(root)
+        return [*solve.allowed_scope_write, str(solve.tmp_dir)]
     except HarnessError:
         return []
 

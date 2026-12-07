@@ -145,4 +145,5 @@ A failure is information about the port, not about the check. Read the
 worst variable and its location (`icon verify --json`), go down the ladder
 to the kernel that produces it, compare savepoints there. After two failed
 fixes use `debugging`. If the check itself is wrong (a false
-failure), file it with `harness feedback add`; do not route around it.
+failure), record it under `## Needs human` in `STATE.md`; do not route
+around it.
