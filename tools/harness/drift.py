@@ -37,15 +37,20 @@ agent's:
   theory along, and what is filed is what the subagent returned.
 - `resolve --review FILE` files a hand-written review only when the human
   set solve.json `drift.manual-review`.
-A review must name the loop, fill every section, cite an attempt and end in
-an allowed verdict. Filing writes the review next to the brief, the
-`[dead-end]` entry in log.md and, for NEEDS-HUMAN, the needs-human item.
+A review must name the loop and the root-cause frameworks it used
+(Kepner-Tregoe problem analysis and 5 Whys at least), carry evidence on
+every IS / IS NOT / Deterministic line and every Why, cite an attempt, and
+name one next step (the one with the highest conviction) with what shows
+it delivered. Filing writes the review next to the brief, the `[dead-end]`
+entry in log.md and, for NEEDS-HUMAN, the needs-human item.
 
-Escalation counts the reviews of a stream since its last pass: the first
-allows CONTINUE, the second does not, from the third only NEEDS-HUMAN.
-A NEEDS-HUMAN verdict keeps the stream blocked until the human adds the
-loop id to solve.json `drift.acknowledged` (solve.json is outside the
-agent's write scope).
+Escalation: the first review of a stream since its last pass picks the
+next step. If the stream loops again before a pass, that step did not
+deliver: the only verdict is NEEDS-HUMAN with a handover (a one-page
+executive summary and a report of at most three pages), and all builds and
+runs stop. A NEEDS-HUMAN verdict holds until the human adds the loop id to
+solve.json `drift.acknowledged` (solve.json is outside the agent's write
+scope).
 
 solve.json `drift` (all optional):
   max-repeats        failures in a row that make a loop (default 3, min 2)
@@ -75,8 +80,18 @@ AGENT = 'dead-end-review'
 OPENCODE_COMMAND = ['opencode', 'run', '--agent', AGENT, '{prompt}']
 VERDICTS = ('CONTINUE', 'CHANGE-APPROACH', 'NEEDS-HUMAN')
 HEADINGS = ('## Problem (is / is not)', '## What was tried',
-            '## Root cause (5 whys)', '## Alternatives',
-            '## Recommendation')
+            '## Root cause (5 whys)', '## Next step (highest conviction)')
+# A second loop on a stream means the last review's next step did not
+# deliver: the work stops and the human gets a handover.
+HANDOVER = ('## Executive summary', '## Report')
+SUMMARY_MAX_WORDS = 500    # one page
+REPORT_MAX_WORDS = 1500    # three pages
+# Root-cause frameworks a review may cite. The first two are required: the
+# problem specification and the causal chain are checked line by line.
+REQUIRED_FRAMEWORKS = ('Kepner-Tregoe', '5 Whys')
+KNOWN_FRAMEWORKS = REQUIRED_FRAMEWORKS + (
+    'bisection', 'fault tree analysis', 'Ishikawa', 'change analysis')
+PLACEHOLDER = re.compile(r'^\s*(<[^>]*>|\.\.\.|-|n/?a|none|tbd)?\s*$', re.I)
 FAILURES_SHOWN = 4
 DECISIONS_SHOWN = 6
 BRIEF_MAX_CHARS = 24000
@@ -234,7 +249,8 @@ def holds(solve):
     done = acknowledged(solve)
     return [{'id': r.get('loop'), 'key': r.get('key'), 'held': True,
              'stream': str(r.get('key', '')).split(':')[0],
-             'exp': r.get('exp'), 'review': r.get('review', '')}
+             'exp': r.get('exp'), 'review': r.get('review', ''),
+             'level': r.get('level', 1)}
             for r in resolutions(solve)
             if r.get('verdict') == 'NEEDS-HUMAN' and r.get('loop') not in done]
 
@@ -308,18 +324,19 @@ def _loop(stream, attempts, reviews):
 
 
 def allowed_verdicts(level):
-    if level >= 3:
-        return ('NEEDS-HUMAN',)
-    if level == 2:
-        return ('CHANGE-APPROACH', 'NEEDS-HUMAN')
-    return VERDICTS
+    """The first review of a stream picks one next step; if the stream loops
+    again before a pass, that step did not deliver, and the only answer is
+    the handover to the human."""
+    return VERDICTS if level <= 1 else ('NEEDS-HUMAN',)
 
 
 def describe(loop):
     if loop.get('held'):
-        return (f"{loop['id']}: reviewed NEEDS-HUMAN ({loop['review']}); "
-                'blocked until the human adds this loop id to solve.json '
-                'drift.acknowledged')
+        what = ('handed over to the human after the reviewed next step did '
+                'not deliver; all builds and runs stop'
+                if loop.get('level', 1) >= 2 else 'reviewed NEEDS-HUMAN')
+        return (f"{loop['id']}: {what} ({loop['review']}); blocked until "
+                'the human adds this loop id to solve.json drift.acknowledged')
     ids = ', '.join(a['id'] for a in loop['attempts'])
     count = '' if loop['stream'] == 'loosened' else \
         f"{len(loop['attempts'])} "
@@ -339,8 +356,9 @@ def find(solve, loop_id):
 
 def _blocks(loop, action, exp):
     """A loop stops every build (the fix it is looping on is a rebuild) and
-    the runs of its own experiment; other experiments continue."""
-    if action == 'build':
+    the runs of its own experiment; other experiments continue. A handover
+    (a held stream whose reviewed next step did not deliver) stops all."""
+    if action == 'build' or (loop.get('held') and loop.get('level', 1) >= 2):
         return True
     if loop['stream'] in ('build', 'compare', 'quality'):
         return False
@@ -360,9 +378,13 @@ def how_to_clear(solve, loop):
     """The lines that say how this loop is reviewed, most enforced first."""
     quoted = f"'{loop['id']}'"
     if loop.get('held'):
-        return [f'the human reads {loop["review"]} and adds "{loop["id"]}" '
-                'to solve.json drift.acknowledged; it is under Needs human '
-                'in STATE.md']
+        lines = [f'the human reads {loop["review"]} and adds "{loop["id"]}" '
+                 'to solve.json drift.acknowledged; it is under Needs human '
+                 'in STATE.md']
+        if loop.get('level', 1) >= 2:
+            lines.append('stop work: write STATE.md and log.md, then end the '
+                         'session (lab-record, Session end)')
+        return lines
     lines = []
     if review_command(solve):
         lines.append(f'tools/bin/harness drift review {quoted}  (runs the '
@@ -398,7 +420,9 @@ def guard(solve, action, exp=None):
         + '\n  '.join(how_to_clear(solve, first))
         + ('' if first.get('held') else '\nAllowed verdicts: '
            + ', '.join(allowed_verdicts(first['level'])) + '.')
-        + '\nWork that this does not block continues meanwhile.')
+        + ('\nStop work and end the session: the human has the handover.'
+           if first.get('held') and first.get('level', 1) >= 2 else
+           '\nWork that this does not block continues meanwhile.'))
 
 
 def warnings(solve):
@@ -467,6 +491,14 @@ def brief(solve, loop):
         lines += ['', '## Earlier reviews of this stream']
         lines += [f"- {r.get('loop')}: {r.get('verdict')} ({r.get('review')})"
                   for r in earlier]
+    if loop['level'] >= 2:
+        lines += ['', '## Handover asked',
+                  'The stream looped again after an earlier review without a '
+                  'pass in between: that review\'s next step did not '
+                  'deliver. Work stops. Besides the analysis, write the '
+                  'handover for the human: the executive summary and the '
+                  'report in the format below. The only verdict is '
+                  'NEEDS-HUMAN.']
     decisions = labrecord.entries_with_tags(
         solve.root, ('decision', 'deviation', 'dead-end'), DECISIONS_SHOWN)
     tail = ['', '## Read for yourself',
@@ -479,8 +511,7 @@ def brief(solve, loop):
             'icon.source-dir)', '',
             '## Answer in exactly this format, nothing before it',
             f'Loop: {loop["id"]}']
-    tail += [f'{h}\n<...>' for h in HEADINGS]
-    tail.append('Verdict: ' + ' | '.join(allowed_verdicts(loop['level'])))
+    tail.append(answer_template(loop['level']))
     head = '\n'.join(lines)
     tail = '\n'.join(tail) + '\n'
     if decisions:
@@ -501,6 +532,82 @@ def write_brief(solve, loop):
 
 
 # --- the review's form ---------------------------------------------------
+
+def answer_template(level):
+    """The format a review must have; the brief ends with it."""
+    lines = ['Frameworks: Kepner-Tregoe problem analysis; 5 Whys'
+             '[; bisection | fault tree analysis | Ishikawa | change '
+             'analysis, each one you used]',
+             '## Problem (is / is not)',
+             'IS: <what, where, when, extent>   Evidence: <id, file:line, '
+             'log line>',
+             'IS NOT: <the comparable thing that does not fail>   '
+             'Evidence: <...>',
+             'Deterministic: <yes | no | unknown>   Evidence: <...>',
+             '## What was tried',
+             '- <attempt id>: <what it changed> -> <what failed>',
+             '## Root cause (5 whys)',
+             'Why 1: <immediate cause>   Evidence: <...>',
+             'Why 2: <...>   Evidence: <...>',
+             '<down to the cause, or to where the evidence stops>',
+             '## Next step (highest conviction)',
+             'Step: <one exact command, edit or question>',
+             'Why this one: <the why it settles; why it beats the others>',
+             'Delivered if: <the observable result that shows it worked>']
+    if level >= 2:
+        lines += ['## Executive summary',
+                  f'<one page, at most {SUMMARY_MAX_WORDS} words: the goal, '
+                  'what blocks it, the root cause as far as known, the '
+                  'decision the human must make>',
+                  '## Report',
+                  f'<at most three pages, {REPORT_MAX_WORDS} words: every '
+                  'attempt and review with ids, the evidence chain, the '
+                  'options with costs>']
+    lines.append('Verdict: ' + ' | '.join(allowed_verdicts(level)))
+    return '\n'.join(lines)
+
+
+def _filled(text):
+    return bool(text) and not PLACEHOLDER.match(text)
+
+
+def _evidence_lines(section, label):
+    """Problems with the `label:` lines of a section: present, filled, and
+    each with a filled `Evidence:`."""
+    rows = [l for l in section.splitlines()
+            if re.match(rf'^\s*[-*]?\s*\**{label}\**\s*:', l, re.I)]
+    if not rows:
+        return [f'no "{label}:" line']
+    problems = []
+    for row in rows:
+        claim, _, evidence = row.partition('Evidence:')
+        claim = claim.split(':', 1)[1] if ':' in claim else ''
+        if not _filled(claim.strip()):
+            problems.append(f'"{label}:" line without content')
+        if not _filled(evidence.strip()):
+            problems.append(f'"{row.strip()[:40]}" carries no evidence')
+    return problems
+
+
+def _check_frameworks(text):
+    line = re.search(r'^[ \t>*]*Frameworks?\**\s*:(.*)$', text, re.M)
+    if not line:
+        return ['no "Frameworks:" line naming the root-cause methods used']
+    named = line.group(1).lower()
+    problems = [f'"Frameworks:" does not cite {f}'
+                for f in REQUIRED_FRAMEWORKS if f.lower() not in named]
+    parts = [p.strip() for p in re.split(r'[;,]', line.group(1)) if p.strip()]
+    unknown = [p for p in parts if not any(k.lower() in p.lower()
+                                           for k in KNOWN_FRAMEWORKS)]
+    if unknown:
+        problems.append('"Frameworks:" names methods the harness does not '
+                        f"know ({'; '.join(unknown)}); use: "
+                        + ', '.join(KNOWN_FRAMEWORKS))
+    return problems
+
+
+def _words(text):
+    return len(text.split())
 
 def trim_review(text):
     """The review proper: from its `Loop:` line to its verdict line."""
@@ -533,6 +640,36 @@ def check_review(text, loop):
             problems.append(f'missing heading {heading!r}')
         elif not _section(text, heading):
             problems.append(f'empty section {heading!r}')
+    problems += _check_frameworks(text)
+    if '## Problem (is / is not)' in text:
+        problem = _section(text, '## Problem (is / is not)')
+        for label in ('IS', 'IS NOT', 'Deterministic'):
+            rows = problem if label != 'IS' else '\n'.join(
+                l for l in problem.splitlines()
+                if not re.match(r'^\s*[-*]?\s*\**IS NOT', l, re.I))
+            problems += [f'Problem: {p}' for p in _evidence_lines(rows, label)]
+    if '## Root cause (5 whys)' in text:
+        problems += [f'Root cause: {p}' for p in _evidence_lines(
+            _section(text, '## Root cause (5 whys)'), r'Why \d+')]
+    if '## Next step (highest conviction)' in text:
+        step = _section(text, '## Next step (highest conviction)')
+        steps = re.findall(r'^\s*[-*]?\s*\**Step\**\s*:(.*)$', step, re.M)
+        if len(steps) != 1 or not _filled(steps[0].strip()):
+            problems.append('Next step: exactly one filled "Step:" line')
+        for label in ('Why this one', 'Delivered if'):
+            found = re.search(rf'^\s*[-*]?\s*\**{label}\**\s*:(.*)$', step,
+                              re.M | re.I)
+            if not found or not _filled(found.group(1).strip()):
+                problems.append(f'Next step: no filled "{label}:" line')
+    if loop['level'] >= 2:
+        for heading, limit in zip(HANDOVER, (SUMMARY_MAX_WORDS,
+                                             REPORT_MAX_WORDS)):
+            body = _section(text, heading) if heading in text else ''
+            if not body:
+                problems.append(f'handover: missing or empty {heading!r}')
+            elif _words(body) > limit:
+                problems.append(f'handover: {heading!r} has {_words(body)} '
+                                f'words, at most {limit}')
     ids = {i for a in loop['attempts'] for i in a['ids']}
     if '## What was tried' in text and not any(
             i in _section(text, '## What was tried') for i in ids):
@@ -577,13 +714,19 @@ def resolve(solve, loop_id, review_text, fresh_context):
         solve.root, 'dead-end', f'{loop_id}: {verdict}',
         f'{describe(loop)}\n'
         f'Fresh-context review ({fresh_context}): {review_rel}\n'
-        f"Recommendation: {_section(review_text, '## Recommendation')}")
+        'Next step: ' + _section(review_text,
+                                 '## Next step (highest conviction)'))
     if verdict == 'NEEDS-HUMAN':
+        handover = loop['level'] >= 2
         labrecord.add_needs_human(
             solve.root,
             f'add "{loop_id}" to solve.json drift.acknowledged',
-            f'the fresh-context review {review_rel} needs a human decision; '
-            'builds and the runs of this stream stay refused until then')
+            (f'handover {review_rel}: the reviewed next step did not deliver; '
+             'executive summary and report inside. All builds and runs are '
+             'refused until then' if handover else
+             f'the fresh-context review {review_rel} needs a human '
+             'decision; builds and the runs of this stream stay refused '
+             'until then'))
     return record
 
 

@@ -83,9 +83,13 @@ filed. You cannot write that review yourself:
   exactly that prompt, no theory added; then `tools/bin/harness drift
   resolve <loop>` files its answer from the transcript.
 
-The harness writes the `[dead-end]` entry and, for `NEEDS-HUMAN`, the
-needs-human item; that stream then waits for the human. Otherwise read the
-filed review and follow its Recommendation.
+The review names one next step, the one with the highest conviction, and
+what shows it delivered; the harness writes both into the `[dead-end]`
+entry. Take that step, and only that one. If the stream loops again before
+it passes, the step did not deliver: the next review is a handover to the
+human (a one-page executive summary and a report of at most three pages),
+every build and run stops, and you end the session. A `NEEDS-HUMAN`
+verdict also waits for the human.
 
 Do not restart the same attempt with cosmetic changes. Do not delete the
 evidence of the failed path; the next session needs it.
