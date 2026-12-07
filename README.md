@@ -11,6 +11,20 @@ a GB10 (DGX Spark) with NVHPC, GPU atmosphere and CPU ocean, or an Ubuntu
 (`tools/build_and_run_icon/machines/`). Claude Code and opencode both run
 it.
 
+> [!WARNING]
+> **Use agents at your own risk, and only after you know your system.**
+> This harness lets an AI agent run for hours with little supervision: it
+> executes shell commands, edits files, builds and runs code, and uses the
+> network your machine gives it. The guard rails described here (allowed
+> write scope, denied commands, no `sudo`, no `git push`) reduce the damage
+> a mistaken agent can do; they are not a sandbox and do not make an agent
+> safe on a machine you do not understand. Before a session, know what the
+> agent's user account can read, write and reach (credentials, SSH keys,
+> tokens in the environment, mounted data, shared file systems, other users'
+> jobs), run it in a container or a dedicated account where you can, and
+> review what it did before you keep or push any of it. The software is
+> provided as is, without warranty of any kind; see [LICENSE](LICENSE).
+
 This repository is a **template**. You clone it, turn the clone into an
 *instance*, run sessions on one task, and emit each session's work as an
 **artifact** you decide whether to keep. The template never accumulates
@@ -25,7 +39,7 @@ not built or run. Re-render it after the CLIs change with
 `vhs docs/demo/harness-demo.tape`.
 
 ```bash
-git clone <boilerplate> my-task && cd my-task
+git clone https://github.com/stibrew/agenticon-harness my-task && cd my-task
 tools/bin/harness init            # solve.json, lab_record/ (gitignored instance files)
 tools/bin/harness sync            # the runtime adapters
 $EDITOR solve.json                # goal, definition of done, scope, icon.*, output.target-repo
@@ -138,6 +152,15 @@ made. `planning` and `programming-style-guide` merge material from
 [B4san/AC-framework](https://github.com/B4san/AC-framework) (MIT, see
 `skills/LICENSE-ac-framework.txt`), rewritten for both runtimes. `ask-sid`
 is this harness's own router. The ICON build and run scripts under
-`tools/build_and_run_icon/` carry ICON's BSD-3-Clause header.
+`tools/build_and_run_icon/` carry ICON's BSD-3-Clause header. Third-party
+material keeps its own license; where a `NOTICE` file under
+`skills/*/reference/` says "see repository LICENSE", it means the upstream
+claude-skills-hpc repository (CC BY 4.0), not this repository's `LICENSE`.
 
-[ICON](https://www.icon-model.org/) is an open-source climate model.
+[ICON](https://www.icon-model.org/) is an open-source climate model. This
+harness is not affiliated with or endorsed by the ICON partners.
+
+## License
+
+BSD 3-Clause, see [LICENSE](LICENSE), except for the third-party content
+listed above.
