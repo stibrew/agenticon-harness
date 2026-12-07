@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from harness import gitutil, hooks, labrecord, session
+from harness import gitutil, guard, hooks, labrecord, session
 from tests import support
 
 
@@ -100,6 +100,48 @@ class HookTest(unittest.TestCase):
         self.assertEqual(outside[0], 2)
         self.assertIn('allowed-scope.write', outside[2])
         self.assertEqual(inside[0], 0)
+
+    def test_secret_reads_denied(self):
+        for tool, key in (('Read', 'file_path'), ('Grep', 'path'),
+                          ('Glob', 'path')):
+            with self.subTest(tool=tool):
+                code, _, err = hooks.handle(
+                    {'hook_event_name': 'PreToolUse', 'tool_name': tool,
+                     'tool_input': {key: '~/.ssh/id_rsa'}}, self.root)
+                self.assertEqual(code, 2)
+                self.assertIn('credentials', err)
+        code, _, _ = hooks.handle(
+            {'hook_event_name': 'PreToolUse', 'tool_name': 'Read',
+             'tool_input': {'file_path': 'lab_record/STATE.md'}}, self.root)
+        self.assertEqual(code, 0)
+
+    def test_shell_write_outside_scope_denied(self):
+        code, _, err = hooks.handle(
+            {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+             'cwd': str(self.root),
+             'tool_input': {'command': 'echo x > /tmp/harness-test-x'}},
+            self.root)
+        self.assertEqual(code, 2)
+        self.assertIn('allowed-scope.write', err)
+        code, _, _ = hooks.handle(
+            {'hook_event_name': 'PreToolUse', 'tool_name': 'Bash',
+             'cwd': str(self.root / 'workspace'),
+             'tool_input': {'command': 'mkdir -p tmp && echo x > tmp/y'}},
+            self.root)
+        self.assertEqual(code, 0)
+
+    def test_denials_are_logged_and_reported(self):
+        hooks.handle({'hook_event_name': 'PreToolUse', 'session_id': 's9',
+                      'tool_name': 'Bash',
+                      'tool_input': {'command': 'git push origin main'}},
+                     self.root)
+        records = guard.denials(self.root)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]['session'], 's9')
+        self.assertEqual(records[0]['input'], 'git push origin main')
+        self.assertIn('git push is human-only', records[0]['reason'])
+        _, text, _ = self.start()
+        self.assertIn('the command guard has denied 1 call(s)', text)
 
     def test_template_write_denied(self):
         # A task session may not edit the harness template (part B).

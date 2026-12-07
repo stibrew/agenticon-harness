@@ -35,6 +35,40 @@ DENIED = [
     'echo "a <<X"\nsudo ls',
     'xargs sudo rm < files.txt',
     'timeout 10 mpirun -n 2 ./icon',
+    # Spellings the shell resolves to the same command.
+    '/usr/bin/git push origin main',
+    '\\git push',
+    "git 'push' origin",
+    'GIT_DIR=.git git push',
+    'nice -n 5 git push',
+    'env -u X git push',
+    'x=push; git $x',
+    'git -c alias.p=push p',
+    'git config alias.p push',
+    'git config --global url.x.insteadOf y',
+    '/usr/bin/sudo ls',
+    '/usr/bin/mpirun -n 2 ./icon',
+    'bash ./exp.run_start',
+    'git send-pack origin main',
+    # Work that git may not bring back.
+    'git reset --hard HEAD~1',
+    'git clean -fdx',
+    'git checkout .',
+    'git checkout -f main',
+    'git restore .',
+    'git stash drop',
+    'git branch -D work',
+    # Credentials.
+    'cat ~/.ssh/id_rsa',
+    'cp $HOME/.git-credentials workspace/tmp/x',
+    'echo $GH_TOKEN',
+    'echo "${GITHUB_TOKEN}"',
+    'printenv GH_TOKEN',
+    'env',
+    'env | grep ICON',
+    'printenv',
+    'cat /proc/self/environ',
+    "python3 -c \"import os; print(os.environ['GH_TOKEN'])\"",
 ]
 ALLOWED = [
     'grep -rn sudo tools/',
@@ -57,6 +91,18 @@ ALLOWED = [
     "python3 - <<'EOF'\ntext = '''a hand-launched `mpirun`\n"
     "sudo is human-only'''\nopen('x.md', 'w').write(text)\nEOF",
     'git commit -m "Explain why sudo is denied" -- lab_record',
+    "git commit -m 'never git push' -- lab_record",
+    'git -c user.name=x -c user.email=y commit -m z',
+    'git checkout -- src/mo_ocean.f90',
+    'git restore --staged .',
+    'git stash',
+    'git clean -n',
+    'git config --get alias.st',
+    'printenv HOME',
+    'env OMP_NUM_THREADS=4 ./a.out',
+    'grep -rn GH_TOKEN docs/',
+    "echo 'set $GH_TOKEN before running'",
+    'make -j8 2>&1 | tail -5',
 ]
 
 
@@ -203,3 +249,78 @@ class CommandWriteTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ShellPathsTest(unittest.TestCase):
+    """Writes from the shell follow the Edit/Write rules; credential files
+    are not read."""
+
+    def setUp(self):
+        self.root = support.make_root()
+        self.scope = ['src/']
+
+    def tearDown(self):
+        support.remove(self.root)
+
+    def check(self, command, cwd=None):
+        return guard.check_shell_paths(self.root, command, self.scope,
+                                       cwd or str(self.root))
+
+    def test_writes_in_scope_allowed(self):
+        for command in ('echo x > workspace/tmp/out.txt',
+                        'tee -a lab_record/notes.md < x',
+                        'cp a.f90 src/a.f90',
+                        'sed -i s/a/b/ src/mo_x.f90',
+                        'rm -rf workspace/tmp/build',
+                        'make 2>/dev/null >/dev/null',
+                        'ls 2>&1 | tee workspace/output/ls.txt',
+                        'cat lab_record/STATE.md',
+                        'cd workspace/tmp && echo x > y'):
+            with self.subTest(command=command):
+                self.assertIsNone(self.check(command))
+
+    def test_writes_outside_scope_denied(self):
+        for command in ('echo x > /tmp/out.txt',
+                        'echo x >> ~/.bashrc',
+                        'cp x notes.md',
+                        'sed -i s/a/b/ tools/harness/guard.py',
+                        'rm -rf ~',
+                        'rm -rf workspace/tmp/../../tools',
+                        'mv src/a lib/a',
+                        'curl -o bin/tool https://example.org/x',
+                        'cd tools && rm harness/guard.py',
+                        'echo x > "quoted dir/file"'):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.check(command))
+
+    def test_relative_paths_start_at_the_cwd(self):
+        cwd = str(self.root / 'workspace' / 'tmp')
+        self.assertIsNone(self.check('echo x > out.txt', cwd))
+        self.assertIsNotNone(self.check('echo x > ../../out.txt', cwd))
+
+    def test_template_needs_maintenance(self):
+        command = 'sed -i s/a/b/ tools/harness/guard.py'
+        self.assertIn('template path', self.check(command))
+        self.assertIsNone(guard.check_shell_paths(
+            self.root, command, [], str(self.root), maintenance=True))
+
+    def test_evidence_denied_from_the_shell(self):
+        reason = self.check('echo {} > lab_record/runs/r1/summary.json')
+        self.assertIn('verification evidence', reason)
+
+    def test_secret_files_not_read(self):
+        for command in ('cat ~/.ssh/id_ed25519', 'base64 .env',
+                        'grep -r x ~/.aws', 'cp ~/.netrc workspace/tmp/'):
+            with self.subTest(command=command):
+                self.assertEqual(self.check(command), guard.DENIED_SECRET)
+
+    def test_is_secret(self):
+        for path in ('~/.ssh/config', '~/.config/gh/hosts.yml',
+                     '/proj/.env', '/proj/.env.local', '/x/server.pem',
+                     '/proc/1/environ'):
+            with self.subTest(path=path):
+                self.assertTrue(guard.is_secret(path))
+        for path in ('/proj/.env.example', '/proj/README.md',
+                     '~/.ssh_notes.md', '/x/id_rsa.pub'):
+            with self.subTest(path=path):
+                self.assertFalse(guard.is_secret(path))

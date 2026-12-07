@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from harness import HarnessError, gitutil, labrecord, registry, util
+from harness import HarnessError, gitutil, guard, labrecord, registry, util
 from harness.config import Solve, state_dir
 
 STATS = 'session_stats.csv'
@@ -128,6 +128,14 @@ def context(root, session=None):
         lines.append(f'[agenticon] {dod.summary(root)}')
         from verification import ledger  # lazy, as above
         lines.append(f'[agenticon] {ledger.summary(solve)}')
+        from harness import budget
+        lines.append(f'[agenticon] {budget.summary(solve)}')
+    denied = guard.denials(root)
+    if denied:
+        lines.append(f'[agenticon] the command guard has denied '
+                     f'{len(denied)} call(s) in this instance '
+                     '(.harness/guard-denials.jsonl); the last: '
+                     f"{denied[-1].get('reason', '')}")
     lines.append('--- git status (harness) ---')
     lines.append(gitutil.git(root, 'status', '--short', check=False).strip()
                  or '(clean)')

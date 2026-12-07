@@ -7,7 +7,9 @@ from unittest import mock
 from harness import guard, policy
 from tests import support
 
-DENY_SAMPLES = {'su': 'su - root', 'git * push *': 'git -C /x push origin'}
+DENY_SAMPLES = {'su': 'su - root', 'git * push *': 'git -C /x push origin',
+                'git config alias*': 'git config alias.p push',
+                'git -c alias*': 'git -c alias.p=push p'}
 
 
 def _load_yaml(text):

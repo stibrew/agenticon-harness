@@ -48,9 +48,20 @@ SHELL_META_PATTERNS = ('*;*', '*&&*', '*||*', '*|*', '*$(*', '*<(*')
 # only writer under both runtimes.
 READ_ONLY_PATHS = ('/workspace/input/**', '//opt/**', '//usr/**') + tuple(
     '/' + p + ('**' if p.endswith('/') else '') for p in guard.EVIDENCE_PATHS)
+# Credentials no session reads (guard.is_secret is the hook's fuller check).
+SECRET_READ_PATHS = tuple(
+    '~/' + p + '/**' for p in guard.SECRET_HOME_DIRS) + tuple(
+    '~/' + p for p in guard.SECRET_HOME_FILES) + ('**/.env', '**/.env.*')
+# Destructive git commands and git configuration that can hide a push; the
+# guard sees the spellings these prefixes miss.
+DENIED_COMMANDS += ('git reset --hard', 'git clean', 'git stash drop',
+                    'git stash clear',
+                    'git checkout .', 'git checkout -- .', 'git restore .',
+                    'git branch -D', 'git config alias*', 'git -c alias*')
 HOOK_EVENTS = (('SessionStart', 30), ('UserPromptSubmit', 10),
                ('PreToolUse', 10), ('Stop', 20), ('SessionEnd', 60))
-TOOL_MATCHERS = {'PreToolUse': 'Bash|Edit|Write|MultiEdit|NotebookEdit'}
+TOOL_MATCHERS = {'PreToolUse': ('Bash|Edit|Write|MultiEdit|NotebookEdit|'
+                                  'Read|Grep|Glob')}
 SYMLINKS = {'.claude/skills': '../skills', '.claude/agents': '../agents',
             '.agents/skills': '../skills'}
 CLAUDE_HOOK = '"$CLAUDE_PROJECT_DIR/tools/bin/harness" hook'
@@ -164,7 +175,8 @@ def claude_settings():
         'permissions': {
             'allow': [_bash_rule(c) for c in ALLOWED_COMMANDS],
             'deny': ([_bash_rule(c) for c in DENIED_COMMANDS]
-                     + [f'Edit({p})' for p in READ_ONLY_PATHS])},
+                     + [f'Edit({p})' for p in READ_ONLY_PATHS]
+                     + [f'Read({p})' for p in SECRET_READ_PATHS])},
         'env': {'HARNESS_RUNTIME': 'claude-code'},
         'hooks': hooks}
 
