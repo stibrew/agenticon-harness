@@ -192,8 +192,7 @@ each has `--help`. An enabled extension adds its own commands (its
 ## Skills
 
 Skills are written for every runtime: under opencode nothing enforces them,
-so read the matching SKILL.md before acting. Unsure which applies, or at a
-phase boundary: `ask-sid`, the router over every skill.
+so read the matching SKILL.md before acting.
 
 | Work | Skills |
 |---|---|
