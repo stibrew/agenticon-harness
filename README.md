@@ -25,6 +25,33 @@ it.
 > review what it did before you keep or push any of it. The software is
 > provided as is, without warranty of any kind; see [LICENSE](LICENSE).
 
+## Where to keep the agent's own keys
+
+Claude Code and opencode need a credential to reach their model. Keep it
+where the agent's shell does not see it:
+
+- **Log in, do not export a key.** `claude auth login` stores the login in
+  the macOS Keychain, or in `~/.claude/.credentials.json` (mode 0600) on
+  Linux. `opencode auth login` stores it in opencode's database
+  (`~/.local/share/opencode/opencode.db`; `auth.json` in older versions;
+  `opencode debug paths db` prints the path). The guard denies the agent's
+  tools and shell commands any read of these files.
+- **Keep keys out of the environment the agent starts in.** Every shell
+  command the agent runs inherits it. Do not put `ANTHROPIC_API_KEY`,
+  `CLAUDE_CODE_OAUTH_TOKEN` or a provider key in `~/.bashrc`, `.env` or
+  `pixi.toml`. If you must use a key, set it only on the command that
+  starts the agent, or fetch it with Claude Code's `apiKeyHelper`.
+- **For no read access at all**, run the agent as its own user or in a
+  container, with the credential outside it: a login owned by another
+  user, or a proxy on the host that adds the key, with `ANTHROPIC_BASE_URL`
+  pointing at it. The guard stops the obvious read; an agent that runs an
+  interpreter as the same user can still read anything that user can
+  ([docs/security.md](docs/security.md)).
+
+`GH_TOKEN` for the issue workflow is the exception: the CLIs need it in
+the agent's environment, so give a fine-grained token for one repository's
+issues and nothing more.
+
 This repository is a **template**. You clone it, turn the clone into an
 *instance*, run sessions on one task, and emit each session's work as an
 **artifact** you decide whether to keep. The template never accumulates
@@ -117,7 +144,7 @@ may work.
     "description": "",
     "hints": "",
     "definition-of-done": [],
-    "allowed-scope": {"write": [], "budget": {"max-sessions": null, "max-gpu-hours": null}},
+    "allowed-scope": {"write": [], "max-unattended-hours": null},
     "icon": {
         "source-dir": "./workspace/repo/icon",
         "build-dir": "./workspace/runtime/build",
@@ -144,15 +171,15 @@ instead.
 {
     "name": "",
     "github": {"repo": "owner/name", "issues": [12]},
-    "allowed-scope": {"write": [], "budget": {"max-sessions": null, "max-gpu-hours": null}},
+    "allowed-scope": {"write": [], "max-unattended-hours": null},
     "icon": {"...": "as above"},
     "git": {"user-name": "", "user-email": ""}
 }
 ```
 
 Every other field below is optional and has the default the table names;
-add one only when the task needs it. A `null` budget entry means no cap on
-sessions or GPU hours; set both before an unattended run.
+add one only when the task needs it. Set `max-unattended-hours` before you
+leave a session running on its own.
 
 | Field | Meaning |
 |---|---|
@@ -164,8 +191,8 @@ sessions or GPU hours; set both before an unattended run.
 | `references` | Optional. Papers, issues, docs, paths. One entry per item. |
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
-| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes (redirection, `cp`, `mv`, `rm`, `sed -i`, ...) — outside it, `/tmp` included; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
-| `allowed-scope.budget` | What the human grants the whole task, attended or not: `max-sessions` (agent sessions, counted from `session_stats.csv` and the session starts) and `max-gpu-hours` (wall-clock hours of runs of GPU builds, a running one included). Enforced: once a cap is reached, `icon build` and `icon run` refuse (a CPU run still starts when only `max-gpu-hours` is reached) and the session start says to stop. `null` or 0 is no cap. |
+| `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else in the repository is read-only; the system `/tmp` and `/var/tmp` are writable. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes (redirection, `cp`, `mv`, `rm`, `sed -i`, ...) — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
+| `allowed-scope.max-unattended-hours` | The one cap: how long the agent may work without a message from you. The clock restarts when a session starts and at every message you send, so answering the agent extends it. Once it runs out, the Claude Code hook denies every tool call except writing `lab_record/*.md`, so the agent saves its state and stops. `null` or 0 is no cap. Not enforced under opencode, which has no hooks. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |
 | `icon.build-dir` | Parent of the named build environments (builds, venv, experiments); empty means `<source-dir>/experiments` only. |
@@ -175,7 +202,7 @@ sessions or GPU hours; set both before an unattended run.
 | `icon.input-root` | Root of ICON's input pool (grids, forcing, restarts) in the `/pool/data` layout; default `$ICON_INPUT_ROOT`, else `/pool/data`. |
 | `icon.experiment` | Config name in `tools/build_and_run_icon/experiments` (e.g. `cpl_r2b4`) or a path, used for baseline and verification runs. The experiment id is `<name>_<machine>`. |
 | `git` | Identity for the agent's commits in both repositories. It only commits, never pushes, never adds a co-author trailer. |
-| `tmp` | The agent's scratch directory, used instead of the system `/tmp` (which the write guard denies). A path; default `workspace/tmp`, which `harness session end --task-complete` empties. A directory outside the harness is never emptied. |
+| `tmp` | The agent's scratch directory, which `TMPDIR` points at, so scratch stays with the task. A path; default `workspace/tmp`, which `harness session end --task-complete` empties. A directory outside the harness is never emptied. |
 | `run.path` | Where `runs.csv` and `runs/<run_id>/` go, default `lab_record/`. |
 | `output.target-repo` | Where `harness artifact emit` writes the session artifact, default `workspace/output`. Point it at the repository where the implementation lives. |
 | `output.work-branch` | Optional. The branch of `output.target-repo` that code living in that repository is committed on (`harness commit --repo target`); `harness pr prepare` copies the declared code paths from it onto each PR branch. Created by the human; the harness only checks it. |

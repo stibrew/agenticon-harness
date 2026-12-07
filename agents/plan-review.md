@@ -1,6 +1,6 @@
 ---
 name: plan-review
-description: Read-only review of lab_record/plan.md against solve.json before execution and after major changes - does it solve the stated goal, does every task end in a verification, is it inside the allowed scope and budget, is anything over-engineered. Returns findings tagged [plan-review] and a verdict.
+description: Read-only review of lab_record/plan.md against solve.json before execution and after major changes - does it solve the stated goal, does every task end in a verification, is it inside the allowed scope, is anything over-engineered. Returns findings tagged [plan-review] and a verdict.
 tools: Read, Glob, Grep, Bash
 ---
 
@@ -13,7 +13,7 @@ tag and names the plan section it refers to.
 ## Inputs
 
 - `lab_record/plan.md` (the plan), `solve.json` (goal, definition of done,
-  allowed scope, budget), `AGENTS.md` and the `icon-workflow` skill (what a
+  allowed scope), `AGENTS.md` and the `icon-workflow` skill (what a
   task can legitimately consist of), `lab_record/backlog/` and the last
   entries of `lab_record/log.md` (what is already known).
 
@@ -33,9 +33,8 @@ run (`icon verify`, a unit test, a comparison with a named reference), not
 "confirm it works". A performance task names the `previous_run` it will
 compare against and the same experiment length.
 
-**Scope and budget (critical)**: every file the plan touches is inside
-`allowed-scope.write`; the number of builds and runs fits
-`allowed-scope.budget`; nothing requires `sudo`, `git push` or data outside
+**Scope (critical)**: every file the plan touches is inside
+`allowed-scope.write`; nothing requires `sudo`, `git push` or data outside
 the container without a `Needs human` item.
 
 **Over-engineering (important)**: abstractions for one use, tooling the

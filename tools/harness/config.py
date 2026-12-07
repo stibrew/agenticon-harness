@@ -233,10 +233,6 @@ class Solve:
         return self.get('git', 'user-name'), self.get('git', 'user-email')
 
     @property
-    def budget(self):
-        return self.get('allowed-scope', 'budget', default={}) or {}
-
-    @property
     def definition_of_done(self):
         return self.get('definition-of-done', default=[]) or []
 

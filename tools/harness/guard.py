@@ -13,6 +13,7 @@ import fnmatch
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 
 from harness import shell
@@ -73,6 +74,10 @@ def denials(root, session_id=None):
 # repo root.
 WRITE_ALWAYS = tuple(p + '/' for p in (LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR,
                                        BASELINE_DIR))
+# The system scratch directories, also always writable: denying them blocked
+# ordinary tools (compilers, pip, test runners) and protected nothing. A path
+# there that resolves into the repository is judged by the repository's rules.
+SYSTEM_TMP = ('/tmp', '/var/tmp')
 
 
 # Evidence: written only by the CLIs (icon run, icon build, icon verify,
@@ -145,6 +150,10 @@ def check_write(root, path, scope=None):
     for entry in scope or ():
         if _is_within(target, root / entry):
             return None
+    if not _is_within(target, root) and any(
+            _is_within(target, base)
+            for base in SYSTEM_TMP + (tempfile.gettempdir(),)):
+        return None
     template = _template_name(root, target)
     if template is not None:
         return ('[agenticon] Denied: this is a harness template path '
@@ -155,7 +164,7 @@ def check_write(root, path, scope=None):
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[agenticon] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
-            'workspace/output/, workspace/tmp/ or tests/baseline/ (hard rule '
+            'workspace/output/, workspace/tmp/, tests/baseline/ or /tmp (hard rule '
             f'3). {path} is outside. If the target is part of the task, ask '
             'the human to widen allowed-scope.write in solve.json.')
 
@@ -183,7 +192,8 @@ SECRET_HOME_DIRS = ('.ssh', '.aws', '.azure', '.gnupg', '.kube',
 SECRET_HOME_FILES = ('.docker/config.json', '.git-credentials', '.netrc',
                      '.pypirc', '.npmrc', '.claude/.credentials.json',
                      '.claude.json', '.config/git/credentials',
-                     '.local/share/opencode/auth.json', '.bash_history',
+                     '.local/share/opencode/auth.json',
+                     '.local/share/opencode/opencode.db', '.bash_history',
                      '.zsh_history')
 SECRET_HOME_PATHS = SECRET_HOME_DIRS + SECRET_HOME_FILES
 SECRET_NAMES = ('.env', '.env.*', 'id_rsa', 'id_rsa.*', 'id_ed25519',

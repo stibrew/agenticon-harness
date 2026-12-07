@@ -11,7 +11,7 @@
     ],
     "allowed-scope": {
         "write": ["lab_record/", "workspace/output/"],
-        "budget": {"max-sessions": 5, "max-gpu-hours": 4}
+        "max-unattended-hours": 4
     },
     "icon": {
         "source-dir": "./workspace/repo/icon",

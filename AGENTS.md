@@ -55,8 +55,8 @@ matters is in files and in git, never only in the conversation.
    `tests/baseline/`) is written only by the CLIs. `workspace/input/`, `/opt`
    and `/usr` are read-only, and so is the template. Under Claude Code the
    hooks deny a write outside these rules, from the file tools and from
-   shell commands (redirections, `cp`, `mv`, `rm`, `sed -i`, ...), `/tmp`
-   included: scratch goes in `workspace/tmp/` (`TMPDIR` points there). The
+   shell commands (redirections, `cp`, `mv`, `rm`, `sed -i`, ...). Scratch
+   goes in `workspace/tmp/` (`TMPDIR` points there); `/tmp` is allowed. The
    guard denies a command it cannot read and a write target it cannot
    resolve, so write literal paths and simple commands. Under opencode a
    write outside the always-writable directories asks first.
@@ -64,10 +64,10 @@ matters is in files and in git, never only in the conversation.
    empty or not a checkout, stop and ask.
 5. **Commit, never push**, with `tools/bin/harness commit` and the
    `solve.json` identity (the `git` skill).
-6. **Respect the budget** in `allowed-scope.budget` (`max-sessions`,
-   `max-gpu-hours`: caps on the whole task). When it is reached,
-   write the state and stop. `icon build` and `icon run` refuse once a cap
-   is reached; the session start prints what is used.
+6. **Stop when the unattended time is up.** `allowed-scope.max-unattended-hours`
+   caps how long you work without a message from the human. When it runs
+   out, every tool call is denied except writing `lab_record/*.md`: write
+   `STATE.md` (status, next step, needs human) and stop.
 7. **Claims need evidence.** "The run works" means a run id, `icon verify`
    output and numbers. A result goes into `log.md` with its run id and
    ledger id, or not at all.

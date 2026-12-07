@@ -1,5 +1,5 @@
 ---
-description: "Read-only review of lab_record/plan.md against solve.json before execution and after major changes - does it solve the stated goal, does every task end in a verification, is it inside the allowed scope and budget, is anything over-engineered. Returns findings tagged [plan-review] and a verdict."
+description: "Read-only review of lab_record/plan.md against solve.json before execution and after major changes - does it solve the stated goal, does every task end in a verification, is it inside the allowed scope, is anything over-engineered. Returns findings tagged [plan-review] and a verdict."
 mode: subagent
 model: "sglang-curiosity/kimi-k2.7-code"
 steps: 50
