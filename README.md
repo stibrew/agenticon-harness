@@ -97,18 +97,36 @@ container, or apt on Ubuntu); each machine's README lists them.
 
 ## solve.json
 
+`harness init` writes only what you have to fill in:
+
+```json
+{
+    "name": "",
+    "goal": "",
+    "description": "",
+    "definition-of-done": [],
+    "allowed-scope": {"write": [], "budget": {"sessions": null, "gpu-hours": null}},
+    "icon": {
+        "source-dir": "./workspace/repo/icon",
+        "build-dir": "./workspace/runtime/build",
+        "machine": "gb10",
+        "experiment": ""
+    },
+    "git": {"user-name": "", "user-email": ""}
+}
+```
+
+Every other field below is optional and has the default the table names;
+add one only when the task needs it.
+
 | Field | Meaning |
 |---|---|
 | `name` | Short slug. Prefixes run ids and, when `icon.branch` is empty, names the ICON work branch. |
 | `goal` | One sentence: what must be true when the task is done. |
-| `background` | Why the task exists: prior work, known failures, what has been ruled out. |
-| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation. |
-| `hints` | Where to look first, what to try, what to avoid. |
-| `references` | Papers, issues, docs, paths. One entry per item. |
+| `description` | What to do, concrete enough for a fresh agent with no memory of any earlier conversation: the work, why it exists, what has been ruled out, where to look first. Optional `background`, `hints` and `references` keys are read by the agent the same way if you prefer to keep them apart. |
 | `definition-of-done` | Checks that must pass, one per entry. Mirrored as boxes in `lab_record/dod.md`; `harness session end --task-complete` refuses while any is unticked. An entry is a string, or `{"item": "...", "evidence": {...}}` (or a list of requirements): `kind` (`run`, `compare`, `quality`), `exp`, `against` (`baseline`, `ref`), `env`, `subject` (glob), `min`. A ticked structured item must cite canonical ledger passes that match. |
 | `github` | Optional. The work comes from GitHub issues. `{"repo": "owner/name", "issues": [12]}` (or `"issues": 12`): the session start prints each issue as the task, and its checklist is the definition of done: every `- [ ] text` line is an item, `<!-- dod-evidence: {...} -->` on the line gives it structured evidence, a fenced `dod-evidence` block adds an item for the issue as a whole (an issue with neither is one item). Needs `GH_TOKEN`/`GITHUB_TOKEN`; the agent may comment on these issues and open new ones in `repo` (`harness issue`). The work is done only through merged PRs that close the issues: `harness pr prepare [--issue N | --packet NAME]` commits deliverables (each `workspace/output/reports/issue-N/` with its `report.md`, plus declared code) on a branch from `pr.base` in `output.target-repo` (a clone of `repo`); the human pushes and opens the PR. `"packets": {"p1": {"issues": [14, 16], "paths": ["target_ocean_model/ocean"], "branch": "ocean-port-cp2", "checkout": "<worktree>"}}` makes one PR per packet with the code from its own work branch (default `output.work-branch`), committed with `harness commit --repo target --branch ocean-port-cp2`. `"pr": {"base": "main", "paths": [...], "required": [...]}`: `base` (default `main`) is the branch PRs start from and open against; `paths` the code the plain and `--issue` PRs carry; `required` globs that must exist in the local session artifact (default STATE.md, log.md, plan.md, dod.md, the ledger and provenance.json). |
 | `allowed-scope.write` | Paths (in the ICON tree and the harness) the agent may change. Everything else is read-only. Enforced: the Claude Code `PreToolUse` hook denies an Edit/Write — and a shell command that writes — outside it; the opencode adapter pre-approves only `lab_record/`, `workspace/output/`, `workspace/tmp/` and `tests/baseline/`. |
-| `allowed-scope.read-only` | Paths that need an explicit warning. |
 | `allowed-scope.budget` | Caps on `sessions` and `gpu-hours`. The agent stops and reports when either is reached. |
 | `icon.source-dir` | An existing ICON checkout; relative paths start here. The harness never clones. |
 | `icon.branch` | The branch the checkout must be on, used as-is (no `agent/` prefix). If empty, defaults to `name`. The harness checks it and warns; it never creates or switches branches. |

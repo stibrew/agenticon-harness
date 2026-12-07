@@ -119,6 +119,31 @@ class InitTest(unittest.TestCase):
                          gitutil.git(self.root, 'rev-parse', 'HEAD').strip())
         self.assertFalse((self.root / '.harness').exists())
 
+    def test_fresh_solve_is_minimal_and_loads_with_defaults(self):
+        (self.root / 'solve.json').unlink()
+        maintenance.init(self.root, force=True)
+        data = json.loads((self.root / 'solve.json').read_text())
+        self.assertEqual(sorted(data), ['allowed-scope', 'definition-of-done',
+                                        'description', 'git', 'goal', 'icon',
+                                        'name'])
+        solve = maintenance.Solve.load(self.root)
+        self.assertEqual(solve.icon_env, 'baseline')
+        self.assertEqual(solve.run_root, self.root / 'lab_record')
+        self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
+        self.assertFalse(solve.tmp_persist)
+
+    def test_init_force_drops_retired_keys(self):
+        path = self.root / 'solve.json'
+        data = json.loads(path.read_text())
+        data.update({'entry-point': 'manual', 'entry-url': 'x'})
+        data.setdefault('allowed-scope', {})['read-only'] = ['a']
+        path.write_text(json.dumps(data))
+        maintenance.init(self.root, force=True)
+        data = json.loads(path.read_text())
+        self.assertNotIn('entry-point', data)
+        self.assertNotIn('entry-url', data)
+        self.assertNotIn('read-only', data['allowed-scope'])
+
     def test_init_force_leaves_nothing_of_the_last_issue(self):
         # icon_ocean_port#6: dod, PR record, ledger, deliverables and the
         # issue number survived init and would greet the next task.
