@@ -177,7 +177,8 @@ class UpgradeTest(unittest.TestCase):
 
     def setUp(self):
         self.upstream = support.make_root(git=True)
-        self._write(self.upstream, 'VERSION', '0.1.0\n')
+        self._write(self.upstream, 'pixi.toml',
+                    '[workspace]\nversion = "0.1.0"\n')
         self._write(self.upstream, 'skills/old/SKILL.md', 'old\n')
         self._write(self.upstream, 'tests/test_a.py', 'a\n')
         git(self.upstream, 'add', '-A')
@@ -196,7 +197,8 @@ class UpgradeTest(unittest.TestCase):
         git(self.instance, 'commit', '-q', '-m', 'Local work')
         # Upstream moves on: new version, a skill removed, a test added,
         # and its own lab record changed (which must never reach instances).
-        self._write(self.upstream, 'VERSION', '0.2.0\n')
+        self._write(self.upstream, 'pixi.toml',
+                    '[workspace]\nversion = "0.2.0"\n')
         (self.upstream / 'skills' / 'old' / 'SKILL.md').unlink()
         self._write(self.upstream, 'tests/test_b.py', 'b\n')
         (self.upstream / 'lab_record' / 'log.md').write_text('# Log\ntheirs\n')
@@ -235,7 +237,7 @@ class UpgradeTest(unittest.TestCase):
         self.assertEqual(head.strip(),
                          'Test Agent|Upgrade harness 0.1.0 -> 0.2.0')
         self.assertEqual(gitutil.git(self.instance, 'status', '--porcelain',
-                                     '--', 'skills', 'tests', 'VERSION'), '')
+                                     '--', 'skills', 'tests', 'pixi.toml'), '')
         again = instance.upgrade(self.instance, 'upstream', self.branch)
         self.assertFalse(again['updated'])
 

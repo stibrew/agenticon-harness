@@ -16,7 +16,7 @@ SOLVE_FILE = 'solve.json'
 # `harness upgrade`, and off-limits to a task session (unless the human names
 # the path in allowed-scope.write). `instance.py`
 # imports this so the upgrade scope and the write guard cannot drift apart.
-BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE', 'VERSION',
+BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE',
                      'agenticon',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
                      '.claude', '.opencode', '.agents',

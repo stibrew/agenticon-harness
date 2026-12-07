@@ -51,7 +51,7 @@ def provenance(solve, session_id):
     runs = registry.rows(solve.registry)
     builds = registry.rows(solve.builds_registry)
     return {
-        'harness_version': _read(solve.root / 'VERSION'),
+        'harness_version': util.harness_version(solve.root),
         'harness_git_commit': gitutil.head(solve.root),
         'harness_dirty': gitutil.dirty_label(solve.root),
         'task': solve.name,

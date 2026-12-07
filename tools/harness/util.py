@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -54,3 +55,16 @@ def pid_alive(pid):
     except PermissionError:
         return True
     return True
+
+
+def harness_version(root):
+    """The harness version: `version` in pixi.toml's [workspace] table, or ''
+    when the file or the key is missing."""
+    try:
+        text = (Path(root) / 'pixi.toml').read_text()
+    except OSError:
+        return ''
+    section = re.search(r'^\[workspace\]\s*$(.*?)(?=^\[|\Z)', text, re.M | re.S)
+    found = section and re.search(r'^version\s*=\s*"([^"]*)"', section.group(1),
+                                  re.M)
+    return found.group(1) if found else ''
