@@ -29,8 +29,9 @@ An ocean-only experiment runs on the CPU build. Generate it with
 `icon experiment omip_r2b4 --build cpu`; otherwise `icon verify` applies the
 GPU busy check to it and fails.
 
-The Dockerfile for the container and the by-hand launcher live in ICON's
-`config/docker/gb10/` on the branches that carry it, not here.
+The container image is `gb10/Dockerfile` in
+[esm-agents-containers](https://github.com/stibrew/esm-agents-containers),
+whose README shows how to run it with rootless Docker.
 
 ## Traps already walked into
 

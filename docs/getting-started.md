@@ -13,6 +13,9 @@ One clone of the harness holds one task. Three steps start it.
 
 - An ICON checkout (icon-2026.10 or later) and the toolchain of your machine
   profile. The harness never clones ICON.
+  [esm-agents-containers](https://github.com/stibrew/esm-agents-containers)
+  has a Dockerfile per machine profile, with Claude Code and opencode, to
+  run the agent in with rootless Docker, away from your keys.
 - [Claude Code](https://code.claude.com/docs) or
   [opencode](https://opencode.ai), logged in. See
   [where to keep its keys](least-privilege.md#where-to-keep-the-agents-own-keys).
