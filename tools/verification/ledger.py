@@ -127,7 +127,5 @@ def summary(solve):
 
 
 def _version(solve):
-    try:
-        return (Path(solve.root) / 'VERSION').read_text().strip()
-    except OSError:
-        return ''
+    from harness import util
+    return util.harness_version(solve.root)

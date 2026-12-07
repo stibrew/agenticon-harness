@@ -5,7 +5,7 @@ window: the task is a file (`solve.json`), the memory is a lab record in
 git, every build and run is registered with its provenance and measured,
 and the rules that keep an autonomous agent safe are enforced by the
 runtime, not only written down. Any ICON configuration (atmosphere, ocean,
-land, coupled) from icon-2026.04 on, on one machine without a scheduler:
+land, coupled) from icon-2026.10 on, on one machine without a scheduler:
 a GB10 (DGX Spark) with NVHPC, GPU atmosphere and CPU ocean, or an Ubuntu
 24.04 container with GCC and OpenMPI, CPU only
 (`tools/build_and_run_icon/machines/`). Claude Code and opencode both run
@@ -79,7 +79,7 @@ want it kept.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `agenticon`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade`, which you run yourself from a terminal (it asks you to confirm and refuses inside an agent session) |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `agenticon`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade`, which you run yourself from a terminal (it asks you to confirm and refuses inside an agent session) |
 | **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`, `workspace/hints/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 

@@ -118,16 +118,7 @@ class ValuesTest(unittest.TestCase):
             text)
         self.assertIn('command = $OCEAN_COMMAND', text)
         self.assertIn('use_mpmd = false', text)
-        self.assertNotIn('mpmd-launch', text)
         self.assertFalse((out / 'run_gb10_hybrid.tmpl').exists())
-
-    def test_prepare_environment_legacy_points_at_launcher(self):
-        env = self._builds()
-        legacy = GB10 / 'legacy'
-        out = mkexp.prepare_environment(legacy, self.root / 'overlay', env)
-        text = (out / 'gb10_hybrid.config').read_text()
-        self.assertIn(f'command = {legacy / "mpmd-launch.sh"}', text)
-        self.assertTrue((out / 'run_gb10_hybrid.tmpl').is_file())
 
     def test_gcc_environment_fills_cpus_and_input_root(self):
         gcc = GB10.parent / 'gcc'

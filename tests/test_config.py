@@ -88,7 +88,6 @@ class PathsTest(unittest.TestCase):
     def test_machine_profile(self):
         solve = self.load({'machine': 'gb10'})
         self.assertEqual(solve.machine_profile['kinds'], ['gpu', 'cpu'])
-        self.assertTrue(solve.machine_profile['legacy'])
         solve = self.load({})
         self.assertEqual(solve.icon_machine, 'gcc')
         self.assertEqual(solve.machine_profile['kinds'], ['cpu'])

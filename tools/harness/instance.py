@@ -41,7 +41,6 @@ SOLVE_TEMPLATE = {
 }
 # Keys no code ever read; `init --force` drops them from an older solve.json.
 RETIRED_FIELDS = ('entry-point', 'entry-url')
-VERSION_FILE = 'VERSION'
 # solve.json fields that describe the task; paths and defaults are kept.
 # Lab-record entries of the last task that init --force removes besides the
 # registries and directories it recreates.
@@ -51,10 +50,7 @@ TASK_FIELDS = ('name', 'goal', 'background', 'description', 'hints',
 
 
 def version(root):
-    try:
-        return (Path(root) / VERSION_FILE).read_text().strip()
-    except FileNotFoundError:
-        return ''
+    return util.harness_version(root)
 
 
 # --- upgrade, run in an instance -------------------------------------------
