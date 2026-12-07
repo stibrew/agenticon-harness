@@ -1,9 +1,8 @@
-"""The boilerplate loop: instance init, harness feedback, upgrade.
+"""Instance init and upgrade.
 
-Instances are clones of the boilerplate. Feedback about the harness is
-written in the instance (feedback_add) for the human to carry to the
-boilerplate; newer harness versions come back with upgrade, which also
-migrates solve.json. The human pushes in both directions.
+Instances are clones of the boilerplate: init creates the instance files,
+upgrade brings in a newer harness version and migrates solve.json. The
+human pushes.
 """
 import json
 import os
@@ -17,7 +16,6 @@ from harness import util
 from harness import config
 from harness.config import BASELINE_DIR, OUTPUT_DIR, Solve, TMP_DIR
 
-FEEDBACK_DIR = Path('lab_record') / 'harness-feedback'
 # The task definition `harness init` writes when a fresh template clone has
 # no solve.json (the file is gitignored in the template): only what the human
 # has to fill in. The task fields are what a good issue holds (what, why,
@@ -42,7 +40,6 @@ SOLVE_TEMPLATE = {
 # Keys no code ever read; `init --force` drops them from an older solve.json.
 RETIRED_FIELDS = ('entry-point', 'entry-url')
 VERSION_FILE = 'VERSION'
-KINDS = ('fix', 'addition', 'removal')
 # solve.json fields that describe the task; paths and defaults are kept.
 # Lab-record entries of the last task that init --force removes besides the
 # registries and directories it recreates.
@@ -56,34 +53,6 @@ def version(root):
         return (Path(root) / VERSION_FILE).read_text().strip()
     except FileNotFoundError:
         return ''
-
-
-def slugify(text):
-    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:60] or 'item'
-
-
-# --- feedback, written in an instance -------------------------------------
-
-def feedback_add(root, target, kind, title, body='', evidence=''):
-    root = Path(root)
-    if kind not in KINDS:
-        raise HarnessError(f'kind must be one of {", ".join(KINDS)}')
-    try:
-        instance = Solve.load(root).name
-    except HarnessError:
-        instance = ''
-    path = root / FEEDBACK_DIR / f'{slugify(title)}.md'
-    if path.exists():
-        raise HarnessError(f'{path} exists; sharpen it instead of adding '
-                           'a second item')
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        f'---\ntarget: {target}\nkind: {kind}\nversion: {version(root)}\n'
-        f'instance: {instance}\nevidence: {evidence}\n'
-        f'added: {util.utc_now()[:10]}\n---\n# {title}\n\n{body.strip()}\n')
-    labrecord.append_log(root, 'learned', f'harness feedback: {title}',
-                         f'{path.relative_to(root)} -> {target}')
-    return path
 
 
 # --- upgrade, run in an instance -------------------------------------------
@@ -155,8 +124,7 @@ def upgrade(root, remote='upstream', branch='main', url=''):
                         *owned).strip()
     if dirty:
         raise HarnessError('uncommitted changes in boilerplate-owned paths; '
-                           'commit them (or file them as harness feedback) '
-                           'first:\n' + dirty)
+                           'commit them first:\n' + dirty)
     name, email = Solve.load(root).git_identity
     if not name or not email:
         raise HarnessError('the upgrade commits; set solve.json '
@@ -319,7 +287,7 @@ def init(root, force=False):
                            'pass --force to reset it as a new instance')
     for name, text in labrecord.TEMPLATES.items():
         (lab / name).write_text(text)
-    for sub in ('runs', 'builds', 'backlog', 'harness-feedback', 'sessions'):
+    for sub in ('runs', 'builds', 'backlog', 'sessions'):
         directory = lab / sub
         (directory).mkdir(parents=True, exist_ok=True)
         for child in directory.iterdir():

@@ -17,8 +17,8 @@ matters is in files and in git, never only in the conversation.
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
-  edit these; a fix goes through `harness feedback add`, unless the human
-  named the path in `allowed-scope.write`.
+  edit these unless the human named the path in `allowed-scope.write`; a
+  problem with the harness goes under `## Needs human`.
 - **Instance** (gitignored, created by `harness init`): `solve.json`,
   `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/`.
   `harness artifact emit` writes them, with provenance, next to the
@@ -34,7 +34,7 @@ matters is in files and in git, never only in the conversation.
 | `tools/bin/` | The two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
 | `tools/verification/` | The checks behind `icon verify`, `compare`, `quality`, `portmap`. |
-| `lab_record/` | Durable memory: `STATE.md` (rewritten), `log.md` (append-only), `plan.md`, `dod.md`, `backlog/`, `runs.csv` and `runs/<id>/`, `builds/`, `verify/ledger.jsonl`, `quality/`, `harness-feedback/`. |
+| `lab_record/` | Durable memory: `STATE.md` (rewritten), `log.md` (append-only), `plan.md`, `dod.md`, `backlog/`, `runs.csv` and `runs/<id>/`, `builds/`, `verify/ledger.jsonl`, `quality/`. |
 | `workspace/` | `input/` read-only task data, `output/` deliverables, `tmp/` scratch, `repo/` the ICON checkout, `runtime/` build environments. |
 
 ## Hard rules
@@ -166,7 +166,6 @@ merges, edits, labels or state changes.
 | `harness pr prepare\|status [--issue N \| --packet NAME]` | The PR that closes the issues. |
 | `harness issue comment N \| create --title T` `--body-file F` | Comment on an issue, or open one. |
 | `harness artifact emit\|show` | The session's lab record, deliverables and `provenance.json`. |
-| `harness feedback add` | Feedback about the harness, for the boilerplate. |
 | `harness upgrade [--url URL]` | Replace the template paths with the boilerplate's (one commit). |
 | `harness sync [--check]` | Regenerate the adapters from `tools/harness/policy.py`. |
 | `harness init` | Turn a fresh clone into an instance. |
