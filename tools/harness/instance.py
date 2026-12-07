@@ -21,8 +21,8 @@ from harness.config import (BASELINE_DIR, HINTS_DIR, OUTPUT_DIR, Solve,
 # no solve.json (the file is gitignored in the template): only what the human
 # has to fill in. The task fields are what a good issue holds (what, why,
 # how, done when); a task that comes from GitHub issues replaces them with a
-# `github` block. Every other key has a default and is optional; README.md
-# lists them.
+# `github` block. Every other key has a default and is optional;
+# docs/solve-json.md lists them.
 SOLVE_TEMPLATE = {
     'name': '',
     'goal': '',

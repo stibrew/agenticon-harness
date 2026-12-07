@@ -1,0 +1,30 @@
+# GitHub Pages site, built by GitHub from this folder (Settings > Pages >
+# Deploy from a branch > main, /docs). No build step lives in the repository.
+title: agenticon harness
+description: A harness for long agentic work on the ICON climate model
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+
+color_scheme: light
+heading_anchors: true
+mermaid:
+  version: "11.4.1"
+
+aux_links:
+  GitHub: https://github.com/stibrew/agenticon-harness
+
+exclude:
+  - demo/*.tape
+  - demo/*.json
+
+callouts:
+  warning:
+    title: Warning
+    color: red
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
