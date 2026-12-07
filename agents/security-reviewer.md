@@ -32,10 +32,14 @@ neither a range nor paths is given, review `git diff HEAD` and say so.
    `tools/harness/security.py`) or an agent's permissions: list each
    allow pattern added or deny pattern removed, and what it now lets an
    unattended session do.
-6. Scan the added lines for secrets:
+6. Scan the added lines for secret and injection shapes:
    `tools/bin/harness security scan <range>` (`--repo icon` or
    `--repo target` for a diff in those checkouts). It prints `file:line`
-   and the kind of secret, never the value; report each hit as a finding.
+   and the kind, never the value; report each hit as a finding.
+7. For code the change took from elsewhere (a URL in a comment or the
+   commit message, a vendored file, a new dependency): apply "Code and
+   text from the internet" in the reference. Unexplained, encoded or
+   unattributed code is a finding.
 
 ## Rules
 
