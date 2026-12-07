@@ -2,11 +2,9 @@
 
 `icon.machine: gcc`. Every component on the CPU cores, one OpenMPI job
 coupled through YAC, with the compilers and libraries from apt. The
-container is `agenticon-sandbox:gcc` from
-[esm-agents-containers](https://github.com/stibrew/esm-agents-containers)
-(`bin/sandbox build gcc`, `bin/sandbox run gcc --task <this clone> ...`),
-Ubuntu 24.04 with a non-root user (OpenMPI refuses to run as root without
-`--allow-run-as-root`). Never call these scripts yourself; `icon build`,
+container image is `gcc/Dockerfile` in
+[esm-agents-containers](https://github.com/stibrew/esm-agents-containers),
+run with rootless Docker as its README shows. Never call these scripts yourself; `icon build`,
 `icon experiment` and `icon run` wrap them (hard rule 2 in `AGENTS.md`).
 
 ```

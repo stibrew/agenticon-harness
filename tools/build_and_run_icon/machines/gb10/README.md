@@ -29,10 +29,9 @@ An ocean-only experiment runs on the CPU build. Generate it with
 `icon experiment omip_r2b4 --build cpu`; otherwise `icon verify` applies the
 GPU busy check to it and fails.
 
-The container is `agenticon-sandbox:gb10` from
-[esm-agents-containers](https://github.com/stibrew/esm-agents-containers)
-(`bin/sandbox build gb10`, `bin/sandbox run gb10 --task <this clone> ...`);
-its `CONTRACT.md` lists what this profile relies on inside.
+The container image is `gb10/Dockerfile` in
+[esm-agents-containers](https://github.com/stibrew/esm-agents-containers),
+whose README shows how to run it with rootless Docker.
 
 ## Traps already walked into
 
