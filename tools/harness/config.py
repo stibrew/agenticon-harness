@@ -169,8 +169,7 @@ class Solve:
     @property
     def machine_profile(self):
         """machines/<icon.machine>/profile.json: environment (the mkexp
-        ENVIRONMENT), kinds (the builds, first is the default), gpu, legacy
-        (whether it has a legacy/ run layout)."""
+        ENVIRONMENT), kinds (the builds, first is the default), gpu."""
         with open(self.machine_dir / 'profile.json') as f:
             return json.load(f)
 
