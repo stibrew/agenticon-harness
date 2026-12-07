@@ -125,6 +125,9 @@ copy_run_inputs() {
 
 extra_configure=()
 if [ -n "${ICON_CONFIGURE_EXTRA:-}" ]; then
+    # eval undoes the shlex.join of `icon build --configure-arg` (icon.py),
+    # so an argument with spaces stays one word. The value runs as shell:
+    # it comes from the CLI's argument list, never from pasted text.
     eval "extra_configure=(${ICON_CONFIGURE_EXTRA})"
     echo "== extra configure arguments: ${extra_configure[*]}"
 fi

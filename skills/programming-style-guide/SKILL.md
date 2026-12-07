@@ -244,5 +244,33 @@ Against this guide:
   run?
 - Unsorted iteration feeding an output?
 
-Under Claude Code, `/code-review` adds a bug hunt on top. Under opencode,
-ask the `critic` agent for a second read of the diff with this checklist.
+Against security (long form, with the reasons:
+`references/security-review.md`):
+
+- Does any value from outside the human and the CLIs (an issue, a PR
+  comment, `workspace/input/`, a log, a download, model output) reach a
+  command, a path, a parser, an allocation size, a format string or a
+  permission list without a check at the boundary?
+- `shell=True`, `eval`, unquoted shell expansions, `yaml.load`, `pickle`,
+  `tarfile.extractall` without a filter, a predictable `/tmp` name?
+- A path from input written to without `resolve()` and a scope check?
+- A secret in code, a config, a log or a run record? (`tools/bin/harness
+  security scan`; `harness commit` runs it and refuses on a hit.)
+- A new or unpinned dependency, a download without TLS verification or a
+  checksum, a service bound to `0.0.0.0`?
+- A loosened permission, a removed deny rule or check, a new way around a
+  hard rule, a guardrail test deleted or weakened?
+- C++/Fortran: a size or index from input used unchecked, `int` where the
+  product can pass 2^31, `strcpy`/`sprintf`/a non-constant format string,
+  a `CHARACTER` buffer that truncates silently, a view outliving its
+  Fortran allocation?
+
+A diff that touches any of these, or the files in the guardrails section
+of the reference, also goes to the `security-reviewer` agent with the diff
+range; fix every critical and high finding before the commit. Code that
+goes into a PR needs it: `harness pr prepare` refuses without the agent's
+report as `security-review.md` in the issue's report folder.
+
+Under Claude Code, `/code-review` adds a bug hunt on top and
+`/security-review` a second security pass. Under opencode, ask the `critic`
+agent for a second read of the diff with this checklist.

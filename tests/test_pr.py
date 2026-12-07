@@ -119,6 +119,13 @@ class PullRequestTest(unittest.TestCase):
         git(self.target, 'add', 'target_ocean_model', 'scratch.txt')
         git(self.target, '-c', 'user.name=t', '-c', 'user.email=t@t',
             'commit', '-q', '-m', 'code')
+        self.write_security_review(12, 'ocean-port')
+
+    def write_security_review(self, number, ref, verdict='PASS'):
+        commit = git(self.target, 'rev-parse', '--short', ref).strip()
+        folder = self.root / pr.REPORTS_DIR / f'issue-{number}'
+        (folder / 'security-review.md').write_text(
+            f'Reviewed: main...{ref} at {commit}\nVerdict: {verdict}\n')
 
     def merge(self, branch, number, closes):
         self.github.pulls.append({
@@ -192,6 +199,42 @@ class PullRequestTest(unittest.TestCase):
         self.assertFalse((self.root / pr.WORKTREES / info['branch']).exists())
         state = (self.root / 'lab_record' / 'STATE.md').read_text()
         self.assertIn(f"compare/main...{info['branch']}", state)
+
+    def test_code_needs_a_current_security_review(self):
+        self.configure(output={'work-branch': 'ocean-port'},
+                       pr={'paths': ['target_ocean_model']})
+        self.work_branch()
+        self.finish_dod()
+        report = (self.root / pr.REPORTS_DIR / 'issue-12'
+                  / 'security-review.md')
+        passing = report.read_text()
+        report.unlink()
+        with self.assertRaisesRegex(HarnessError, 'security-reviewer'):
+            pr.prepare(self.root)
+        self.write_security_review(12, 'ocean-port', verdict='BLOCK')
+        with self.assertRaisesRegex(HarnessError, 'verdict BLOCK'):
+            pr.prepare(self.root)
+        report.write_text('Reviewed: main...ocean-port\nVerdict: PASS\n')
+        with self.assertRaisesRegex(HarnessError, 'Reviewed: <range> at'):
+            pr.prepare(self.root)
+        # The review of main says nothing about the code on ocean-port.
+        self.write_security_review(12, 'main')
+        with self.assertRaisesRegex(HarnessError, 'changed since'):
+            pr.prepare(self.root)
+        report.write_text(passing)
+        files = git(self.target, 'ls-tree', '-r', '--name-only',
+                    pr.prepare(self.root)['branch'])
+        self.assertIn('issue-12/security-review.md', files)
+
+    def test_the_human_can_turn_the_security_review_off(self):
+        self.configure(output={'work-branch': 'ocean-port'},
+                       pr={'paths': ['target_ocean_model'],
+                           'security-review': False})
+        self.work_branch()
+        (self.root / pr.REPORTS_DIR / 'issue-12'
+         / 'security-review.md').unlink()
+        self.finish_dod()
+        pr.prepare(self.root)
 
     def test_required_artefacts(self):
         self.configure(pr={'required': ['deliverables/extra.md']})
@@ -311,7 +354,9 @@ class PullRequestTest(unittest.TestCase):
         self.assertEqual(sorted(files), [
             'README.md', 'issue-13/notes.md', 'issue-13/report.md',
             f'{MILESTONE}/issue-12/notes.md',
-            f'{MILESTONE}/issue-12/report.md', 'target_ocean_model/main.cpp'])
+            f'{MILESTONE}/issue-12/report.md',
+            f'{MILESTONE}/issue-12/security-review.md',
+            'target_ocean_model/main.cpp'])
         self.assertEqual(git(self.target, 'branch', '--show-current').strip(),
                          'ocean-port')
         body = Path(info['body_file']).read_text()
@@ -345,6 +390,7 @@ class PullRequestTest(unittest.TestCase):
         git(self.root / 'cp2', '-c', 'user.name=t', '-c', 'user.email=t@t',
             'commit', '-q', '-m', 'cp2 code')
         issues.sync(self.root)
+        self.write_security_review(13, 'ocean-port-cp2')
         self.finish_dod()
         self.tick(f'{REPO}#13: Port the halo exchange')
         p1 = git(self.target, 'ls-tree', '-r', '--name-only',

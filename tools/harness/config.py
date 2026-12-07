@@ -248,6 +248,17 @@ class Solve:
         return self.get('allowed-scope', 'write', default=[]) or []
 
     @property
+    def security_scan_allow(self):
+        """Path globs the secret scan skips (security.scan-allow): files
+        the human knows to hold look-alikes. Only the human edits it."""
+        globs = self.get('security', 'scan-allow', default=[]) or []
+        if not isinstance(globs, list) or not all(
+                isinstance(g, str) and g for g in globs):
+            raise HarnessError('solve.json security.scan-allow must be a '
+                               'list of path globs')
+        return tuple(globs)
+
+    @property
     def output_work_branch(self):
         """The branch of output.target-repo that `harness commit --repo
         target` commits code on and `harness pr prepare` builds PRs on.
