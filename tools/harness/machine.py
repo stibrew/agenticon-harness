@@ -126,7 +126,7 @@ def platform(profile):
 
 
 def same_platform(a, b):
-    """(ok, detail); a record without a platform predates 1.0 and ran on
+    """(ok, detail); a record without a platform predates 0.12 and ran on
     gb10, the only machine then."""
     a = a or {'machine': 'gb10'}
     b = b or {'machine': 'gb10'}

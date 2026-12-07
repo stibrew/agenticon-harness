@@ -16,7 +16,7 @@ matters is in files and in git, never only in the conversation.
 
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
-  `tests/baseline/`) and the generated adapters. A task session does not
+  `tests/baseline/`), `docs/` and the generated adapters. A task session does not
   edit these; a fix goes through `harness feedback add`, or a maintenance
   session (`HARNESS_MAINTENANCE=1`).
 - **Instance** (gitignored, created by `harness init`): `solve.json`,

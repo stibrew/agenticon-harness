@@ -779,7 +779,7 @@ def _sdpd(simulated_s, seconds):
 
 
 def _legacy_columns(metrics, summary):
-    """A runs.csv from before 1.0 has atmosphere-named loop columns; fill
+    """A runs.csv from before 0.12 has atmosphere-named loop columns; fill
     them only when the loop is the atmosphere's (registry.append drops
     columns the file does not have)."""
     if metrics['loop_component'] != 'atmo':

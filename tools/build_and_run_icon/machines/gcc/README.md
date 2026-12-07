@@ -60,6 +60,6 @@ tools/bin/icon verify <run_id>
 
 ## State
 
-Not built or run yet: written for harness 1.0.0 from ICON's generic gcc
+Not built or run yet: written for harness 0.12.0 from ICON's generic gcc
 configuration and the gb10 profile. The first build on this image is the
 test; record what it needed here.

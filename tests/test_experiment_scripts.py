@@ -99,7 +99,7 @@ class UsesGpuTest(unittest.TestCase):
         self.assertFalse(icon.uses_gpu({'build_kind': 'cpu'}))
         self.assertFalse(icon.uses_gpu({'build': {'kind': 'cpu'}}))
         self.assertTrue(icon.uses_gpu({'build_kind': 'gpu'}))
-        # Records from before 1.0 carry neither; they were GPU runs.
+        # Records from before 0.12 carry neither; they were GPU runs.
         self.assertTrue(icon.uses_gpu({}))
 
 

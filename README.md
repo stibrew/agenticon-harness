@@ -18,6 +18,12 @@ task state.
 
 ## Workflow
 
+![One example task, from a fresh clone to the emitted session artifact](docs/demo/harness-demo.gif)
+
+The demo runs every command for real on a throwaway clone; ICON itself is
+not built or run. Re-render it after the CLIs change with
+`vhs docs/demo/harness-demo.tape`.
+
 ```bash
 git clone <boilerplate> my-task && cd my-task
 tools/bin/harness init            # solve.json, lab_record/ (gitignored instance files)
@@ -54,7 +60,7 @@ want it kept.
 
 | Kind | Lives in | Committed where |
 |---|---|---|
-| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
+| **Template** | `AGENTS.md`, `README.md`, `LICENSE`, `VERSION`, `skills/`, `agents/`, `tools/`, `tests/` (except baselines), `docs/`, `pixi.toml`/`pixi.lock`, the adapters | the boilerplate repository; instances get it through `harness upgrade` |
 | **Instance** | `solve.json`, `lab_record/`, `session_stats.csv`, `tests/baseline/`, `workspace/output/` | never in the boilerplate; emitted as an artifact |
 | **Ephemeral** | `.harness/`, `workspace/tmp/`, `workspace/runtime/`, `workspace/repo/`, run output | never |
 

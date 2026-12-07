@@ -73,7 +73,7 @@ def packets(github):
             for v in found.values()):
         raise HarnessError('solve.json github.packets must be {"NAME": '
                            '{"issues": [N, ...], "paths": [...], "branch": '
-                           '"..."}} (1.0.0; `harness upgrade` migrates the '
+                           '"..."}} (0.12.0; `harness upgrade` migrates the '
                            'older keys)')
     return {str(k): {'issues': [int(n) for n in v['issues']],
                      'paths': list(v.get('paths') or []),
