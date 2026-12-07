@@ -14,7 +14,7 @@ to turn the clone into an instance, put the task in `solve.json`, run
 sessions. Every session starts with an empty context, so everything that
 matters is in files and in git, never only in the conversation.
 
-- **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`,
+- **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`,
   `VERSION`, `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
   edit these; a fix goes through `harness feedback add`, or a maintenance
