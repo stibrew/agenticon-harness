@@ -15,7 +15,7 @@ sessions. Every session starts with an empty context, so everything that
 matters is in files and in git, never only in the conversation.
 
 - **Template** (tracked, versioned, upgraded): `AGENTS.md`, `README.md`, `LICENSE`, `agenticon`,
-  `.gitignore`, `skills/`, `agents/`, `tools/`, `tests/` (except
+  `.gitignore`, `skills/`, `agents/`, `extensions/`, `tools/`, `tests/` (except
   `tests/baseline/`), `docs/` and the generated adapters. A task session does not
   edit these unless the human named the path in `allowed-scope.write`; a
   problem with the harness goes under `## Needs human`.
@@ -31,9 +31,10 @@ matters is in files and in git, never only in the conversation.
 | `solve.json` | The task: goal, scope, definition of done, ICON paths and machine, git identity, GitHub issues. Read it first; `README.md` explains each field. |
 | `skills/` | Procedures, for Claude Code (`.claude/skills`) and opencode (`.agents/skills`). |
 | `agents/` | Subagents: `verifier`, `plan-review`. |
+| `extensions/` | Optional parts a task turns on in `solve.json` `extensions` (`port`: Fortran-to-C++ port verification). The session start names the enabled ones; read each one's `README.md`. |
 | `tools/bin/` | The two CLIs, `icon` and `harness`. Every ICON build and run goes through `icon`. |
 | `tools/build_and_run_icon/` | `build-icon.sh`, machine profiles, machine-neutral mkexp experiments. |
-| `tools/verification/` | The checks behind `icon verify`, `compare`, `quality`, `portmap`. |
+| `tools/verification/` | The checks behind `icon verify` and `compare`. |
 | `lab_record/` | Durable memory: `STATE.md` (rewritten), `log.md` (append-only), `plan.md`, `dod.md`, `backlog/`, `runs.csv` and `runs/<id>/`, `builds/`, `verify/ledger.jsonl`, `quality/`. |
 | `workspace/` | `input/` read-only task data, `hints/` starting material from the human (`solve.json` `hints`; read it, do not write there), `output/` deliverables, `tmp/` scratch, `repo/` the ICON checkout, `runtime/` build environments. |
 
@@ -137,7 +138,7 @@ the reference beyond `verify.max-slowdown-pct` (default 3) in the time loop
 of `icon.component` fails, and so do timing warnings unless
 `--no-strict-timing` says otherwise.
 
-Every `icon verify`, `compare` and `quality` lands in the ledger
+Every `icon verify` and `compare` (and `icon quality` of the `port` extension) lands in the ledger
 (`lab_record/verify/ledger.jsonl`). Only a **canonical** pass is evidence:
 against a reference, no override (`--rtol`, `--atol`, `--vars`,
 `--no-strict-timing`), from a harness with no uncommitted template change.
@@ -145,10 +146,8 @@ A baseline is set once, from the reference build environment
 (`verify.reference-env`), with tolerances from an ensemble
 (`--tolerance-from`); replacing it is a human action.
 
-For a port of ICON code (any component to C++), the `port-verification`
-skill is mandatory: the port map (`icon portmap`), kernel savepoints
-(`icon compare`), the quality gate (`icon quality`), the forbidden moves.
-Use the `verifier` agent for a fresh-context check before calling a
+A port of ICON code (any component to C++) needs the `port` extension; its
+`port-verification` skill is then mandatory. Use the `verifier` agent for a fresh-context check before calling a
 milestone done.
 
 The definition of done (`lab_record/dod.md`, `harness dod init|sync`) comes
@@ -175,8 +174,6 @@ merges, edits, labels or state changes.
 | `icon status` | Lock, running jobs, build environments, last runs and builds. |
 | `icon verify RUN [--baseline \| --ref RUN]` | The checks above; `--set-baseline [--tolerance-from RUNS]` sets a baseline once. |
 | `icon compare REF CAND` | Compare two output sets (kernel savepoints, NetCDF, zarr). |
-| `icon portmap init\|check MAP` | Fortran-to-C++ port map: every procedure mapped, no stubs. |
-| `icon quality` | Software-engineering gate from `solve.json` `quality`. |
 | `harness commit -m SUBJECT [-l LINE] PATH ...` | Path-scoped commit; `--repo icon` in the ICON checkout, `--repo target [--branch B]` in `output.target-repo`. |
 | `harness session start\|end\|needs-human\|reconcile\|status` | Session ritual; the Claude Code hooks call them. |
 | `harness dod show\|init\|sync` | The definition-of-done checklist. |
@@ -188,7 +185,8 @@ merges, edits, labels or state changes.
 | `harness init` | Turn a fresh clone into an instance. |
 
 Run them as `tools/bin/icon <command>` and `tools/bin/harness <command>`;
-each has `--help`.
+each has `--help`. An enabled extension adds its own commands (its
+`README.md`).
 
 ## Skills
 
@@ -208,7 +206,6 @@ phase boundary: `ask-sid`, the router over every skill.
 | Halo exchange, reductions across ranks, decomposition, any `MPI_*` call | `mpi` |
 | Speed: timers, SDPD, profilers, roofline, `nproma`, layout, a speed claim | `performance` |
 | Any ICON build, experiment, run or verify | `icon-workflow` |
-| Porting or changing a component; baselines; milestones | `port-verification` |
 | Something fails, differs or regressed; two fixes did not hold | `debugging` |
 | `STATE.md`, `log.md`, `plan.md`, backlog, session end, what was learned | `lab-record` |
 | Any git write | `git` |

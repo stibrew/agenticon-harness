@@ -187,13 +187,23 @@ sessions or GPU hours; set both before an unattended run.
 | `verify.physics` | Physics invariants checked on every run; unset, the presets of the components that ran. `"ocean"` (bounds on to, so, sea ice; salt and volume drift against the reference), `"atmosphere"` (bounds on ta, tas, ts, pres_sfc, humidity, clouds), a list of rules (`var`, `min`, `max`, `max-rel-drift`, `match-ref-drift`, `optional`), or a map from EXP_ID patterns to either (`{"oce_omip_*": "ocean", "oce_div_*": []}`; first match wins, no match means no rules). |
 | `verify.manual-tolerance-ok` | `true` when the human accepts baseline tolerances set by hand (`--rtol/--atol` at `--set-baseline`); otherwise they fail. Ensemble-derived tolerances (`--tolerance-from`) need no approval. |
 | `verify.dod-evidence` | `"required"`: every ticked `dod.md` item cites a canonical ledger pass (`(evidence: V-...)`). Default `"optional"`: cited ids are checked, uncited ticks pass. |
-| `quality` | The `icon quality` gate: `commands` (name, cmd), `coverage` (cmd, `min-line-pct`, `regex`), `portmap` (path), `executable` (for the link check), `cwd`, `timeout-s`, `required` (default all three parts). See `tools/verification/quality.py`. |
-| `port.replaces-fortran` | Build-record flag keys of a sub-build that replaces part of ICON's Fortran (e.g. `"C++ externals/ocean_cpp"`), so their flags are not compared with the reference's. |
-| `port.excluded-approved` | Fortran procedures (`module::procedure`) the human has approved leaving out of the port. Any other `excluded` port-map entry fails. |
+| `port.replaces-fortran` | Optional. Build-record flag keys of a sub-build that replaces part of ICON's Fortran (e.g. `"C++ externals/ocean_cpp"`), so their flags are not compared with the reference's. |
 
 `AGENTS.md` is the full reference: hard rules, session protocol, the
 commands and the skills. `docs/security.md` describes the guardrails for
 unattended sessions and what they do not cover.
+
+## Extensions
+
+Work that only some tasks need lives in `extensions/<name>/` and is off
+until `solve.json` names it: `"extensions": ["port"]`. An enabled extension
+adds its skills (linked into `skills/` at session start) and its CLI
+commands; its `README.md` lists what it adds and the `solve.json` keys it
+reads.
+
+| Extension | Adds |
+|---|---|
+| `port` | Verified ports of ICON Fortran to C++: the `port-verification` skill, `icon portmap`, `icon quality`, `solve.json` `quality` and `port.excluded-approved`. |
 
 ## Third-party content
 

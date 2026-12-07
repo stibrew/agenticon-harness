@@ -19,7 +19,7 @@ SOLVE_FILE = 'solve.json'
 BOILERPLATE_PATHS = ('AGENTS.md', 'README.md', 'LICENSE',
                      'agenticon',
                      '.gitignore', 'pixi.toml', 'pixi.lock',
-                     '.claude', '.opencode', '.agents',
+                     '.claude', '.opencode', '.agents', 'extensions',
                      'skills', 'agents', 'tools', 'tests', 'docs')
 # Instance directories, relative to the repo root. One place so the guard, the
 # artifact, the session context and the defaults cannot drift apart.
