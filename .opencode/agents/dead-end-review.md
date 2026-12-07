@@ -68,6 +68,10 @@ permission:
     "tools/bin/harness session status *": allow
     "./tools/bin/harness session status": allow
     "./tools/bin/harness session status *": allow
+    "tools/bin/harness security scan": allow
+    "tools/bin/harness security scan *": allow
+    "./tools/bin/harness security scan": allow
+    "./tools/bin/harness security scan *": allow
     "*;*": deny
     "*&&*": deny
     "*||*": deny

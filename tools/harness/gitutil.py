@@ -1,7 +1,7 @@
 """git helpers; commits are path-scoped and carry the solve.json identity."""
 import subprocess
 
-from harness import HarnessError
+from harness import HarnessError, security
 
 SUBJECT_MAX = 72
 BODY_MAX_LINES = 2
@@ -56,6 +56,15 @@ def diff(repo):
     return git(repo, 'diff', 'HEAD', check=False)
 
 
+def added_secrets(repo, revision='HEAD', scan_allow=()):
+    """Secret shapes in the lines `git diff <revision>` adds."""
+    if revision.startswith('-'):
+        raise HarnessError(f'not a revision or range: {revision!r}')
+    return security.scan_diff(git(repo, 'diff', '-U0', '--no-color',
+                                  '--no-ext-diff', revision, '--'),
+                              scan_allow)
+
+
 def validate_message(subject, lines):
     problems = []
     subject = subject.strip()
@@ -79,7 +88,7 @@ def validate_message(subject, lines):
     return subject if not lines else subject + '\n\n' + '\n'.join(lines)
 
 
-def commit(repo, subject, lines, paths, name, email):
+def commit(repo, subject, lines, paths, name, email, scan_allow=()):
     """Stages exactly paths and commits them; returns the short hash."""
     if not name or not email:
         raise HarnessError('solve.json git.user-name / git.user-email are '
@@ -89,6 +98,9 @@ def commit(repo, subject, lines, paths, name, email):
     message = validate_message(subject, lines)
     specs = [f':(literal){p}' for p in paths]
     git(repo, 'add', '--', *specs)
+    security.refuse(security.scan_diff(
+        git(repo, 'diff', '--cached', '-U0', '--no-color', '--no-ext-diff',
+            '--', *specs), scan_allow), 'commit')
     git(repo, '-c', f'user.name={name}', '-c', f'user.email={email}',
         'commit', '--no-verify', '-m', message, '--', *specs)
     return head(repo)

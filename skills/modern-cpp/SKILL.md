@@ -186,6 +186,11 @@ drop a check.
 - Any owning raw pointer, `new`, C-style cast, macro where a `constexpr`
   would do, unchecked return code, or narrowing conversion?
 - Any allocation, exception, `std::` call or backend switch in a kernel?
+- Memory safety: a size or index from a file, namelist or message used
+  unchecked at the boundary, `int` index arithmetic that can pass 2^31,
+  `strcpy`/`sprintf`/a non-constant format string, a view or span that
+  outlives its Fortran allocation, an MPI receive buffer of assumed size?
+  (`programming-style-guide` `references/security-review.md`)
 - Are public interfaces documented with `///`, and is every new function
   covered by a unit test (and an integration test when ICON calls it)?
 - Does it run with acceptable performance on every target, measured?

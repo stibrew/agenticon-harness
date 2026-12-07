@@ -41,7 +41,7 @@ import shutil
 from pathlib import Path
 
 from harness import HarnessError, artifact, dod, gitutil, issues, labrecord
-from harness import session, util
+from harness import security, session, util
 from harness.config import LAB_RECORD_DIR, OUTPUT_DIR, TMP_DIR, Solve
 
 PR_DIR = Path(LAB_RECORD_DIR) / 'pr'
@@ -198,6 +198,27 @@ def _reports(root, numbers):
     return found
 
 
+def _check_security_review(target, reports, paths, work):
+    """A PR that carries code needs the security review of that code:
+    `security-review.md` in a report folder of one of its issues, not
+    BLOCK, naming a commit whose declared paths equal the work branch's."""
+    if not work:
+        return  # _build_branch refuses: paths without a work branch
+    work_ref = _resolve(target, work, 'the packet\'s work branch')
+
+    def reviewed_equals(commit):
+        if gitutil.run(target, 'rev-parse', '--verify', '--quiet',
+                       f'{commit}^{{commit}}').returncode:
+            return None
+        return gitutil.run(target, 'diff', '--quiet', commit, work_ref,
+                           '--', *paths).returncode == 0
+
+    candidates = [folder / security.REVIEW_REPORT
+                  for _, folder in sorted(reports.items())]
+    present = [c for c in candidates if c.is_file()]
+    security.check_review((present or candidates)[0], reviewed_equals)
+
+
 def _resolve(target, branch, what):
     for ref in (branch, f'origin/{branch}'):
         if gitutil.run(target, 'rev-parse', '--verify', '--quiet',
@@ -239,7 +260,8 @@ def _build_branch(root, solve, target, branch, base, found, reports, paths,
             gitutil.git(tree, 'checkout', work_ref, '--', path)
             committed.append(path)
         name, email = solve.git_identity
-        commit = gitutil.commit(tree, subject, lines, committed, name, email)
+        commit = gitutil.commit(tree, subject, lines, committed, name, email,
+                                scan_allow=solve.security_scan_allow)
     except Exception:
         gitutil.run(target, 'worktree', 'remove', '--force', str(tree))
         if previous:
@@ -338,6 +360,10 @@ def prepare(root, transport=None, issue=None, packet=None):
         raise HarnessError('required artefacts missing from the session '
                            f'record ({out}): ' + ', '.join(missing))
 
+    work = source or solve.output_work_branch
+    if paths and pr_config.get('security-review', True):
+        _check_security_review(target, reports, paths, work)
+
     if packet is not None:
         branch = f'packet-{packet}'
     else:
@@ -348,7 +374,7 @@ def prepare(root, transport=None, issue=None, packet=None):
         root, solve, target, branch, base, found, reports, paths, title,
         [f'Closes {refs}', f'Deliverables only; session {session_id} stays '
          'in the instance.'],
-        source=source or solve.output_work_branch)
+        source=work)
 
     provenance = artifact.load_manifest(out)
     info = {'session': session_id, 'committed': committed,
@@ -358,7 +384,9 @@ def prepare(root, transport=None, issue=None, packet=None):
             'harness_commit': provenance.get('harness_git_commit', '')}
     body_file = root / PR_DIR / f'{label}.md'
     body_file.parent.mkdir(parents=True, exist_ok=True)
-    body_file.write_text(_body(root, solve, github, found, info, whole))
+    body = _body(root, solve, github, found, info, whole)
+    security.refuse(security.scan_text(body), 'PR body')
+    body_file.write_text(body)
     record = {'status': 'prepared', 'repo': github['repo'],
               'issues': numbers, 'branch': branch, 'base': base,
               'packet': packet, 'target': str(target), 'commit': commit,
