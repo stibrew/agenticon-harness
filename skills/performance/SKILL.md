@@ -16,7 +16,7 @@ The harness runs on the machine named by `solve.json` `icon.machine`
 `lscpu`, `/sys/devices/system/cpu/cpu*/cache/` and `nvidia-smi` instead of
 trusting this table; record what you measured in `log.md`.
 
-| | gb10 | gcc |
+| | gb10 | generic |
 |---|---|---|
 | CPU | 20 Arm cores (10 Cortex-X925 + 10 A725, big.LITTLE, NEON + SVE) | whatever the host gives the container |
 | Caches | L1d 64 KiB/core, L2 private (25 MiB total), L3 24 MiB in two clusters, 64 B lines | check `lscpu` |

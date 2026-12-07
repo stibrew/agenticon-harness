@@ -1,6 +1,6 @@
 ---
 name: lab-record
-description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, the backlog of deferred work, runs.csv - plus session end, needs-human items, and capturing what a session learned (skills, AGENTS.md, harness feedback). Use at session start, before ending a session, whenever a result is recorded, when something real is deferred, and when a session worked out something a later one will need.
+description: Formats and rituals for lab_record - STATE.md, log.md, plan.md, the backlog of deferred work, runs.csv - plus session end, needs-human items, and capturing what a session learned (skills, AGENTS.md). Use at session start, before ending a session, whenever a result is recorded, when something real is deferred, and when a session worked out something a later one will need.
 ---
 
 # lab-record
@@ -113,9 +113,9 @@ depend on it.
 
 ## tmp
 
-`solve.json` `tmp.path` (default `workspace/tmp`) is scratch. With
-`tmp.persist = no`, `harness session end --task-complete` empties it. A
-session boundary never empties it.
+`workspace/tmp` is scratch (or the directory `solve.json` `tmp` names). Use
+it instead of the system `/tmp`. `harness session end --task-complete`
+empties `workspace/tmp`; a session boundary never does.
 
 ## backlog/: deferred work
 
@@ -198,14 +198,11 @@ would otherwise have to rediscover.
   on day one. Rare; keep that file short.
 - `lab_record/log.md` as a `[learned]` entry: a fact specific to this task
   (a variable name, a namelist limit, a timing).
-- `lab_record/harness-feedback/<slug>.md`, through
-  `tools/bin/harness feedback add --target <skills/x | AGENTS.md | tools/...
-  | policy> --kind <fix | addition | removal> --title ... --body ...
-  --evidence <run/session ids>`: something wrong or missing in the harness
-  itself (a tool that misparsed a log, a skill step that does not hold on
-  this machine, a command the guard should deny). The maintainer reads
-  these; do not edit the harness tools in an instance beyond what the task
-  needs.
+- `## Needs human` in `lab_record/STATE.md`: something wrong or missing in
+  the harness itself (a tool that misparsed a log, a skill step that does
+  not hold on this machine, a command the guard should deny), with the
+  evidence. Do not edit the harness tools in an instance beyond what the
+  task needs.
 - Never `~/.claude` or anything outside the repository: it does not survive
   the container.
 

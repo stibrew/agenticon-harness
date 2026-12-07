@@ -1,8 +1,11 @@
 """The budget in solve.json allowed-scope.budget, enforced.
 
-  "allowed-scope": {"budget": {"sessions": 10, "gpu-hours": 40}}
+  "allowed-scope": {"budget": {"max-sessions": 10, "max-gpu-hours": 40}}
 
-`sessions` caps the sessions of the task: the larger of the sessions that
+These are caps on the whole task, not on one sitting: how many agent
+sessions (attended or not) and how many GPU hours the human grants it.
+
+`max-sessions` caps the sessions of the task: the larger of the sessions that
 ended (rows of session_stats.csv) and the sessions that started before the
 current one (.harness/session-starts.log, written by `harness session
 start` and the Claude Code SessionStart hook). Once the cap is reached, a
@@ -11,14 +14,15 @@ new session is told to write its state and stop, and `icon build` and
 agent: a session that runs neither `harness session start` nor `harness
 session end` is not counted.
 
-`gpu-hours` caps the wall-clock hours of runs of GPU builds recorded in
+`max-gpu-hours` caps the wall-clock hours of runs of GPU builds recorded in
 lab_record/runs/, the elapsed time of a run still going included. It is
 checked when a run is launched, so the last run can overshoot by its own
 length: `run.timeout-s` bounds that. Once reached, `icon run` refuses a GPU
 run (a CPU run still starts).
 
 A cap that is absent, null or 0 is no cap; a negative or non-numeric cap is
-an error. Raising a cap is the human's call: they edit solve.json.
+an error, and so are the keys' earlier names (`sessions`, `gpu-hours`), so
+an old solve.json cannot silently run uncapped. Raising a cap is the human's call: they edit solve.json.
 """
 import datetime
 from pathlib import Path
@@ -28,8 +32,19 @@ from harness import HarnessError, registry, util
 STATS = 'session_stats.csv'
 
 
+SESSIONS = 'max-sessions'
+GPU_HOURS = 'max-gpu-hours'
+RENAMED = {'sessions': SESSIONS, 'gpu-hours': GPU_HOURS}
+
+
 def _cap(solve, key):
-    value = solve.budget.get(key)
+    budget = solve.budget
+    for old, new in RENAMED.items():
+        if old in budget:
+            raise HarnessError(
+                f'solve.json allowed-scope.budget.{old} is now called '
+                f'{new}: rename the key')
+    value = budget.get(key)
     if value in (None, '', 0):
         return None
     try:
@@ -117,12 +132,12 @@ def gpu_hours_used(solve):
 def status(solve):
     """{key: (used, cap)} for every cap that is set."""
     out = {}
-    cap = _cap(solve, 'sessions')
+    cap = _cap(solve, SESSIONS)
     if cap is not None:
-        out['sessions'] = (sessions_used(solve.root), cap)
-    cap = _cap(solve, 'gpu-hours')
+        out[SESSIONS] = (sessions_used(solve.root), cap)
+    cap = _cap(solve, GPU_HOURS)
     if cap is not None:
-        out['gpu-hours'] = (round(gpu_hours_used(solve), 2), cap)
+        out[GPU_HOURS] = (round(gpu_hours_used(solve), 2), cap)
     return out
 
 
@@ -131,7 +146,7 @@ def exhausted(solve, gpu=True):
     (a CPU run or a build uses none)."""
     reached = []
     for key, (used, cap) in status(solve).items():
-        if key == 'gpu-hours' and not gpu:
+        if key == GPU_HOURS and not gpu:
             continue
         if used >= cap:
             reached.append(f'{key} {used:g} of {cap:g}')

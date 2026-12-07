@@ -283,9 +283,12 @@ def clean_tmp(root):
         solve = Solve.load(root)
     except HarnessError:
         return
-    if solve.tmp_persist or not solve.tmp_dir.is_dir():
+    tmp = solve.tmp_dir
+    # Only scratch inside the harness is emptied: a `tmp` override may point
+    # at a directory other things use.
+    if not tmp.is_dir() or Path(root).resolve() not in tmp.resolve().parents:
         return
-    for child in solve.tmp_dir.iterdir():
+    for child in tmp.iterdir():
         if child.name == '.gitkeep':
             continue
         if child.is_dir() and not child.is_symlink():

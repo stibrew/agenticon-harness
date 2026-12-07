@@ -1,6 +1,6 @@
-# gcc: Ubuntu 24.04, GCC and OpenMPI, CPU only
+# generic: Ubuntu 24.04, GCC and OpenMPI, CPU only
 
-`icon.machine: gcc`. Every component on the CPU cores, one OpenMPI job
+`icon.machine: generic`. Every component on the CPU cores, one OpenMPI job
 coupled through YAC, with the compilers and libraries from apt. Fits a
 container like:
 
@@ -19,7 +19,7 @@ with a non-root user (OpenMPI refuses to run as root without
 `icon experiment` and `icon run` wrap them (hard rule 2 in `AGENTS.md`).
 
 ```
-profile.json             mkexp environment gcc_cpu; one build, cpu; no GPU
+profile.json             mkexp environment generic_cpu; one build, cpu; no GPU
 configure                configure wrapper (mpicc/mpicxx/mpif90, nc-config, nf-config)
 env.sh                   build directory tag gcc-<version>, jobs = all cores
 mkexp/environments/      one node, no scheduler, ranks from the core count

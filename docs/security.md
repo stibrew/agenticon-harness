@@ -125,8 +125,8 @@ does once it runs, and its lists of commands are finite. Known gaps:
 - **opencode has no hooks.** There the runtime rules and the
   ask-by-default policy for shell commands are the only enforcement; a
   session that never runs `harness session start` or `end` is not counted
-  against the `sessions` budget.
-- **Budget.** `gpu-hours` is checked when a run is launched, so the last
+  against the `max-sessions` budget.
+- **Budget.** `max-gpu-hours` is checked when a run is launched, so the last
   run can overshoot by its own length; set `run.timeout-s`.
 
 The guard narrows mistakes and the obvious injected command. The machine
@@ -141,7 +141,7 @@ after the fact.
 - [ ] `GH_TOKEN` is unset, or a fine-grained token for one repository's
       issues.
 - [ ] `allowed-scope.write` names only what the task changes.
-- [ ] `allowed-scope.budget` sets `sessions` and `gpu-hours`.
+- [ ] `allowed-scope.budget` sets `max-sessions` and `max-gpu-hours`.
 - [ ] `run.timeout-s` and `build.timeout-s` are set.
 - [ ] The issues in `solve.json` `github.issues` were written by people
       with write access, or you have read them.

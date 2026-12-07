@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from harness import HarnessError, gitutil, labrecord, maintenance, registry
+from harness import HarnessError, gitutil, labrecord, instance, registry
 from tests import support
 
 
@@ -12,33 +12,6 @@ def git(repo, *args):
     subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t',
                     '-c', 'user.email=t@t', *args], check=True,
                    capture_output=True)
-
-
-class FeedbackTest(unittest.TestCase):
-
-    def setUp(self):
-        self.instance = support.make_root()
-        (self.instance / 'VERSION').write_text('0.1.0\n')
-
-    def tearDown(self):
-        support.remove(self.instance)
-
-    def test_feedback_add_writes_frontmatter_and_logs(self):
-        path = maintenance.feedback_add(
-            self.instance, 'tools/harness/timers.py', 'fix',
-            'Timer parser misses 1h02m', 'total was blank for run r1',
-            evidence='r1')
-        text = path.read_text()
-        for line in ('target: tools/harness/timers.py', 'version: 0.1.0',
-                     'instance: test', '# Timer parser misses 1h02m'):
-            self.assertIn(line + '\n', text)
-        self.assertIn('[learned] harness feedback',
-                      labrecord.last_entries(self.instance, 1))
-        with self.assertRaises(HarnessError):
-            maintenance.feedback_add(self.instance, 'x', 'fix',
-                                     'Timer parser misses 1h02m')
-        with self.assertRaises(HarnessError):
-            maintenance.feedback_add(self.instance, 'x', 'wish', 'y')
 
 
 class MigrateSolveTest(unittest.TestCase):
@@ -58,7 +31,7 @@ class MigrateSolveTest(unittest.TestCase):
                        'packet-source': {'cp2': 'ocean-port-cp2'}},
             'output': {'work-branch': 'ocean-port',
                        'work-branches': {'ocean-port-cp2': '../cp2'}}}))
-        notes = maintenance.migrate_solve(self.path)
+        notes = instance.migrate_solve(self.path)
         data = json.loads(self.path.read_text())
         self.assertEqual(data['github']['packets'], {
             'p1': {'issues': [12], 'paths': ['ocean']},
@@ -67,7 +40,7 @@ class MigrateSolveTest(unittest.TestCase):
         self.assertNotIn('packet-paths', data['github'])
         self.assertEqual(data['output'], {'work-branch': 'ocean-port'})
         self.assertEqual(len(notes), 1)
-        self.assertEqual(maintenance.migrate_solve(self.path), [])
+        self.assertEqual(instance.migrate_solve(self.path), [])
 
     def test_build_series_becomes_named_environments(self):
         series = self.root / 'b'
@@ -75,19 +48,19 @@ class MigrateSolveTest(unittest.TestCase):
                      'capture'):
             (series / name).mkdir(parents=True)
         self.path.write_text(json.dumps({'icon': {'build-dir': './b/{series}'}}))
-        maintenance.migrate_solve(self.path)
+        instance.migrate_solve(self.path)
         icon = json.loads(self.path.read_text())['icon']
         self.assertEqual(icon, {'build-dir': './b', 'env': 'increment_build10'})
-        self.assertEqual(maintenance.migrate_solve(self.path), [])
+        self.assertEqual(instance.migrate_solve(self.path), [])
         self.path.write_text(json.dumps({'icon': {'build-dir': './x/build'}}))
-        maintenance.migrate_solve(self.path)
+        instance.migrate_solve(self.path)
         icon = json.loads(self.path.read_text())['icon']
         self.assertEqual(icon, {'build-dir': './x', 'env': 'build'})
 
     def test_legacy_source_moves_and_milestones_are_reported(self):
         self.path.write_text(json.dumps({'definition-of-done-source': {
             'github': {'repo': 'o/r', 'milestone': 'v1'}}}))
-        notes = maintenance.migrate_solve(self.path)
+        notes = instance.migrate_solve(self.path)
         self.assertEqual(json.loads(self.path.read_text())['github'],
                          {'repo': 'o/r', 'milestone': 'v1'})
         self.assertTrue(any('not migrated' in n for n in notes))
@@ -106,8 +79,8 @@ class InitTest(unittest.TestCase):
                         {'run_id': 'r1', 'status': 'finished'})
         (self.root / 'lab_record' / 'STATE.md').write_text('# State\nused\n')
         with self.assertRaises(HarnessError):
-            maintenance.init(self.root)
-        maintenance.init(self.root, force=True)
+            instance.init(self.root)
+        instance.init(self.root, force=True)
         self.assertEqual(registry.rows(self.root / 'lab_record' / 'runs.csv'),
                          [])
         self.assertEqual((self.root / 'lab_record' / 'STATE.md').read_text(),
@@ -121,16 +94,16 @@ class InitTest(unittest.TestCase):
 
     def test_fresh_solve_is_minimal_and_loads_with_defaults(self):
         (self.root / 'solve.json').unlink()
-        maintenance.init(self.root, force=True)
+        instance.init(self.root, force=True)
         data = json.loads((self.root / 'solve.json').read_text())
         self.assertEqual(sorted(data), ['allowed-scope', 'background',
                                         'definition-of-done', 'description',
-                                        'git', 'goal', 'icon', 'name'])
-        solve = maintenance.Solve.load(self.root)
+                                        'git', 'goal', 'hints', 'icon',
+                                        'name'])
+        solve = instance.Solve.load(self.root)
         self.assertEqual(solve.icon_env, 'baseline')
         self.assertEqual(solve.run_root, self.root / 'lab_record')
         self.assertEqual(solve.tmp_dir, self.root / 'workspace' / 'tmp')
-        self.assertFalse(solve.tmp_persist)
 
     def test_init_force_drops_retired_keys(self):
         path = self.root / 'solve.json'
@@ -138,7 +111,7 @@ class InitTest(unittest.TestCase):
         data.update({'entry-point': 'manual', 'entry-url': 'x'})
         data.setdefault('allowed-scope', {})['read-only'] = ['a']
         path.write_text(json.dumps(data))
-        maintenance.init(self.root, force=True)
+        instance.init(self.root, force=True)
         data = json.loads(path.read_text())
         self.assertNotIn('entry-point', data)
         self.assertNotIn('entry-url', data)
@@ -161,7 +134,7 @@ class InitTest(unittest.TestCase):
                            'pr': {'required': ['x']}}
         solve['output'] = {'target-repo': './workspace/repo/r'}
         (self.root / 'solve.json').write_text(json.dumps(solve))
-        maintenance.init(self.root, force=True)
+        instance.init(self.root, force=True)
         for rel in ('dod.md', 'dod-source.json', 'pr', 'verify', 'quality'):
             self.assertFalse((lab / rel).exists(), rel)
         for rel in ('workspace/output', 'workspace/tmp'):
@@ -175,7 +148,7 @@ class InitTest(unittest.TestCase):
     def test_init_adds_no_remote(self):
         # The clone already has origin; init must not add another remote.
         before = gitutil.git(self.root, 'remote').split()
-        maintenance.init(self.root)
+        instance.init(self.root)
         self.assertEqual(gitutil.git(self.root, 'remote').split(), before)
         self.assertNotIn('upstream', before)
 
@@ -186,14 +159,13 @@ class InitTest(unittest.TestCase):
         self.addCleanup(support.remove, root)
         self.assertFalse((root / 'solve.json').exists())
         self.assertFalse((root / 'lab_record').exists())
-        maintenance.init(root)
+        instance.init(root)
         self.assertTrue((root / 'solve.json').is_file())
-        self.assertEqual(maintenance.registry.header(
+        self.assertEqual(instance.registry.header(
             root / 'lab_record' / 'runs.csv'), registry.RUN_COLUMNS)
         for name in ('STATE.md', 'log.md', 'plan.md'):
             self.assertTrue((root / 'lab_record' / name).is_file())
-        for sub in ('runs', 'builds', 'backlog', 'harness-feedback',
-                    'sessions'):
+        for sub in ('runs', 'builds', 'backlog', 'sessions'):
             self.assertTrue((root / 'lab_record' / sub).is_dir())
         self.assertTrue((root / 'session_stats.csv').is_file())
         solve = json.loads((root / 'solve.json').read_text())
@@ -242,7 +214,7 @@ class UpgradeTest(unittest.TestCase):
         path.write_text(text)
 
     def test_upgrade_replaces_owned_paths_only(self):
-        result = maintenance.upgrade(self.instance, 'upstream', self.branch,
+        result = instance.upgrade(self.instance, 'upstream', self.branch,
                                      url=str(self.upstream))
         self.assertTrue(result['updated'])
         self.assertEqual(result['version'], '0.2.0')
@@ -264,13 +236,13 @@ class UpgradeTest(unittest.TestCase):
                          'Test Agent|Upgrade harness 0.1.0 -> 0.2.0')
         self.assertEqual(gitutil.git(self.instance, 'status', '--porcelain',
                                      '--', 'skills', 'tests', 'VERSION'), '')
-        again = maintenance.upgrade(self.instance, 'upstream', self.branch)
+        again = instance.upgrade(self.instance, 'upstream', self.branch)
         self.assertFalse(again['updated'])
 
     def test_upgrade_refuses_dirty_owned_paths_and_missing_identity(self):
         self._write(self.instance, 'skills/old/SKILL.md', 'edited\n')
         with self.assertRaises(HarnessError):
-            maintenance.upgrade(self.instance, 'upstream', self.branch,
+            instance.upgrade(self.instance, 'upstream', self.branch,
                                 url=str(self.upstream))
         git(self.instance, 'checkout', '--', 'skills/old/SKILL.md')
         solve = self.instance / 'solve.json'
@@ -278,7 +250,7 @@ class UpgradeTest(unittest.TestCase):
         data['git'] = {'user-name': '', 'user-email': ''}
         solve.write_text(json.dumps(data))
         with self.assertRaises(HarnessError):
-            maintenance.upgrade(self.instance, 'upstream', self.branch)
+            instance.upgrade(self.instance, 'upstream', self.branch)
 
     def test_upgrade_leaves_gitignored_instance_files_alone(self):
         # A real template gitignores the instance files. Upgrade touches only
@@ -293,7 +265,7 @@ class UpgradeTest(unittest.TestCase):
         solve = json.loads((self.instance / 'solve.json').read_text())
         solve['name'] = 'live-task'
         (self.instance / 'solve.json').write_text(json.dumps(solve))
-        result = maintenance.upgrade(self.instance, 'upstream', self.branch,
+        result = instance.upgrade(self.instance, 'upstream', self.branch,
                                      url=str(self.upstream))
         self.assertTrue(result['updated'])
         self.assertTrue((self.instance / 'solve.json').is_file())
@@ -317,39 +289,39 @@ class PixiLockTest(unittest.TestCase):
         def fake(cmd, **kwargs):
             return subprocess.CompletedProcess(cmd, returncode, '', '')
 
-        with mock.patch.object(maintenance.shutil, 'which',
+        with mock.patch.object(instance.shutil, 'which',
                                return_value=which), \
-                mock.patch.object(maintenance.subprocess, 'run',
+                mock.patch.object(instance.subprocess, 'run',
                                   side_effect=fake):
             yield
 
     def test_no_manifest_is_silent(self):
-        self.assertEqual(maintenance.check_pixi_lock(self.root), '')
+        self.assertEqual(instance.check_pixi_lock(self.root), '')
 
     def test_missing_lock_warns(self):
         (self.root / 'pixi.toml').write_text('[workspace]\n')
         self.assertIn('pixi.lock is missing',
-                      maintenance.check_pixi_lock(self.root))
+                      instance.check_pixi_lock(self.root))
 
     def test_stale_lock_warns(self):
         (self.root / 'pixi.toml').write_text('[workspace]\n')
         (self.root / 'pixi.lock').write_text('lock\n')
         with self._pixi(returncode=1):
-            self.assertIn('stale', maintenance.check_pixi_lock(self.root))
+            self.assertIn('stale', instance.check_pixi_lock(self.root))
 
     def test_good_lock_is_silent(self):
         (self.root / 'pixi.toml').write_text('[workspace]\n')
         (self.root / 'pixi.lock').write_text('lock\n')
         with self._pixi(returncode=0):
-            self.assertEqual(maintenance.check_pixi_lock(self.root), '')
+            self.assertEqual(instance.check_pixi_lock(self.root), '')
 
     def test_no_pixi_binary_is_silent(self):
         (self.root / 'pixi.toml').write_text('[workspace]\n')
         (self.root / 'pixi.lock').write_text('lock\n')
         with self._pixi(returncode=0, which=None), \
-                mock.patch.object(maintenance.Path, 'home',
+                mock.patch.object(instance.Path, 'home',
                                   return_value=self.root / 'nohome'):
-            self.assertEqual(maintenance.check_pixi_lock(self.root), '')
+            self.assertEqual(instance.check_pixi_lock(self.root), '')
 
 
 if __name__ == '__main__':
@@ -370,8 +342,8 @@ class HumanGateTest(unittest.TestCase):
                 mock.patch.object(cli.sys, 'stdout', mock.Mock(
                     isatty=lambda: tty, write=lambda text: None)), \
                 mock.patch('builtins.input', return_value=typed), \
-                mock.patch.object(maintenance, 'upgrade') as upgrade, \
-                mock.patch.object(maintenance, 'init') as init:
+                mock.patch.object(instance, 'upgrade') as upgrade, \
+                mock.patch.object(instance, 'init') as init:
             upgrade.return_value = {'updated': False, 'version': '1'}
             handler = {'upgrade': cli.harness_upgrade,
                        'init': cli.harness_init}[argv[0]]

@@ -149,10 +149,9 @@ def check_write(root, path, scope=None):
     if template is not None:
         return ('[agenticon] Denied: this is a harness template path '
                 f'({template}). A task session must not edit the harness it '
-                'runs on (the template would drift with every task). Record '
-                'the change with `tools/bin/harness feedback add --target '
-                '<path>`. If the task is to change this path, ask the human '
-                'to name it in allowed-scope.write in solve.json.')
+                'runs on (the template would drift with every task). If the '
+                'task is to change this path, ask the human to name it in '
+                'allowed-scope.write in solve.json.')
     scope_text = ', '.join(scope) if scope else '(empty)'
     return ('[agenticon] Denied: writes must stay inside '
             f'allowed-scope.write {scope_text}, lab_record/, '
