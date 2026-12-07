@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import unittest
+from unittest import mock
 
 from harness import guard, policy
 from tests import support
@@ -20,6 +21,12 @@ def _load_yaml(text):
     if not m:
         return None
     return yaml.safe_load(m.group(1))
+
+
+def opencode_env(**values):
+    """Patch HARNESS_OPENCODE_<KEY> variables for one test."""
+    return mock.patch.dict(os.environ, {f'HARNESS_OPENCODE_{k}': v
+                                        for k, v in values.items()})
 
 
 class PolicyTest(unittest.TestCase):
@@ -79,122 +86,50 @@ class PolicyTest(unittest.TestCase):
         self.assertNotIn('providers', cfg)
 
     def test_opencode_config_env_overrides(self):
-        env = {
-            policy.OPENCODE_MODEL_ENV: 'my-provider/my-model',
-            policy.OPENCODE_BASE_URL_ENV: 'http://127.0.0.1:9999/v1',
-            policy.OPENCODE_API_KEY_ENV: 'secret-key',
-            policy.OPENCODE_CRITIC_MODEL_ENV: 'other/critic',
-        }
-        old = {k: os.environ.get(k) for k in env}
-        try:
-            os.environ.update(env)
+        with opencode_env(MODEL='my-provider/my-model',
+                          BASE_URL='http://127.0.0.1:9999/v1',
+                          CRITIC_MODEL='other/critic'):
             cfg = policy.opencode_config()
-            self.assertEqual(cfg['model'], 'my-provider/my-model')
-            self.assertEqual(cfg['agent']['critic']['model'], 'other/critic')
-            provider = cfg['provider']['my-provider']
-            self.assertEqual(provider['options']['baseURL'],
-                             'http://127.0.0.1:9999/v1')
-            # The key is referenced, never written literally.
-            self.assertEqual(provider['options']['apiKey'],
-                             '{env:' + policy.OPENCODE_API_KEY_ENV + '}')
-            self.assertIn('my-model', provider['models'])
-        finally:
-            for k, v in old.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
-
-    def test_opencode_config_includes_known_providers(self):
-        cfg = policy.opencode_config()
-        self.assertIn('sglang-curiosity', cfg['provider'])
-        self.assertIn('sglang-leonardo', cfg['provider'])
-
-    def test_opencode_sglang_leonardo_provider(self):
-        provider = policy.opencode_config()['provider']['sglang-leonardo']
+        self.assertEqual(cfg['model'], 'my-provider/my-model')
+        self.assertEqual(cfg['agent']['critic']['model'], 'other/critic')
+        provider = cfg['provider']['my-provider']
         self.assertEqual(provider['options']['baseURL'],
-                         'http://host.docker.internal:18081/v1')
-        # Per-provider API key so sglang-curiosity and sglang-leonardo can
-        # use different credentials.
+                         'http://127.0.0.1:9999/v1')
         self.assertEqual(provider['options']['apiKey'],
-                         '{env:HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY}')
-        models = provider['models']
-        self.assertIn('glm-4.7', models)
-        self.assertIn('qwen3.8-flash-next', models)
+                         '{env:HARNESS_OPENCODE_API_KEY}')
+        self.assertIn('my-model', provider['models'])
+        self.assertIn('sglang-curiosity', cfg['provider'])
 
-    def test_opencode_model_can_select_sglang_leonardo(self):
-        env = {
-            policy.OPENCODE_MODEL_ENV: 'sglang-leonardo/glm-4.7',
-        }
-        old = {k: os.environ.get(k) for k in env}
-        try:
-            os.environ.update(env)
+    def test_opencode_model_selects_a_known_provider(self):
+        with opencode_env(MODEL='sglang-leonardo/glm-4.7'):
             cfg = policy.opencode_config()
-            self.assertEqual(cfg['model'], 'sglang-leonardo/glm-4.7')
-            self.assertIn('glm-4.7', cfg['provider']['sglang-leonardo']['models'])
-            # The non-active provider keeps its default endpoint.
-            self.assertEqual(
-                cfg['provider']['sglang-curiosity']['options']['baseURL'],
-                'http://host.docker.internal:18080/v1')
-        finally:
-            for k, v in old.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        leonardo = cfg['provider']['sglang-leonardo']
+        self.assertEqual(leonardo['options']['apiKey'],
+                         '{env:HARNESS_OPENCODE_SGLANG_LEONARDO_API_KEY}')
+        self.assertIn('glm-4.7', leonardo['models'])
+        self.assertEqual(
+            cfg['provider']['sglang-curiosity']['options']['baseURL'],
+            'http://host.docker.internal:18080/v1')
 
-    def test_opencode_provider_has_request_bounds(self):
-        # A hung served model must not wedge the session: the provider carries
-        # a full-request timeout, a time-to-first-byte timeout and a
-        # between-chunks timeout by default.
+    def test_opencode_provider_request_bounds(self):
+        # A hung served model must not wedge the session.
         options = policy.opencode_config()['provider'][
             'sglang-curiosity']['options']
-        self.assertEqual(options['timeout'],
-                         int(policy.DEFAULT_OPENCODE_TIMEOUT_MS))
-        self.assertEqual(options['headerTimeout'],
-                         int(policy.DEFAULT_OPENCODE_HEADER_TIMEOUT_MS))
-        self.assertEqual(options['chunkTimeout'],
-                         int(policy.DEFAULT_OPENCODE_CHUNK_TIMEOUT_MS))
-
-    def test_opencode_request_bound_env_overrides(self):
-        env = {
-            policy.OPENCODE_TIMEOUT_ENV: '9000',
-            policy.OPENCODE_HEADER_TIMEOUT_ENV: '8000',
-            policy.OPENCODE_CHUNK_TIMEOUT_ENV: '7000',
-            policy.OPENCODE_MAX_RETRIES_ENV: '2',
-        }
-        old = {k: os.environ.get(k) for k in env}
-        try:
-            os.environ.update(env)
+        self.assertEqual((options['timeout'], options['headerTimeout'],
+                          options['chunkTimeout']), (300000, 120000, 120000))
+        self.assertNotIn('maxRetries', options)
+        with opencode_env(TIMEOUT_MS='9000', MAX_RETRIES='2'):
             options = policy.opencode_config()['provider'][
                 'sglang-curiosity']['options']
-            self.assertEqual(options['timeout'], 9000)
-            self.assertEqual(options['headerTimeout'], 8000)
-            self.assertEqual(options['chunkTimeout'], 7000)
-            self.assertEqual(options['maxRetries'], 2)
-        finally:
-            for k, v in old.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
-
-    def test_opencode_max_retries_omitted_when_unset(self):
-        old = os.environ.pop(policy.OPENCODE_MAX_RETRIES_ENV, None)
-        try:
-            options = policy.opencode_config()['provider'][
-                'sglang-curiosity']['options']
-            self.assertNotIn('maxRetries', options)
-        finally:
-            if old is not None:
-                os.environ[policy.OPENCODE_MAX_RETRIES_ENV] = old
+        self.assertEqual((options['timeout'], options['maxRetries']),
+                         (9000, 2))
 
     def test_subagents_have_a_step_limit(self):
         cfg = policy.opencode_config()
         for name in ('explore', 'plan', 'critic'):
             with self.subTest(agent=name):
                 self.assertEqual(cfg['agent'][name]['steps'],
-                                 int(policy.DEFAULT_OPENCODE_SUBAGENT_STEPS))
+                                 50)
         self.assertNotIn('steps', cfg['agent']['build'])
 
     def test_readonly_agents_can_run_the_verifier_procedure(self):
@@ -268,7 +203,7 @@ class PolicyTest(unittest.TestCase):
                 self.assertEqual(frontmatter['permission'].get('edit'), 'deny')
                 self.assertEqual(frontmatter['permission'].get('write'), 'deny')
                 self.assertEqual(frontmatter['steps'],
-                                 int(policy.DEFAULT_OPENCODE_SUBAGENT_STEPS))
+                                 50)
 
     def test_sync_round_trip(self):
         root = support.make_root()

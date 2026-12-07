@@ -76,4 +76,4 @@ Same-queue ops (H2D → compute → D2H for block b) execute in order; alternati
 - **Ch 1**: execution model — activity queues, host-directed enqueue.
 - **Ch 3/4**: `async`/`wait` clauses on compute and data constructs.
 - **Ch 8**: runtime library — `acc_async_test`, `acc_wait`, `acc_wait_async`.
-- **`hpc` skill**: the missing-`wait` timing trap.
+- **`performance` skill**: the missing-`wait` timing trap.

@@ -45,19 +45,17 @@ class CommitTest(unittest.TestCase):
             gitutil.commit(self.root, 'Add a', [], [], 'A', 'a@b')
 
 
-class CheckpointCommitTest(unittest.TestCase):
-    """One checkpoint commit per session in the harness repo."""
+class HarnessCommitTest(unittest.TestCase):
+    """Commits in the harness repo are path-scoped; any number per session."""
 
     def setUp(self):
         self.root = support.make_root(git=True)
         from harness import config
         real_load = config.Solve.load
-        self._patches = [
-            mock.patch.object(cli, 'ROOT', self.root),
-            mock.patch.object(config.Solve, 'load',
-                              classmethod(lambda cls, root=None:
-                                          real_load(self.root)))]
-        for p in self._patches:
+        for p in (mock.patch.object(cli, 'ROOT', self.root),
+                  mock.patch.object(config.Solve, 'load',
+                                    classmethod(lambda cls, root=None:
+                                                real_load(self.root)))):
             p.start()
             self.addCleanup(p.stop)
         session.start(self.root, 's1')
@@ -66,23 +64,14 @@ class CheckpointCommitTest(unittest.TestCase):
     def tearDown(self):
         support.remove(self.root)
 
-    def test_second_commit_in_a_session_is_refused(self):
+    def test_two_commits_in_a_session(self):
         self.assertEqual(cli.harness_commit(['-m', 'First', 'x.txt']), 0)
-        self.assertTrue(session.checkpoint_committed(self.root))
-        with self.assertRaises(HarnessError):
-            cli.harness_commit(['-m', 'Second', 'x.txt'])
-        # --force splits one deliberately.
         (self.root / 'x.txt').write_text('y\n')
-        self.assertEqual(cli.harness_commit(['--force', '-m', 'Second',
-                                             'x.txt']), 0)
+        self.assertEqual(cli.harness_commit(['-m', 'Second', 'x.txt']), 0)
 
-    def test_icon_commit_is_not_a_session_checkpoint(self):
-        # --repo icon needs an ICON tree; without one it fails on require, so
-        # the point here is only that the session marker is not set by it.
-        before = session.checkpoint_committed(self.root)
+    def test_icon_commit_needs_an_icon_tree(self):
         with self.assertRaises(HarnessError):
             cli.harness_commit(['--repo', 'icon', '-m', 'x', 'y'])
-        self.assertEqual(session.checkpoint_committed(self.root), before)
 
 
 class TargetCommitTest(unittest.TestCase):
@@ -130,7 +119,7 @@ class TargetCommitTest(unittest.TestCase):
             cli.harness_commit(['--repo', 'target', '-m', 'Add skeleton',
                                 'target_ocean_model'])
 
-    def test_commits_on_the_work_branch_not_as_checkpoint(self):
+    def test_commits_on_the_work_branch(self):
         self.git('switch', '-q', '-c', 'ocean-port')
         self.assertEqual(cli.harness_commit(
             ['--repo', 'target', '-m', 'Add skeleton',
@@ -138,7 +127,6 @@ class TargetCommitTest(unittest.TestCase):
         files = self.git('ls-tree', '-r', '--name-only', 'ocean-port')
         self.assertIn('target_ocean_model/CMakeLists.txt', files)
         self.assertIn('Test Agent', self.git('log', '-1', '--format=%an'))
-        self.assertFalse(session.checkpoint_committed(self.root))
 
     def test_refused_without_a_work_branch(self):
         import json

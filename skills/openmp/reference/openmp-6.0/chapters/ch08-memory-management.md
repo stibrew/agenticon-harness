@@ -59,4 +59,4 @@ omp_destroy_allocator(hbm);
 - **Ch 3/4**: `def-allocator-var` / `OMP_ALLOCATOR` set the default allocator.
 - **Ch 7**: `allocate` interacts with `private`/`firstprivate` storage.
 - **Ch 17**: `omp_alloc`/`omp_free`/`omp_init_allocator` runtime API.
-- **`hpc` skill**: HBM vs default memory placement for bandwidth-bound kernels.
+- **`performance` skill**: HBM vs default memory placement for bandwidth-bound kernels.

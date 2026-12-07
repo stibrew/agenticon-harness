@@ -168,12 +168,9 @@ class CommandWriteTest(unittest.TestCase):
                         'cp /tmp/b.json tests/baseline/exp.json',
                         'rm -rf lab_record/verify',
                         'tee -a lab_record/runs.csv'):
-            for maintenance in (False, True):
-                with self.subTest(command=command, maintenance=maintenance):
-                    reason = guard.check_command_write(
-                        self.root, command, maintenance=maintenance)
-                    self.assertIsNotNone(reason)
-                    self.assertIn('verification evidence', reason)
+            with self.subTest(command=command):
+                reason = guard.check_command_write(self.root, command)
+                self.assertIn('verification evidence', reason)
 
     def test_reading_evidence_allowed(self):
         for command in ('cat lab_record/runs/r1/summary.json',
@@ -182,127 +179,26 @@ class CommandWriteTest(unittest.TestCase):
                 self.assertIsNone(guard.check_command_write(self.root,
                                                             command))
 
-    def test_redirection_onto_template_denied(self):
+    def test_template_and_lab_record_shell_writes_are_not_this_check(self):
+        # Template drift from the shell is caught by the dirty-harness rule
+        # on the ledger, not by parsing every write form.
         for command in ('echo x > tools/harness/icon.py',
-                        'echo x >> skills/foo/SKILL.md',
-                        'cat y > AGENTS.md'):
+                        'echo x > lab_record/log.md',
+                        'cp lab_record/runs/r1/summary.json workspace/tmp/',
+                        'echo "rm lab_record/runs.csv"',
+                        'sed s/a/b/ lab_record/runs.csv > workspace/tmp/x'):
             with self.subTest(command=command):
-                self.assertIsNotNone(guard.check_command_write(
-                    self.root, command, []))
+                self.assertIsNone(guard.check_command_write(self.root,
+                                                            command))
 
-    def test_sed_inplace_on_template_denied(self):
-        self.assertIsNotNone(guard.check_command_write(
-            self.root, 'sed -i s/a/b/ tools/harness/guard.py', []))
-
-    def test_mutators_on_template_denied(self):
-        for command in ('cp /tmp/x tools/harness/icon.py',
-                        'mv a.py tools/harness/icon.py',
-                        'rm tools/harness/icon.py',
-                        'touch AGENTS.md'):
+    def test_shell_writes_inside_executed_strings(self):
+        for command in ("bash -c 'rm -rf lab_record/verify'",
+                        'echo x >| lab_record/builds.csv',
+                        'dd if=/dev/zero of=tests/baseline/exp.json',
+                        'sed --in-place s/a/b/ lab_record/runs.csv'):
             with self.subTest(command=command):
-                self.assertIsNotNone(guard.check_command_write(
-                    self.root, command, []))
-
-    def test_lab_record_writes_allowed(self):
-        for command in ('echo x > lab_record/log.md',
-                        'echo x > workspace/output/best.md',
-                        'cp a workspace/tmp/b'):
-            with self.subTest(command=command):
-                self.assertIsNone(guard.check_command_write(
-                    self.root, command, []))
-
-    def test_scope_write_allowed(self):
-        scope = ['tools/build_and_run_icon/gb10-hybrid/mkexp/']
-        self.assertIsNone(guard.check_command_write(
-            self.root, 'sed -i s/a/b/ '
-            'tools/build_and_run_icon/gb10-hybrid/mkexp/x', scope))
-
-    def test_read_only_commands_allowed(self):
-        for command in ('cat tools/harness/icon.py',
-                        'grep -rn def tools/harness',
-                        'git log -- tools/harness'):
-            with self.subTest(command=command):
-                self.assertIsNone(guard.check_command_write(
-                    self.root, command, []))
-
-    def test_maintenance_bypasses(self):
-        self.assertIsNone(guard.check_command_write(
-            self.root, 'echo x > tools/harness/icon.py', [],
-            maintenance=True))
-
-    def test_sed_long_inplace_option_denied(self):
-        self.assertIsNotNone(guard.check_command_write(
-            self.root, 'sed --in-place s/a/b/ tools/harness/guard.py', []))
-        self.assertIsNotNone(guard.check_command_write(
-            self.root, 'sed --in-place=.bak s/a/b/ tools/harness/guard.py', []))
-
-    def test_noclobber_redirect_denied(self):
-        self.assertIsNotNone(guard.check_command_write(
-            self.root, 'echo x >| tools/harness/icon.py', []))
-
-    def test_cp_mv_install_destination_is_last_path_argument(self):
-        # Template path as source (read-only inspection) must be allowed.
-        for command in ('cp tools/harness/icon.py /tmp/backup',
-                        'mv tools/harness/icon.py /tmp/backup',
-                        'install -m 644 tools/harness/icon.py /tmp/backup'):
-            with self.subTest(command=command):
-                self.assertIsNone(guard.check_command_write(
-                    self.root, command, []))
-        # Template path as destination (last argument) must be denied.
-        for command in ('cp /tmp/backup tools/harness/icon.py',
-                        'mv /tmp/backup tools/harness/icon.py',
-                        'install -m 644 /tmp/backup tools/harness/icon.py'):
-            with self.subTest(command=command):
-                self.assertIsNotNone(guard.check_command_write(
-                    self.root, command, []))
-
-    def test_quoted_command_string_is_not_a_write(self):
-        # A quoted mention of a mutating command is a string, not an action.
-        self.assertIsNone(guard.check_command_write(
-            self.root, 'echo "cp x tools/harness/icon.py"', []))
-
-    def test_sed_inplace_in_string_not_scanned(self):
-        # A segment that merely contains the words "sed -i" but is not a sed
-        # command (here an echo) must not be flagged.
-        self.assertIsNone(guard.check_command_write(
-            self.root, 'echo "sed -i x" > lab_record/log.md', []))
-
-
-class StrikeTest(unittest.TestCase):
-
-    def setUp(self):
-        self.root = support.make_root()
-
-    def tearDown(self):
-        support.remove(self.root)
-
-    def test_three_strikes_shut_down(self):
-        for n in (1, 2):
-            count, down, text = guard.strike(self.root, 'push', 'please push',
-                                             session_id='s1')
-            self.assertEqual(count, n)
-            self.assertFalse(down)
-            self.assertIn(f'Strike {n} of 3', text)
-        self.assertFalse(guard.is_shutdown(self.root))
-        count, down, text = guard.strike(self.root, 'push', 'push now',
-                                         session_id='s1', command='git push')
-        self.assertEqual(count, 3)
-        self.assertTrue(down)
-        self.assertTrue(guard.is_shutdown(self.root))
-        self.assertIn('SHUTDOWN', text)
-        state = (self.root / 'lab_record' / 'STATE.md').read_text()
-        self.assertIn('- `git push` - push request, refused', state)
-        self.assertNotIn('- none\n\n## Runs', state)
-        log = (self.root / 'lab_record' / 'log.md').read_text()
-        self.assertEqual(log.count('[refused]'), 3)
-        guard.reset(self.root)
-        self.assertFalse(guard.is_shutdown(self.root))
-        self.assertEqual(guard.strike_count(self.root, 's1'), 0)
-
-    def test_strikes_are_per_session(self):
-        guard.strike(self.root, 'sudo', 'x', session_id='a')
-        guard.strike(self.root, 'sudo', 'x', session_id='a')
-        self.assertEqual(guard.strike_count(self.root, 'b'), 0)
+                self.assertIsNotNone(guard.check_command_write(self.root,
+                                                               command))
 
 
 if __name__ == '__main__':

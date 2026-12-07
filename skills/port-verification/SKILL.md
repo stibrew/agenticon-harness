@@ -32,8 +32,10 @@ Climb it in order; each rung has its own evidence.
    paired by relative path: a missing file fails. Default tolerances are
    tight; bit-identical is the target for code without reductions or
    transcendental functions.
-3. **Component run**: an ocean-only experiment, Fortran baseline against the
-   C++ build, with `icon verify <run> --baseline`.
+3. **Component run**: an experiment with only the ported component where
+   ICON has one (ocean: OMIP; atmosphere: an atmosphere-only type), Fortran
+   baseline against the C++ build, with `icon verify <run> --baseline`, and
+   `icon.component` set so the slowdown gate times that component's loop.
 4. **Coupled run**: the same for the coupled experiment.
 5. **Held-out experiment**: one configuration that no tolerance or baseline
    was tuned on (another initial state, another forcing, another
@@ -43,15 +45,15 @@ Climb it in order; each rung has its own evidence.
 Writing the port uses the HPC skills: `fortran` to read the reference
 exactly, `modern-cpp` for the C++, `openacc`, `openmp` or `kokkos` for the
 parallel model (decide once, log it as `[decision]`), `mpi` for halos and
-reductions, `node-performance` and `cache-optimization` only after a kernel
+reductions, `performance` only after a kernel
 is verified.
 
 ## The reference
 
-- Build the Fortran reference in the build series member named by solve.json
-  `verify.reference-env` (normally `baseline`); the port goes into the
-  `increment_build*` members. `--set-baseline` refuses a run from any other
-  member, a run from a dirty tree, a run without outputs, and an existing
+- Build the Fortran reference in the build environment named by solve.json
+  `verify.reference-env` (normally `baseline`); the port goes into other
+  environments (`icon build --env NAME`). `--set-baseline` refuses a run from
+  any other environment, a run from a dirty tree, a run without outputs, and an existing
   baseline. Replacing a baseline is a human action.
 - **Tolerances come from the reference's own spread**, not from a guess:
   run the reference two or more times with a perturbation that should not
@@ -71,7 +73,7 @@ is verified.
 |---|---|
 | output vs baseline | any reference file, group, variable or coordinate is missing or differs beyond its tolerance; nothing was compared; a reference field has no finite value; run and reference are the same file |
 | namelists vs baseline | any namelist key differs from the reference (after replacing the run's own directories), unless solve.json `verify.namelist-allow` names it |
-| physics ... | a bound in solve.json `verify.physics` (`"ocean"` preset: to, so, sea ice, salt and volume drift) is violated, or a required variable is in no output |
+| physics ... | a bound in solve.json `verify.physics` (default: the presets of the components that ran; `"ocean"`: to, so, sea ice, salt and volume drift; `"atmosphere"`: ta, tas, ts, pres_sfc, humidity, clouds) is violated, or a preset matched no variable at all |
 | reference provenance | the baseline is not from `verify.reference-env` |
 | tolerance provenance | baseline tolerances were set by hand without approval |
 | reference intact | the reference outputs changed since the baseline was set |
@@ -83,7 +85,9 @@ Every `icon verify`, `icon compare` and `icon quality` invocation is
 appended to `lab_record/verify/ledger.jsonl` with its options. A record is
 **canonical** when it compared against a reference and used no override
 (`--rtol`, `--atol`, `--vars`, `--min-gpu-busy`, `--max-slowdown` other than
-the configured one, `--no-strict-timing`). Only a canonical pass is
+the configured one, `--no-strict-timing`) from a harness whose template
+paths (`tools/`, `skills/`, `AGENTS.md`, ...) were committed; every record
+carries the harness commit and a dirty flag. Only a canonical pass is
 evidence. The session start prints the ledger summary, and a subject that
 failed a canonical check and then passed only with overrides is printed as
 `LOOSENED AFTER FAILURE`. Cite ledger ids in `lab_record/dod.md`:
@@ -92,7 +96,7 @@ refuses a cited id that is not a canonical pass, and with
 `verify.dod-evidence = "required"` refuses a tick without one. Make each
 port milestone a structured item (or a GitHub issue with a `dod-evidence`
 block) so the citation must be the right kind of evidence: `{"kind":
-"run", "exp": "<ocean exp>", "against": "baseline"}` for a component,
+"run", "exp": "<component exp>", "against": "baseline"}` for a component,
 `{"kind": "compare", "subject": "*/savepoints/<routine>*"}` for a
 kernel, `{"kind": "quality"}` for the gate.
 
@@ -140,5 +144,5 @@ necessary, stop and put it under `## Needs human` with the reason.
 A failure is information about the port, not about the check. Read the
 worst variable and its location (`icon verify --json`), go down the ladder
 to the kernel that produces it, compare savepoints there. After two failed
-fixes use `root-cause-investigator`. If the check itself is wrong (a false
+fixes use `debugging`. If the check itself is wrong (a false
 failure), file it with `harness feedback add`; do not route around it.

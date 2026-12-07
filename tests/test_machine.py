@@ -50,26 +50,6 @@ class FlagsTest(unittest.TestCase):
 
 class GateTest(unittest.TestCase):
 
-    def _gate(self, loads, utils, check_gpu=True):
-        clock = iter(range(100))
-        return machine.wait_idle(CFG, check_gpu, read_load=iter(loads).__next__,
-                                 read_gpu=iter(utils).__next__,
-                                 sleep=lambda s: None,
-                                 clock=lambda: next(clock))
-
-    def test_waits_until_idle(self):
-        result = self._gate([5.0, 0.2, 0.3], [0, 0, 0])
-        self.assertEqual(result['gate'], 'idle')
-        self.assertEqual(result['load_start'], 0.3)
-
-    def test_busy_gpu_times_out(self):
-        result = self._gate([0.1] * 10, [95] * 10)
-        self.assertEqual(result['gate'], 'timeout')
-
-    def test_cpu_run_ignores_gpu(self):
-        result = self._gate([0.1] * 10, [95] * 10, check_gpu=False)
-        self.assertEqual(result['gate'], 'idle')
-
     def test_contention(self):
         self.assertEqual(machine.contention('cpu', IDLE, CFG), [])
         busy = dict(IDLE, foreign_cpu_cores=4.2, gpu_peak_pct=95)
@@ -95,16 +75,30 @@ class GateTest(unittest.TestCase):
     def test_cpp_ocean_flags_compare_with_the_fortran_ocean(self):
         # ADR-0020 H6: the cpp member (build-20261109T214130Z) records
         # "C++ externals/ocean_cpp"; the Fortran reference has no such key.
+        # solve.json port.replaces-fortran names it.
+        replaces = ('C++ externals/ocean_cpp',)
         ref = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2'}
         cpp = {'Fortran': '-g -O2 -Mrecursive', 'C': '-g -O2',
                'C++ externals/ocean_cpp': '-g -O2'}
-        self.assertEqual(machine.flag_differences(cpp, ref), [])
+        self.assertEqual(machine.flag_differences(cpp, ref, replaces), [])
+        self.assertEqual(machine.flag_differences(cpp, ref),
+                         ['C++ externals/ocean_cpp -O2 vs -'])
         slow = dict(cpp, **{'C++ externals/ocean_cpp': '-g -O0'})
-        self.assertEqual(machine.flag_differences(slow, ref),
+        self.assertEqual(machine.flag_differences(slow, ref, replaces),
                          ['C++ externals/ocean_cpp -O0 vs -O2'])
         other = dict(ref, **{'C++ externals/iconmath': '-O2'})
-        self.assertEqual(machine.flag_differences(ref, other),
+        self.assertEqual(machine.flag_differences(ref, other, replaces),
                          ['C++ externals/iconmath - vs -O2'])
+
+    def test_platforms_compare_by_profile_and_arch(self):
+        gb10 = {'machine': 'gb10', 'arch': 'aarch64', 'hostname': 'a'}
+        self.assertTrue(machine.same_platform(gb10, dict(gb10,
+                                                         hostname='b'))[0])
+        self.assertTrue(machine.same_platform(gb10, None)[0])
+        ok, detail = machine.same_platform(
+            {'machine': 'gcc', 'arch': 'x86_64'}, gb10)
+        self.assertFalse(ok)
+        self.assertIn('gcc vs gb10', detail)
 
     def test_load_sampler(self):
         sampler = machine.LoadSampler(interval=0.1)

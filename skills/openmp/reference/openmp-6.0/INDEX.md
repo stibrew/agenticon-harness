@@ -10,7 +10,7 @@
 - **With an `omp_` routine / `OMP_` var** — → ch17 / ch04.
 - **With a chapter** — `ch07` (data), `ch12` (parallelism), `ch14` (tasking), `ch15` (device).
 
-This is the *specification* (+ errata), not a tutorial — answers cite sections. Errata corrections are marked ⚠ in ch07/08/10/14/17. Pairs with `openacc` (reference/openacc-3.4), `fortran` (reference/fortran-2023-standard), and `hpc` skill.
+This is the *specification* (+ errata), not a tutorial — answers cite sections. Errata corrections are marked ⚠ in ch07/08/10/14/17. Pairs with `openacc` (reference/openacc-3.4), `fortran` (reference/fortran-2023-standard), and `performance` skill.
 
 ---
 
@@ -51,25 +51,25 @@ Loop-transform constructs + `apply` (ch11) · `taskgraph`/`replayable` (ch14) ·
 
 | # | Covers | Key topics |
 |---|--------|------------|
-| [ch01](chapters/ch01-overview.md) | Ch 1 | execution model, contention groups, OMPT/OMPD, compliance |
-| [ch02](chapters/ch02-glossary.md) | Ch 2 | normative terms; data-sharing vs mapping; memory model terms |
+| ch01 (not kept in this harness; see the standard) | Ch 1 | execution model, contention groups, OMPT/OMPD, compliance |
+| ch02 (not kept in this harness; see the standard) | Ch 2 | normative terms; data-sharing vs mapping; memory model terms |
 | [ch03](chapters/ch03-icvs.md) | Ch 3 | ICVs, scopes, precedence |
 | [ch04](chapters/ch04-environment-variables.md) | Ch 4 | `OMP_*` env vars, affinity, offload policy |
 | [ch05](chapters/ch05-directive-clause-syntax.md) | Ch 5 | directive/clause syntax, array sections, iterators, `_OPENMP` |
 | [ch06](chapters/ch06-base-language.md) | Ch 6 | structured block, canonical loop nest, C/C++/Fortran binding |
 | [ch07](chapters/ch07-data-environment.md) ⚠ | Ch 7 | data-sharing + data-mapping clauses, reductions, defaultmap |
 | [ch08](chapters/ch08-memory-management.md) ⚠ | Ch 8 | memory spaces, allocators, traits (HBM/NUMA) |
-| [ch09](chapters/ch09-variant-directives.md) | Ch 9 | metadirective, declare variant, dispatch, contexts |
-| [ch10](chapters/ch10-informational-utility.md) ⚠ | Ch 10 | assume, error, requires (USM) |
+| ch09 (not kept in this harness; see the standard) | Ch 9 | metadirective, declare variant, dispatch, contexts |
+| ch10 (not kept in this harness; see the standard) ⚠ | Ch 10 | assume, error, requires (USM) |
 | [ch11](chapters/ch11-loop-transforming.md) | Ch 11 | tile/unroll/interchange/fuse + `apply` |
 | [ch12](chapters/ch12-parallelism-control.md) | Ch 12 | parallel, teams, simd, masked, num_threads, proc_bind |
 | [ch13](chapters/ch13-work-distribution.md) | Ch 13 | for/sections/single/distribute/scan, schedule, loop |
-| [ch14](chapters/ch14-tasking.md) ⚠ | Ch 14 | task, taskloop, taskgraph, depend |
+| ch14 (not kept in this harness; see the standard) ⚠ | Ch 14 | task, taskloop, taskgraph, depend |
 | [ch15](chapters/ch15-device-interop.md) | Ch 15-16 | target, map, declare target, interop |
 | [ch16](chapters/ch16-synchronization.md) | Ch 17-19 | barrier/critical/atomic/ordered/flush, cancel, composition |
 | [ch17](chapters/ch17-runtime-library.md) ⚠ | Ch 20-30 | `omp_*` runtime API, device memory, locks, timing |
-| [ch18](chapters/ch18-tool-interfaces.md) | Ch 31-37 | OMPT (profiling), OMPD (debugging) |
-| [ch19](chapters/ch19-appendices.md) | App A-D | impl-defined, history, nesting, compound directives |
+| ch18 (not kept in this harness; see the standard) | Ch 31-37 | OMPT (profiling), OMPD (debugging) |
+| ch19 (not kept in this harness; see the standard) | App A-D | impl-defined, history, nesting, compound directives |
 
 (⚠ = contains Nov-2025 errata corrections.)
 
@@ -115,4 +115,4 @@ Loop-transform constructs + `apply` (ch11) · `taskgraph`/`replayable` (ch14) ·
 
 ## Scope & Limits
 
-Covers OpenMP API v6.0 (Nov 2024) with the Nov-2025 errata folded in (the 11 corrections are marked ⚠ in their chapters and tabulated in `cheatsheet.md`). Extracted with pdftotext (docling garbles this spec class — see the fortran-2023-standard note). This is the *standard* — implementation-defined behavior (default schedule/thread count, device mapping, lock fairness) lives in ch19/Appendix A and your compiler's docs (GCC libgomp, LLVM, NVHPC). Stubs, interface declarations, examples, and grammar are *separate* OpenMP documents, not in this spec. For OpenACC use `openacc` (reference/openacc-3.4); for Fortran base-language rules `fortran` (reference/fortran-2023-standard); for GPU/HPC practice `hpc` skill.
+Covers OpenMP API v6.0 (Nov 2024) with the Nov-2025 errata folded in (the 11 corrections are marked ⚠ in their chapters and tabulated in `cheatsheet.md`). Extracted with pdftotext (docling garbles this spec class — see the fortran-2023-standard note). This is the *standard* — implementation-defined behavior (default schedule/thread count, device mapping, lock fairness) lives in ch19/Appendix A and your compiler's docs (GCC libgomp, LLVM, NVHPC). Stubs, interface declarations, examples, and grammar are *separate* OpenMP documents, not in this spec. For OpenACC use `openacc` (reference/openacc-3.4); for Fortran base-language rules `fortran` (reference/fortran-2023-standard); for GPU/HPC practice `performance` skill.

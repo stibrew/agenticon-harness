@@ -7,8 +7,10 @@ pass reaches log.md. The ledger makes that visible: `icon verify` and
 lab_record/verify/ledger.jsonl (evidence: only the CLIs write it, see
 harness.guard.EVIDENCE_PATHS).
 
-A record is canonical when it was compared against a reference or baseline
-and used no override (the options that loosen a check). Only a canonical pass
+A record is canonical when it was compared against a reference or baseline,
+used no override (the options that loosen a check) and ran from a harness
+whose template paths were committed: every record carries the harness commit
+and its dirty flag, so a check made by modified tooling is never evidence. Only a canonical pass
 counts as evidence for a definition-of-done item (harness.dod) and for the
 verifier agent. `shopping(...)` finds the pattern a reviewer should ask
 about: a run that failed a canonical check and later passed a non-canonical
@@ -17,7 +19,7 @@ one.
 import json
 from pathlib import Path
 
-from harness import util
+from harness import config, gitutil, machine, util
 
 LEDGER = Path('verify') / 'ledger.jsonl'
 
@@ -31,16 +33,35 @@ def append(solve, kind, subject, passed, canonical, overrides, failures,
     """Appends a record; returns its id (V-<stamp>-<n>)."""
     records = read(solve)
     record_id = f'V-{util.stamp()}-{len(records) + 1}'
+    harness = harness_state(solve.root)
+    if harness['dirty']:
+        overrides = list(overrides) + ['harness dirty']
     record = {'id': record_id, 'kind': kind, 'subject': subject,
-              'passed': bool(passed), 'canonical': bool(canonical),
+              'passed': bool(passed),
+              'canonical': bool(canonical) and not harness['dirty'],
               'overrides': overrides, 'failures': failures[:20],
               'detail': detail or {}, 'harness_version': _version(solve),
+              'harness': harness,
+              'platform': machine.platform(solve.icon_machine),
               'at': util.utc_now()}
     target = path(solve)
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target, 'a') as f:
         f.write(json.dumps(record, sort_keys=True, default=str) + '\n')
     return record_id
+
+
+def harness_state(root):
+    """Commit of the harness repository and whether a template path
+    (config.BOILERPLATE_PATHS, baselines excepted: they are instance state)
+    has uncommitted changes. Outside git the harness cannot be shown clean,
+    so it counts as dirty."""
+    if not gitutil.is_repo(root):
+        return {'commit': '', 'dirty': True}
+    status = gitutil.git(root, 'status', '--porcelain', '--',
+                         *config.BOILERPLATE_PATHS,
+                         f':(exclude){config.BASELINE_DIR}', check=False)
+    return {'commit': gitutil.head(root), 'dirty': bool(status.strip())}
 
 
 def read(solve):

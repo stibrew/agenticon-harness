@@ -10,7 +10,7 @@ import fnmatch
 import re
 from pathlib import Path
 
-from harness import HarnessError, util
+from harness import HarnessError
 from harness.config import Solve
 
 # A ticked item may end in "(evidence: V-..., V-...)": ids of ledger records

@@ -10,7 +10,7 @@
 - **With an `acc_` routine** — ask about `acc_copyin`, `acc_wait`, etc. → ch08.
 - **With a chapter** — `ch04` (data), `ch03` (compute), `ch05` (loop), `ch07` (async).
 
-This is the *specification*, not a tutorial — answers cite sections. For HPC practice it pairs with `hpc` skill and the `fortran` (reference/fortran-2023-standard) skill.
+This is the *specification*, not a tutorial — answers cite sections. For HPC practice it pairs with `performance` skill and the `fortran` (reference/fortran-2023-standard) skill.
 
 ---
 
@@ -59,7 +59,7 @@ This is the *specification*, not a tutorial — answers cite sections. For HPC p
 
 | # | Covers | Key topics |
 |---|--------|------------|
-| [ch01](chapters/ch01-introduction.md) | Ch 1 | execution model (gang/worker/vector, GR/GP), discrete memory model |
+| ch01 (not kept in this harness; see the standard) | Ch 1 | execution model (gang/worker/vector, GR/GP), discrete memory model |
 | [ch02](chapters/ch02-directive-basics.md) | §2.1–2.4 | directive syntax, `_OPENACC`, ICVs, `device_type`/`dtype` |
 | [ch03](chapters/ch03-compute-constructs.md) | §2.5 | `parallel` / `kernels` / `serial`, geometry, reduction |
 | [ch04](chapters/ch04-data-environment-clauses.md) | §2.6–2.7 | data clauses, reference counters, `enter/exit data`, attach |
@@ -68,8 +68,8 @@ This is the *specification*, not a tutorial — answers cite sections. For HPC p
 | [ch07](chapters/ch07-procedures-async-fortran.md) | §2.15–2.17 | `routine`, async queues, Fortran-specific |
 | [ch08](chapters/ch08-runtime-library.md) | Ch 3 | `acc_*` runtime API; directive↔API map |
 | [ch09](chapters/ch09-environment-variables.md) | Ch 4 | `ACC_DEVICE_TYPE`/`_NUM`/`ACC_PROFLIB` |
-| [ch10](chapters/ch10-profiling-interface.md) | Ch 5 | event/error callbacks, tools interface |
-| [ch11](chapters/ch11-glossary.md) | Ch 6 | normative terminology |
+| ch10 (not kept in this harness; see the standard) | Ch 5 | event/error callbacks, tools interface |
+| ch11 (not kept in this harness; see the standard) | Ch 6 | normative terminology |
 
 ## Topic Index
 
@@ -113,4 +113,4 @@ This is the *specification*, not a tutorial — answers cite sections. For HPC p
 
 ## Scope & Limits
 
-Covers the OpenACC API v3.4 specification (June 2025, updated October 2025), extracted with pdftotext (docling garbles this class of spec PDF — see the fortran-2023-standard note). This is the *spec*, not a vendor manual — device-specific behavior, supported architectures, and launch-geometry tuning are implementation-defined (NVHPC, GCC, etc.). For Fortran base-language rules use `fortran` (reference/fortran-2023-standard); for the broader GPU/HPC practice (FP64 traps, benchmark timing) see `hpc` skill.
+Covers the OpenACC API v3.4 specification (June 2025, updated October 2025), extracted with pdftotext (docling garbles this class of spec PDF — see the fortran-2023-standard note). This is the *spec*, not a vendor manual — device-specific behavior, supported architectures, and launch-geometry tuning are implementation-defined (NVHPC, GCC, etc.). For Fortran base-language rules use `fortran` (reference/fortran-2023-standard); for the broader GPU/HPC practice (FP64 traps, benchmark timing) see `performance` skill.

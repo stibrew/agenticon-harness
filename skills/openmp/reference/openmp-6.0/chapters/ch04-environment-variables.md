@@ -64,4 +64,4 @@ The `OMP_*` (and `OMP_TOOL*`/`OMP_DEBUG`) environment variables set the *initial
 - **Ch 3**: ICVs these variables initialize.
 - **Ch 12**: `parallel`/`teams` clauses overriding these.
 - **Ch 18**: `OMP_TOOL*`/`OMP_DEBUG` for OMPT/OMPD.
-- **`hpc` skill**: NUMA/affinity tuning for HPC runs.
+- **`performance` skill**: NUMA/affinity tuning for HPC runs.

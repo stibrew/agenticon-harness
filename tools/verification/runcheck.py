@@ -21,10 +21,11 @@ DEFAULT_MIN_GPU_BUSY = 0.5
 DEFAULT_MAX_SLOWDOWN_PCT = 3.0
 # solve.json verify block overrides, see Solve.verify:
 #   max-slowdown-pct   float, the D2 threshold
-#   reference-env      build series member the reference (Fortran) runs come
-#                      from; a baseline from another member is refused
+#   reference-env      build environment the reference (Fortran) runs come
+#                      from; a baseline from another one is refused
 #   namelist-allow     fnmatch patterns of namelist keys that may differ
-#   physics            "ocean" or a list of rules (verification.physics)
+#   physics            a preset, rules, or {EXP_ID pattern: either}
+#                      (verification.physics); unset: the run's components'
 #   manual-tolerance-ok  true when the human accepts hand-set baseline
 #                      tolerances; otherwise they fail the tolerance check
 #   dod-evidence       "required": every ticked DoD item cites a ledger id
@@ -65,25 +66,8 @@ def run_row(solve, run_id):
 
 
 def output_set(summary):
-    """{relative path: absolute path} of a run's outputs.
-
-    Runs recorded before 0.2 have only `output` (one file); they are keyed
-    by file name, and so is the other side of the comparison (_pair).
-    """
-    outputs = summary.get('outputs')
-    if outputs:
-        return dict(outputs)
-    single = summary.get('output')
-    return {Path(single).name: single} if single else {}
-
-
-def _pair(ref_files, run_files):
-    """Both sets keyed the same way: by file name if either is legacy."""
-    def by_name(files):
-        return {Path(k).name: v for k, v in files.items()}
-    if any('/' in k for k in ref_files) and any('/' in k for k in run_files):
-        return ref_files, run_files
-    return by_name(ref_files), by_name(run_files)
+    """{relative path: absolute path} of a run's outputs."""
+    return dict(summary.get('outputs') or {})
 
 
 def env_name(job):
@@ -176,7 +160,7 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
           + (f" (executable of {build.get('build_id')})" if build else
              ' (from the checkout at run time; no build stamp)'))
     busy = summary.get('gpu_busy_frac')
-    if build.get('kind') == 'cpu':
+    if (job.get('build_kind') or build.get('kind')) == 'cpu':
         check('gpu busy', None, 'CPU build: not applicable')
     else:
         check('gpu busy', busy is not None and busy >= min_busy,
@@ -185,20 +169,19 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
               'samples)')
     result = {'run_id': run_id, 'exp_id': job['exp_id'], 'checks': checks,
               'sdpd_total': summary.get('sdpd_total'),
-              'sdpd_integrate': summary.get('sdpd_integrate'),
+              'sdpd_loop': loop_value(summary, 'sdpd'),
               'max_slowdown_pct': max_slowdown_pct,
-              'output': summary.get('output', ''),
               'overrides': overrides}
     ref_files, ref_label, ref_namelists, ref_replace = None, '', None, ()
     reasons = timing_reasons(solve, job, summary)
     if base:
         ref_label = f"baseline {base.get('run_id')}"
-        ref_files = dict(base.get('outputs') or {}) or (
-            {Path(base['output']).name: base['output']}
-            if base.get('output') else {})
+        ref_files = output_set(base)
         ref_namelists = baseline_namelists(solve, job['exp_id'])
         ref_replace = _replacements(base)
         _reference_checks(solve, check, run_id, job, base, ref_files)
+        check('same machine', *machine.same_platform(
+            _platform(job, summary), base.get('platform')))
         _sdpd_check(check, summary, base.get('metrics', {}), ref_label,
                     max_slowdown_pct)
         reasons += timing_reasons(solve, job, summary, base, base.get(
@@ -211,6 +194,8 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
         if ref == run_id:
             check('distinct reference', False, 'a run compared with itself '
                   'proves nothing')
+        check('same machine', *machine.same_platform(
+            _platform(job, summary), _platform(ref_job, ref_summary)))
         wanted = solve.verify.get('reference-env') or ''
         have = env_name(ref_job)
         check('reference provenance', True if wanted and have == wanted
@@ -243,7 +228,8 @@ def verify(solve, run_id, ref=None, baseline=False, rtol=None, atol=None,
         _output_check(check, result, ref_files, run_files, ref_label, tol,
                       variables)
     _physics_check(solve, check, job.get('exp_id', ''), run_files,
-                   ref_files if compared else None)
+                   ref_files if compared else None,
+                   summary.get('components') or ())
     result['passed'] = all(ok is not False for _, ok, _ in checks)
     # A check that could not be made is not evidence: a pass with a warning
     # on any parity check is recorded, but not canonical.
@@ -347,7 +333,8 @@ def timing_reasons(solve, job, summary, ref_job=None, ref_summary=None,
         return [f'{label}: build flags not recorded']
     reasons = []
     if flags:
-        diff = machine.flag_differences(flags, ref_build['flags'])
+        diff = machine.flag_differences(flags, ref_build['flags'],
+                                        solve.replaces_fortran)
         if diff:
             reasons.append(f'optimisation differs from {label}: '
                            + ', '.join(diff))
@@ -364,15 +351,46 @@ def _levels_text(flags):
         '; machine idle'
 
 
+def _platform(job, summary):
+    return summary.get('platform') or job.get('platform')
+
+
+def loop_component(record):
+    """The component whose loop timer a summary or baseline metrics hold;
+    records before 0.12 timed the atmosphere's integrate_nh."""
+    if 'loop_component' in record:
+        return record['loop_component']
+    return 'atmo' if record.get('sdpd_integrate') is not None else ''
+
+
+def loop_value(record, kind):
+    """sdpd_loop or timer_loop_s, read from a pre-0.12 record too."""
+    if kind == 'sdpd':
+        value = record.get('sdpd_loop')
+        return value if value is not None else record.get('sdpd_integrate')
+    value = record.get('timer_loop_s')
+    return value if value is not None else record.get('timer_integrate_nh_s')
+
+
 def _sdpd_check(check, summary, ref_metrics, label, max_slowdown_pct):
     """Fails a run that is slower than the reference beyond the threshold.
 
     Only slowdown fails: getting faster is the goal. A missing reference
     metric is a warning, not a failure, so a baseline without timings does
-    not block verification for another reason.
+    not block verification for another reason. Loop rates compare only
+    when both time the same component's loop.
     """
-    for key in ('sdpd_total', 'sdpd_integrate'):
-        a, b = summary.get(key), ref_metrics.get(key)
+    same_loop = loop_component(summary) == loop_component(ref_metrics)
+    for key in ('sdpd_total', 'sdpd_loop'):
+        if key == 'sdpd_total':
+            a, b = summary.get(key), ref_metrics.get(key)
+        elif same_loop:
+            a, b = loop_value(summary, 'sdpd'), loop_value(ref_metrics, 'sdpd')
+        else:
+            check(f'{key} vs {label}', None, 'loops of different components '
+                  f'({loop_component(summary) or "?"} vs '
+                  f'{loop_component(ref_metrics) or "?"})')
+            continue
         if not a or not b:
             check(f'{key} vs {label}', None, f'{a} vs {b} (not comparable)')
             continue
@@ -416,7 +434,8 @@ def _timer_check(check, summary, run_dir):
     total = summary.get('timer_total_s')
     if total is not None:
         check('timer report', True, f"total={total} "
-              f"integrate_nh={summary.get('timer_integrate_nh_s')}")
+              f"loop ({loop_component(summary) or '-'})="
+              f"{loop_value(summary, 'timer')}")
         return
     log = Path(run_dir) / 'run.log'
     reports = timers.parse_reports(log.read_text(errors='replace')) \
@@ -426,15 +445,19 @@ def _timer_check(check, summary, run_dir):
           'SDPD not computed' if reports else 'no timer report in run.log')
 
 
-def _physics_check(solve, check, exp_id, run_files, ref_files):
+def _physics_check(solve, check, exp_id, run_files, ref_files,
+                   components=()):
+    configured = solve.verify.get('physics')
     try:
-        spec = physics.spec_from(solve.verify.get('physics'), exp_id)
+        spec = (physics.spec_from(configured, exp_id) if configured
+                else physics.default_spec(components))
     except ValueError as e:
         check('physics', False, str(e))
         return
     if not spec:
-        check('physics', None, f'no physics invariants configured for '
-              f'{exp_id} (solve.json verify.physics, e.g. "ocean")')
+        check('physics', None, f'no physics invariants for {exp_id} '
+              f"(components {', '.join(components) or 'unknown'}; set "
+              'solve.json verify.physics)')
         return
     if not run_files:
         check('physics', False, 'run has no output files')
@@ -459,7 +482,6 @@ def _output_check(check, result, ref_files, run_files, label, tol,
     if not ref_files:
         check(name, False, 'reference has no output files')
         return
-    ref_files, run_files = _pair(ref_files, run_files)
     same = [k for k in ref_files if k in run_files and
             Path(ref_files[k]).resolve() == Path(run_files[k]).resolve()]
     if same:
@@ -569,10 +591,10 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
                     f'ensemble member {member} ran another configuration: '
                     + '; '.join(f'{k} {a!r} -> {b!r}'
                                 for k, a, b in differences[:3]))
-            members.append(_pair(outputs, output_set(msummary))[1])
+            members.append(output_set(msummary))
         try:
             tol, report = tolerance.derive(
-                _pair(outputs, outputs)[0], members,
+                outputs, members,
                 factor or tolerance.DEFAULT_FACTOR)
         except ValueError as e:
             raise HarnessError(f'tolerance ensemble: {e}')
@@ -591,7 +613,7 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
     if nl_src.is_dir():
         shutil.copytree(nl_src, nl_dest, dirs_exist_ok=False)
     data = {'exp_id': job['exp_id'], 'run_id': run_id,
-            'output': summary.get('output', ''), 'outputs': outputs,
+            'outputs': outputs, 'platform': _platform(job, summary),
             'manifest': integrity.manifest(outputs),
             'git_commit': job.get('git_commit'),
             'source_dirty': job.get('source_dirty'),
@@ -608,10 +630,12 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
             'ensemble': ensemble, 'ensemble_report': report,
             'min_gpu_busy': min_gpu_busy if min_gpu_busy is not None
             else DEFAULT_MIN_GPU_BUSY,
-            'metrics': {k: summary.get(k) for k in (
-                'sdpd_total', 'sdpd_integrate', 'timer_total_s',
-                'timer_integrate_nh_s', 'gpu_busy_frac', 'gpu_peak_pct',
-                'wall_s')},
+            'metrics': {**{k: summary.get(k) for k in (
+                'sdpd_total', 'timer_total_s', 'gpu_busy_frac',
+                'gpu_peak_pct', 'wall_s')},
+                'sdpd_loop': loop_value(summary, 'sdpd'),
+                'timer_loop_s': loop_value(summary, 'timer'),
+                'loop_component': loop_component(summary)},
             'set_at': util.utc_now()}
     util.write_json(path, data)
     return path
@@ -620,12 +644,10 @@ def set_baseline(solve, run_id, rtol=None, atol=None, min_gpu_busy=None,
 def format_result(result):
     lines = [f"{'PASS' if result['passed'] else 'FAIL'} {result['run_id']} "
              f"({result['exp_id']}) sdpd_total={result.get('sdpd_total')} "
-             f"sdpd_integrate={result.get('sdpd_integrate')}"]
+             f"sdpd_loop={result.get('sdpd_loop')}"]
     marks = {True: 'ok', False: 'FAIL', None: 'WARN'}
     for name, ok, detail in result['checks']:
         lines.append(f'  [{marks[ok]}] {name}: {detail}')
-    if result.get('output'):
-        lines.append(f"  output: {result['output']}")
     if 'ledger_id' in result:
         lines.append(f"  ledger: {result['ledger_id']} "
                      + ('canonical' if result.get('canonical') else

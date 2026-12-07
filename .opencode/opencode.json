@@ -151,7 +151,7 @@
       "prompt": "{file:../AGENTS.md}"
     },
     "explore": {
-      "description": "Read-only codebase search agent. Use the explore skill. Returns conclusions with file:line references.",
+      "description": "Read-only codebase search. Returns conclusions with file:line references.",
       "mode": "subagent",
       "temperature": 0.1,
       "tools": {
@@ -235,7 +235,7 @@
       "steps": 50
     },
     "plan": {
-      "description": "Read-only software architect. Use the writing-plans skill. Designs implementation plans for complex tasks.",
+      "description": "Read-only planner: designs plan.md tasks with the planning skill.",
       "mode": "all",
       "temperature": 0.2,
       "tools": {
@@ -319,7 +319,7 @@
       "steps": 50
     },
     "critic": {
-      "description": "Adversarial reviewer for risky or hard-to-reverse decisions. Use the critic skill.",
+      "description": "Adversarial reviewer for risky decisions and diffs: the planning stress-test and the programming-style-guide self-review.",
       "mode": "subagent",
       "temperature": 0.7,
       "tools": {
@@ -400,8 +400,8 @@
           "*<(*": "deny"
         }
       },
-      "model": "google/gemini-2.5-pro",
-      "steps": 50
+      "steps": 50,
+      "model": "google/gemini-2.5-pro"
     }
   },
   "provider": {

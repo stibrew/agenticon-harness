@@ -14,7 +14,7 @@ C++ in ICON is judged on, in this order:
 3. **Performance portability.** Fast on every target (CPU and GPU), and
    for code that replaces Fortran, comparable to the Fortran on each.
 
-`code-style` covers the harness's own Python and shell; `kokkos` covers
+`programming-style-guide` covers the harness's own Python and shell; `kokkos` covers
 Kokkos-specific rules.
 
 ## Style and formatting
@@ -150,14 +150,14 @@ dangling views (a `span` outliving its vector); uninitialised reads
 - Put the comment where the reader looks: with the implementation (`.cpp`
   or `.ipp`) when the header is only a declaration list; design and usage
   that span files go into `docs/*.md` in the component directory.
-- The comment policy in `code-style` applies: no narration, no change
+- The comment policy in `programming-style-guide` applies: no narration, no change
   history.
 
 ## Tests
 
 - Unit tests with GoogleTest (system package, or fetched by CMake), one
   test file per component, every public function covered; for a port,
-  from kernel savepoints (`tdd`, `port-verification`).
+  from kernel savepoints (`programming-style-guide`, `port-verification`).
 - Code called from ICON also gets an integration test inside the model
   that compares the C++ result with the Fortran reference implementation
   (ICON's testbed or a full experiment), run in CI.

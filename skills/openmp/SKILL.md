@@ -37,7 +37,7 @@ CPU build of the reference relies on these regions.
   into an array and add them serially in block order.
 - `schedule(static)` gives a fixed iteration-to-thread mapping, which with
   first-touch initialisation keeps data in the thread's caches between
-  loops (`cache-optimization`). `dynamic` balances load at the cost of that
+  loops (`performance`). `dynamic` balances load at the cost of that
   locality.
 - No `omp critical` or `atomic` in a hot loop; restructure instead.
 - Nested parallelism is off unless asked for; do not rely on it.

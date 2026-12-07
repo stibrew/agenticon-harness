@@ -58,7 +58,7 @@ Rules:
 - A check that could not be made (missing namelists, no physics spec, no
   manifest, no ledger record) is a gap, never a pass.
 - Do not speculate about causes beyond one sentence; that is the
-  `root-cause-investigator` skill's job in the main session.
+  `debugging` skill's job in the main session.
 
 Output, in this order:
 ```
