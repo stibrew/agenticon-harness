@@ -139,6 +139,15 @@ necessary, stop and put it under `## Needs human` with the reason.
 - comparing against the reference run's own output path, or setting a
   baseline from a port run.
 
+## Verifier checks
+
+The `verifier` agent, checking a port claim, adds to its own procedure:
+- `tools/bin/icon portmap check <map> --executable <candidate bin>` passes,
+  and the excluded entries are exactly solve.json `port.excluded-approved`;
+- the latest `icon quality` ledger record passed;
+- at least one held-out experiment (not the one the baseline and tolerances
+  came from) passed.
+
 ## When a check fails
 
 A failure is information about the port, not about the check. Read the

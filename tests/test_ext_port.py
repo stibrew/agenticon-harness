@@ -6,7 +6,8 @@ import unittest
 
 from harness.config import Solve
 from tests import support
-from verification import ledger, portmap, quality
+from verification import ledger
+from extensions.port import portmap, quality
 
 FORTRAN = """MODULE mo_demo
   IMPLICIT NONE

@@ -37,13 +37,15 @@ is the authority over every skill.
 | Halo exchange, reductions, decomposition, any `MPI_*` | `mpi` |
 | Making anything faster, profiling, `nproma`, layout, a speed claim | `performance` |
 | Any ICON build, experiment, run or verify | `icon-workflow` |
-| Porting a component (atmosphere, ocean, land) or claiming a port milestone | `port-verification` |
+| Porting a component (atmosphere, ocean, land) or claiming a port milestone | `port-verification` (the `port` extension) |
 | Something fails, differs or regressed; two fixes did not hold | `debugging` |
 | Recording results, deferring work, keeping what was learned | `lab-record` |
 | Commits | `git` |
 | Prose another agent or the human reads | `writing-style` |
 
 ## The main flow: port a procedure to verified C++
+
+Needs the `port` extension (`solve.json` `"extensions": ["port"]`).
 
 1. Read the reference exactly: `fortran`, plus `openacc`/`openmp` for the
    directives and `mpi` for exchanges and global sums.

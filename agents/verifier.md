@@ -30,19 +30,14 @@ Procedure:
    followed by a pass with overrides, or by a pass after a baseline or
    tolerance change, is NOT CONFIRMED unless log.md explains it with a
    `[decision]` the human can check.
-7. For a port claim (see the `port-verification` skill), also check:
-   - the baseline `tests/baseline/<exp>.json`: `env` equals solve.json
-     `verify.reference-env`, `tolerance_source` is `ensemble` (or `default`),
-     not `manual` without `verify.manual-tolerance-ok`;
-   - the verify result has `namelists vs ...`, `reference intact`, `physics`
-     and `output vs ...` checks, all ok (a WARN on any of them is a gap);
-   - `tools/bin/icon portmap check <map> --executable <candidate bin>`
-     passes, and the excluded entries are exactly solve.json
-     `port.excluded-approved`;
-   - the latest `icon quality` ledger record passed;
-   - at least one held-out experiment (not the one the baseline and
-     tolerances came from) passed.
-   Spot-check one comparison yourself: `tools/bin/icon compare <ref file>
+7. For a claim against a baseline, also check: the baseline
+   `tests/baseline/<exp>.json` has `env` equal to solve.json
+   `verify.reference-env` and `tolerance_source` `ensemble` (or `default`),
+   not `manual` without `verify.manual-tolerance-ok`; the verify result has
+   `namelists vs ...`, `reference intact`, `physics` and `output vs ...`
+   checks, all ok (a WARN on any of them is a gap). For a port claim with
+   the `port` extension enabled, add the checks its `port-verification`
+   skill lists under "Verifier checks". Spot-check one comparison yourself: `tools/bin/icon compare <ref file>
    <run file>` on one output pair, and confirm the numbers agree with what
    verify reported.
 

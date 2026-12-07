@@ -77,7 +77,18 @@ def start(root, session_id='', transcript=''):
     outcome = outcome_file(root, session_id)
     outcome.unlink(missing_ok=True)
     _ensure_dod(root)
+    _link_extensions(root)
     return context(root, data)
+
+
+def _link_extensions(root):
+    """Links the skills of the extensions solve.json enables into skills/
+    (harness.extensions); context() reports a bad extensions list."""
+    from harness import extensions  # lazy: avoids a config import cycle
+    try:
+        extensions.link_skills(root)
+    except (HarnessError, OSError):
+        pass
 
 
 def _ensure_dod(root):
@@ -118,6 +129,16 @@ def context(root, session=None):
     if solve is not None:
         from harness import issues, pr  # local: network only when configured
         lines.extend(issues.task_lines(root))
+        from harness import extensions
+        try:
+            for name in extensions.enabled(root):
+                skills = ', '.join(d.name for d in
+                                   extensions.skill_dirs(root, name))
+                lines.append(f'[agenticon] extension {name}: read '
+                             f'extensions/{name}/README.md'
+                             + (f'; skills {skills}' if skills else ''))
+        except HarnessError as e:
+            lines.append(f'[agenticon] {e}')
         record = pr.load(root)
         if record:
             lines.append(

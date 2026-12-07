@@ -165,7 +165,7 @@ dangling views (a `span` outliving its vector); uninitialised reads
   region; started and stopped outside kernel bodies; a timer around a GPU
   kernel synchronises first, or it measures the launch only.
 
-## Quality gate (`icon quality`)
+## Quality gate (`icon quality`, `port` extension)
 
 g++ `-Werror` build; `clang-tidy` with `bugprone-*`, `cppcoreguidelines-*`,
 `modernize-*`, `performance-*`, `readability-*` (documented exceptions in

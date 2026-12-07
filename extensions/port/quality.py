@@ -30,7 +30,8 @@ import subprocess
 from pathlib import Path
 
 from harness import util
-from verification import ledger, portmap
+from verification import ledger
+from extensions.port import portmap
 
 DEFAULT_TIMEOUT_S = 3600
 DEFAULT_REQUIRED = ('commands', 'coverage', 'portmap')
